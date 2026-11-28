@@ -1,0 +1,61 @@
+<header class="page-heading">
+  <div><h1>الزبائن</h1><p>بيانات التواصل وعناوين تركيب المشاريع.</p></div>
+  <button class="btn btn-primary" (click)="edit()"><workshop-icon name="plus"/> زبون جديد</button>
+</header>
+
+@if (loading()) {
+  <div class="plain-state" role="status">جارٍ تحميل الزبائن…</div>
+} @else if (error()) {
+  <div class="alert alert-error" role="alert"><span>{{ error() }}</span><button class="btn" (click)="load()">إعادة المحاولة</button></div>
+} @else {
+  <section class="surface" aria-labelledby="customer-list">
+    <div class="surface-header">
+      <h2 id="customer-list">دفتر الزبائن <small>{{ customers().length }}</small></h2>
+      @if (customers().length) {
+        <label class="input search-field"><workshop-icon name="search"/><input aria-label="بحث في الزبائن" placeholder="ابحث بالاسم أو الهاتف" [ngModel]="query()" (ngModelChange)="query.set($event)" /></label>
+      }
+    </div>
+    @if (filtered().length) {
+      <div class="table-scroll">
+        <table class="table workshop-table">
+          <thead><tr><th scope="col">الاسم</th><th scope="col">الهاتف</th><th scope="col">العنوان</th><th scope="col">الملاحظات</th><th scope="col"><span class="sr-only">تعديل</span></th></tr></thead>
+          <tbody>
+            @for (customer of filtered(); track customer.id) {
+              <tr>
+                <td><strong>{{ customer.name }}</strong></td><td><bdi>{{ customer.phone || '—' }}</bdi></td><td>{{ customer.address || '—' }}</td>
+                <td class="wrap-cell">{{ customer.notes || '—' }}</td>
+                <td><button class="btn btn-ghost icon-button" [attr.aria-label]="'تعديل ' + customer.name" (click)="edit(customer)"><workshop-icon name="edit"/></button></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="empty-state">
+        <span class="empty-icon"><workshop-icon name="customers"/></span>
+        @if (customers().length) {
+          <h3>لا يوجد زبون مطابق</h3><p>ابحث باسم آخر أو برقم الهاتف.</p>
+        } @else {
+          <h3>دفتر الزبائن فارغ</h3><p>أضف زبوناً لاستخدام بياناته في المشاريع.</p>
+          <button class="btn btn-outline" (click)="edit()">إضافة زبون</button>
+        }
+      </div>
+    }
+  </section>
+}
+
+@if (editor(); as edit) {
+  <workshop-modal [title]="edit.id ? 'تعديل الزبون' : 'زبون جديد'" [busy]="busy()" (closed)="editor.set(null)">
+    <form #form="ngForm" class="form-stack" (ngSubmit)="save()">
+      @if (saveError()) { <div class="alert alert-error" role="alert">{{ saveError() }}</div> }
+      <label>اسم الزبون<input class="input" name="name" required maxlength="160" [(ngModel)]="edit.values.name" /></label>
+      <label>رقم الهاتف<input class="input" name="phone" type="tel" maxlength="60" dir="ltr" [(ngModel)]="edit.values.phone" /></label>
+      <label>العنوان<input class="input" name="address" maxlength="300" [(ngModel)]="edit.values.address" /></label>
+      <label>الملاحظات<textarea class="textarea" name="notes" maxlength="2000" [(ngModel)]="edit.values.notes"></textarea></label>
+      <footer class="form-actions">
+        <button class="btn btn-primary" [disabled]="busy() || form.invalid">{{ busy() ? 'جارٍ الحفظ…' : 'حفظ الزبون' }}</button>
+        <button type="button" class="btn btn-ghost" (click)="editor.set(null)" [disabled]="busy()">إلغاء</button>
+      </footer>
+    </form>
+  </workshop-modal>
+}

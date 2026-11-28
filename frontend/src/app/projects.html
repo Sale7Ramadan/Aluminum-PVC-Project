@@ -1,0 +1,74 @@
+<header class="page-heading">
+  <div><h1>المشاريع</h1><p>تابع تسعير أعمال الألمنيوم وPVC والدفعات.</p></div>
+  @if (customers().length) {
+    <button class="btn btn-primary" (click)="showForm.set(true)"><workshop-icon name="plus"/> مشروع جديد</button>
+  } @else if (!loading() && !error()) {
+    <a class="btn btn-primary" routerLink="/customers"><workshop-icon name="plus"/> إضافة زبون</a>
+  }
+</header>
+
+@if (loading()) {
+  <div class="plain-state" role="status">جارٍ تحميل المشاريع…</div>
+} @else if (error()) {
+  <div class="alert alert-error" role="alert"><span>{{ error() }}</span><button class="btn" (click)="load()">إعادة المحاولة</button></div>
+} @else {
+  <div class="project-metrics">
+    <article><span>قيد التنفيذ</span><strong>{{ figures().active }}</strong></article>
+    <article><span>إجمالي المدفوع</span><strong dir="ltr">{{ figures().paid | currency:'USD':'symbol':'1.2-2' }}</strong></article>
+    <article><span>المبالغ المتبقية</span><strong dir="ltr">{{ figures().remaining | currency:'USD':'symbol':'1.2-2' }}</strong></article>
+    <article class="metric-profit"><span>صافي ربح العروض</span><strong dir="ltr">{{ figures().profit | currency:'USD':'symbol':'1.2-2' }}</strong></article>
+  </div>
+
+  <section class="surface" aria-labelledby="project-list">
+    <div class="surface-header">
+      <h2 id="project-list">سجل المشاريع <small>{{ projects().length }}</small></h2>
+      @if (projects().length) {
+        <div class="filters">
+          <label class="input search-field"><workshop-icon name="search"/><input aria-label="بحث في المشاريع" placeholder="ابحث بالاسم أو الزبون" [ngModel]="query()" (ngModelChange)="query.set($event)" /></label>
+          <select class="select" aria-label="حالة المشروع" [ngModel]="status()" (ngModelChange)="status.set($event)">
+            <option value="all">كل الحالات</option><option value="draft">مسودة</option>
+            <option value="in_progress">قيد التنفيذ</option><option value="completed">مكتمل</option>
+          </select>
+        </div>
+      }
+    </div>
+    @if (filtered().length) {
+      <div class="table-scroll">
+        <table class="table workshop-table">
+          <thead><tr><th scope="col">المشروع</th><th scope="col">الحالة</th><th scope="col">السعر النهائي</th><th scope="col">صافي الربح</th><th scope="col">المتبقي</th><th scope="col"><span class="sr-only">التفاصيل</span></th></tr></thead>
+          <tbody>
+            @for (p of filtered(); track p.id) {
+              <tr>
+                <td><a class="row-link" [routerLink]="['/projects', p.id]">{{ p.title }}</a><small>{{ p.customerName }}</small></td>
+                <td><span class="badge" [attr.data-status]="p.status">{{ statusNames[p.status] }}</span></td>
+                <td><bdi>{{ p.totals.finalPrice | currency:p.currency }}</bdi></td>
+                <td><bdi>{{ p.totals.netProfit | currency:p.currency }}</bdi></td>
+                <td><bdi>{{ p.totals.remaining | currency:p.currency }}</bdi></td>
+                <td><a class="btn btn-ghost icon-button" [routerLink]="['/projects', p.id]" [attr.aria-label]="'فتح ' + p.title"><workshop-icon name="arrow"/></a></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="empty-state">
+        <span class="empty-icon"><workshop-icon name="projects"/></span>
+        @if (projects().length) {
+          <h3>لا توجد مشاريع مطابقة</h3><p>جرّب البحث باسم آخر أو اختر حالة مختلفة.</p>
+        } @else {
+          <h3>لا توجد مشاريع بعد</h3>
+          @if (customers().length) {
+            <p>أنشئ مشروعاً وأضف أول قطعة لتسعيرها.</p>
+            <button class="btn btn-outline" (click)="showForm.set(true)">إنشاء مشروع</button>
+          } @else {
+            <p>أضف زبوناً لتتمكّن من إنشاء أول مشروع.</p>
+            <a class="btn btn-outline" routerLink="/customers">إدارة الزبائن</a>
+          }
+        }
+      </div>
+    }
+  </section>
+}
+@if (showForm()) {
+  <workshop-project-form [customers]="customers()" (closed)="showForm.set(false)" (saved)="router.navigate(['/projects', $event.project.id])"/>
+}

@@ -1,0 +1,86 @@
+<header class="page-heading">
+  <div><h1>المواد والأسعار</h1><p>حدّد أسعار شراء وبيع المواد ومعامل احتساب الكمية.</p></div>
+  <button class="btn btn-primary" (click)="edit()"><workshop-icon name="plus"/> مادة جديدة</button>
+</header>
+
+@if (actionError()) { <div class="alert alert-error mb-4" role="alert">{{ actionError() }}</div> }
+@if (loading()) {
+  <div class="plain-state" role="status">جارٍ تحميل المواد…</div>
+} @else if (error()) {
+  <div class="alert alert-error" role="alert"><span>{{ error() }}</span><button class="btn" (click)="load()">إعادة المحاولة</button></div>
+} @else {
+  <section class="surface" aria-labelledby="material-list">
+    <div class="surface-header">
+      <h2 id="material-list">دليل المواد <small>{{ materials().length }}</small></h2>
+      @if (materials().length) {
+        <div class="filters">
+          <label class="input search-field"><workshop-icon name="search"/><input aria-label="بحث في المواد" placeholder="ابحث باسم المادة" [ngModel]="query()" (ngModelChange)="query.set($event)" /></label>
+          <select class="select" aria-label="فئة المادة" [ngModel]="category()" (ngModelChange)="category.set($event)">
+            <option value="all">كل الفئات</option>
+            @for (category of categories; track category) { <option [value]="category">{{ categoryNames[category] }}</option> }
+          </select>
+        </div>
+      }
+    </div>
+    @if (filtered().length) {
+      <div class="table-scroll">
+        <table class="table workshop-table">
+          <thead><tr><th scope="col">المادة</th><th scope="col">التكلفة</th><th scope="col">سعر البيع</th><th scope="col">المقسوم عليه</th><th scope="col">الحالة</th><th scope="col">الإجراءات</th></tr></thead>
+          <tbody>
+            @for (material of filtered(); track material.id) {
+              <tr>
+                <td><strong>{{ material.name }}</strong><small>{{ categoryNames[material.category] }} / {{ unitNames[material.unit] }}</small></td>
+                <td><bdi>{{ material.costPrice | currency:'USD':'symbol':'1.2-4' }}</bdi></td>
+                <td><bdi>{{ material.sellPrice | currency:'USD':'symbol':'1.2-4' }}</bdi></td>
+                <td><bdi>{{ material.calculationDivisor | number:'1.0-4' }}</bdi></td>
+                <td><span class="badge" [attr.data-status]="material.isActive ? 'completed' : 'draft'">{{ material.isActive ? 'مفعّلة' : 'معطّلة' }}</span></td>
+                <td>
+                  <div class="row-actions">
+                    <button class="btn btn-ghost icon-button" (click)="edit(material)" [attr.aria-label]="'تعديل ' + material.name"><workshop-icon name="edit"/></button>
+                    <button class="btn btn-ghost" [disabled]="togglePending() !== null" (click)="toggle(material)" [attr.aria-label]="(material.isActive ? 'تعطيل ' : 'تفعيل ') + material.name">{{ material.isActive ? 'تعطيل' : 'تفعيل' }}</button>
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="empty-state">
+        <span class="empty-icon"><workshop-icon name="materials"/></span>
+        @if (materials().length) {
+          <h3>لا توجد مواد مطابقة</h3><p>غيّر عبارة البحث أو الفئة.</p>
+        } @else {
+          <h3>لا توجد مواد بعد</h3><p>أضف مقطعاً أو زجاجاً أو إكسسواراً لتبدأ تسعير القطع.</p>
+          <button class="btn btn-outline" (click)="edit()">إضافة مادة</button>
+        }
+      </div>
+    }
+  </section>
+}
+
+@if (editor(); as edit) {
+  <workshop-modal [title]="edit.id ? 'تعديل المادة' : 'مادة جديدة'" [busy]="busy()" (closed)="editor.set(null)">
+    <form #form="ngForm" class="form-stack" (ngSubmit)="save()">
+      @if (saveError()) { <div class="alert alert-error" role="alert">{{ saveError() }}</div> }
+      <label>اسم المادة<input class="input" name="name" required maxlength="160" [(ngModel)]="edit.values.name" /></label>
+      <div class="form-grid">
+        <label>الفئة<select class="select" name="category" aria-label="الفئة" [(ngModel)]="edit.values.category">
+          @for (category of categories; track category) { <option [value]="category">{{ categoryNames[category] }}</option> }
+        </select></label>
+        <label>وحدة التسعير<select class="select" name="unit" aria-label="وحدة التسعير" [(ngModel)]="edit.values.unit">
+          @for (unit of units; track unit) { <option [value]="unit">{{ unitNames[unit] }}</option> }
+        </select></label>
+        <label>سعر التكلفة (USD)<input class="input" name="cost" type="number" min="0" max="1000000" step="0.0001" required [(ngModel)]="edit.values.costPrice" /></label>
+        <label>سعر البيع (USD)<input class="input" name="sell" type="number" min="0" max="1000000" step="0.0001" required [(ngModel)]="edit.values.sellPrice" /></label>
+        <label>معامل القسمة<input class="input" name="divisor" type="number" min="0.0001" max="1000000" step="0.0001" required [(ngModel)]="edit.values.calculationDivisor" /></label>
+      </div>
+      <p class="muted">يُقسم الاستهلاك المقاس على هذا المعامل. اتركه 1 عند التسعير بالوحدة نفسها.</p>
+      <label class="check-label"><input class="checkbox checkbox-primary" type="checkbox" name="active" [(ngModel)]="edit.values.isActive" /> متاحة للقطع الجديدة</label>
+      <footer class="form-actions">
+        <button class="btn btn-primary" [disabled]="busy() || form.invalid">{{ busy() ? 'جارٍ الحفظ…' : 'حفظ المادة' }}</button>
+        <button type="button" class="btn btn-ghost" (click)="editor.set(null)" [disabled]="busy()">إلغاء</button>
+      </footer>
+    </form>
+  </workshop-modal>
+}

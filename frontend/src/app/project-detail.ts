@@ -1,0 +1,107 @@
+import { CurrencyPipe, DatePipe } from '@angular/common';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { finalize, forkJoin, map } from 'rxjs';
+import { apiError, WorkshopApi } from './api';
+import { Icon } from './icon';
+import { ItemEditor } from './item-editor';
+import { statusLabels } from './labels';
+import { Modal } from './modal';
+import { Customer, Item, Material, Payment, ProjectDetails } from './models';
+import { PaymentForm } from './payment-form';
+import { ProjectForm } from './project-form';
+
+@Component({
+  imports: [CurrencyPipe, DatePipe, RouterLink, Icon, ItemEditor, Modal, PaymentForm, ProjectForm],
+  templateUrl: './project-detail.html',
+})
+export class ProjectDetail {
+  private readonly api = inject(WorkshopApi);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly route = inject(ActivatedRoute);
+  readonly statusNames = statusLabels;
+  readonly data = signal<ProjectDetails | null>(null);
+  readonly customers = signal<Customer[]>([]);
+  readonly materials = signal<Material[]>([]);
+  readonly loading = signal(true);
+  readonly error = signal('');
+  readonly editProject = signal(false);
+  readonly editItem = signal<Item | 'new' | null>(null);
+  readonly editPayment = signal<Payment | 'new' | null>(null);
+  readonly removal = signal<{ kind: 'item' | 'payment'; id: number; label: string } | null>(null);
+  readonly removing = signal(false);
+  readonly removalError = signal('');
+  readonly notice = signal('');
+  private id = 0;
+
+  constructor() {
+    this.route.paramMap.pipe(map(params => Number(params.get('id'))), takeUntilDestroyed()).subscribe(id => {
+      this.id = id;
+      this.data.set(null);
+      this.load();
+    });
+  }
+
+  load(): void {
+    this.loading.set(true);
+    this.error.set('');
+    forkJoin({ data: this.api.project(this.id), customers: this.api.customers(), materials: this.api.materials() })
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.loading.set(false))).subscribe({
+        next: ({ data, customers, materials }) => {
+          this.data.set(data);
+          this.customers.set(customers);
+          this.materials.set(materials);
+        },
+        error: error => this.error.set(apiError(error)),
+      });
+  }
+
+  projectSaved(project: ProjectDetails): void {
+    this.editProject.set(false);
+    this.data.set(project);
+    this.notice.set('تم حفظ المشروع.');
+  }
+
+  itemSaved(): void {
+    this.editItem.set(null);
+    this.notice.set('تم حفظ القطعة وتحديث السعر.');
+    this.refresh();
+  }
+
+  paymentSaved(): void {
+    this.editPayment.set(null);
+    this.notice.set('تم حفظ الدفعة وتحديث رصيد المشروع.');
+    this.refresh();
+  }
+
+  confirmRemoval(kind: 'item' | 'payment', id: number, label: string): void {
+    this.removalError.set('');
+    this.removal.set({ kind, id, label });
+  }
+
+  remove(): void {
+    const removal = this.removal();
+    if (!removal || this.removing()) return;
+    this.removalError.set('');
+    this.removing.set(true);
+    const request = removal.kind === 'item'
+      ? this.api.deleteItem(this.id, removal.id) : this.api.deletePayment(this.id, removal.id);
+    request.pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.removing.set(false))).subscribe({
+      next: () => {
+        this.removal.set(null);
+        this.notice.set(removal.kind === 'item' ? 'تم حذف القطعة.' : 'تم حذف الدفعة.');
+        this.refresh();
+      },
+      error: error => this.removalError.set(apiError(error)),
+    });
+  }
+
+  private refresh(): void {
+    this.error.set('');
+    this.api.project(this.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: data => this.data.set(data),
+      error: error => this.error.set(apiError(error)),
+    });
+  }
+}

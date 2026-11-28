@@ -1,0 +1,9 @@
+.swagger-ui .workshop-operation-description {
+  color: #3b4151;
+  font-size: 13px;
+  margin: 0;
+  padding: 0.4rem 0.75rem 0.65rem;
+}
+.swagger-ui .opblock.is-open .workshop-operation-description {
+  display: none;
+}

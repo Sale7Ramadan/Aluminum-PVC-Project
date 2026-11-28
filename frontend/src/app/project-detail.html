@@ -1,0 +1,115 @@
+<a class="back-link" routerLink="/projects"><workshop-icon class="back-arrow" name="arrow"/> المشاريع</a>
+
+@if (error()) {
+  <div class="alert alert-error my-4" role="alert"><span>{{ error() }}</span><button class="btn" (click)="load()">إعادة المحاولة</button></div>
+}
+@if (loading() && !data()) {
+  <div class="plain-state" role="status">جارٍ تحميل المشروع…</div>
+}
+@if (data(); as record) {
+  @let project = record.project;
+  @let totals = project.totals;
+  <header class="page-heading detail-heading">
+    <div>
+      <div class="detail-title"><h1>{{ project.title }}</h1><span class="badge" [attr.data-status]="project.status">{{ statusNames[project.status] }}</span></div>
+      <p>{{ project.customerName }} <span aria-hidden="true">/</span> <bdi>{{ project.createdAt | date:'yyyy-MM-dd' }}</bdi></p>
+      @if (project.notes) { <p class="project-note">{{ project.notes }}</p> }
+    </div>
+    <button class="btn btn-outline" (click)="editProject.set(true)"><workshop-icon name="edit"/> تعديل المشروع</button>
+  </header>
+
+  <div class="project-metrics detail-metrics">
+    <article><span>التكلفة</span><strong><bdi>{{ totals.costTotal | currency:'USD' }}</bdi></strong></article>
+    <article class="metric-price"><span>السعر النهائي</span><strong><bdi>{{ totals.finalPrice | currency:'USD' }}</bdi></strong></article>
+    <article class="metric-profit"><span>صافي الربح</span><strong><bdi>{{ totals.netProfit | currency:'USD' }}</bdi></strong></article>
+    <article><span>المدفوع</span><strong><bdi>{{ totals.paidTotal | currency:'USD' }}</bdi></strong></article>
+    <article><span>{{ totals.remaining < 0 ? 'رصيد زائد' : 'المتبقي' }}</span><strong><bdi>{{ (totals.remaining < 0 ? -totals.remaining : totals.remaining) | currency:'USD' }}</bdi></strong></article>
+  </div>
+  @if (notice()) { <p class="success-notice" role="status">{{ notice() }}</p> }
+
+  <div class="detail-grid">
+    <section class="surface" aria-labelledby="item-list">
+      <div class="surface-header">
+        <h2 id="item-list">القطع <small>{{ record.items.length }}</small></h2>
+        <button class="btn btn-primary" (click)="editItem.set('new')"><workshop-icon name="plus"/> إضافة قطعة</button>
+      </div>
+      @if (record.items.length) {
+        <div class="table-scroll">
+          <table class="table workshop-table">
+            <thead><tr><th scope="col">القطعة</th><th scope="col">العدد</th><th scope="col">السعر الإجمالي</th><th scope="col">الإجراءات</th></tr></thead>
+            <tbody>
+              @for (item of record.items; track item.id) {
+                <tr>
+                  <td><button class="row-link" (click)="editItem.set(item)">{{ item.itemName }}</button><small><bdi>{{ item.widthCm }} × {{ item.heightCm }}</bdi> سم</small></td>
+                  <td>{{ item.quantity }}</td><td><bdi>{{ item.lineFinalPrice | currency:'USD' }}</bdi></td>
+                  <td><button class="btn btn-ghost danger-action" [attr.aria-label]="'حذف ' + item.itemName" (click)="confirmRemoval('item', item.id, item.itemName)">حذف</button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <div class="empty-state compact"><span class="empty-icon"><workshop-icon name="window"/></span><h3>لا توجد قطع في المشروع</h3><p>أضف الأبعاد والمواد والتقسيمات لتسعير أول قطعة.</p></div>
+      }
+    </section>
+
+    <section class="surface" aria-labelledby="quote-summary">
+      <div class="surface-header"><h2 id="quote-summary">تفاصيل التسعير</h2></div>
+      <dl class="price-breakdown">
+        <div><dt>بيع المواد</dt><dd><bdi>{{ totals.baseSellTotal | currency:'USD' }}</bdi></dd></div>
+        <div><dt>بعد ربح القطع</dt><dd><bdi>{{ totals.itemTotal | currency:'USD' }}</bdi></dd></div>
+        <div><dt>ربح المشروع الإضافي</dt><dd><bdi>{{ totals.projectMarkup | currency:'USD' }}</bdi></dd></div>
+        <div><dt>الخصم المطبّق</dt><dd><bdi>{{ totals.discountApplied | currency:'USD' }}</bdi></dd></div>
+        <div><dt>السعر النهائي</dt><dd><bdi>{{ totals.finalPrice | currency:'USD' }}</bdi></dd></div>
+      </dl>
+    </section>
+  </div>
+
+  <section class="surface payment-section" aria-labelledby="payment-list">
+    <div class="surface-header">
+      <h2 id="payment-list">الدفعات <small>{{ record.payments.length }}</small></h2>
+      <button class="btn btn-outline" (click)="editPayment.set('new')"><workshop-icon name="payment"/> تسجيل دفعة</button>
+    </div>
+    @if (record.payments.length) {
+      <div class="table-scroll">
+        <table class="table workshop-table">
+          <thead><tr><th scope="col">التاريخ</th><th scope="col">المبلغ</th><th scope="col">الملاحظة</th><th scope="col">الإجراءات</th></tr></thead>
+          <tbody>
+            @for (payment of record.payments; track payment.id) {
+              <tr>
+                <td><bdi>{{ payment.paymentDate }}</bdi></td><td><bdi>{{ payment.amount | currency:'USD' }}</bdi></td>
+                <td class="wrap-cell">{{ payment.note || '—' }}</td>
+                <td><div class="row-actions">
+                  <button class="btn btn-ghost" (click)="editPayment.set(payment)">تعديل</button>
+                  <button class="btn btn-ghost danger-action" (click)="confirmRemoval('payment', payment.id, payment.paymentDate)">حذف</button>
+                </div></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="plain-state">لم تُسجّل أي دفعة لهذا المشروع.</p>
+    }
+  </section>
+
+  @if (editProject()) {
+    <workshop-project-form [customers]="customers()" [project]="project" (closed)="editProject.set(false)" (saved)="projectSaved($event)"/>
+  }
+  @if (editItem(); as item) {
+    <workshop-item-editor [projectId]="project.id" [materials]="materials()" [item]="item === 'new' ? undefined : item" (closed)="editItem.set(null)" (saved)="itemSaved()"/>
+  }
+  @if (editPayment(); as payment) {
+    <workshop-payment-form [projectId]="project.id" [payment]="payment === 'new' ? undefined : payment" (closed)="editPayment.set(null)" (saved)="paymentSaved()"/>
+  }
+  @if (removal(); as target) {
+    <workshop-modal [title]="target.kind === 'item' ? 'حذف القطعة' : 'حذف الدفعة'" [busy]="removing()" (closed)="removal.set(null)">
+      <form class="form-stack" (submit)="$event.preventDefault(); remove()">
+        @if (removalError()) { <div class="alert alert-error" role="alert">{{ removalError() }}</div> }
+        <p>سيُحذف «{{ target.label }}» ويُحدّث رصيد المشروع.</p>
+        <footer class="form-actions"><button class="btn btn-error" [disabled]="removing()">تأكيد الحذف</button>
+          <button type="button" class="btn btn-ghost" [disabled]="removing()" (click)="removal.set(null)">إلغاء</button></footer>
+      </form>
+    </workshop-modal>
+  }
+}

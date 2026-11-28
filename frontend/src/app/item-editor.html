@@ -1,0 +1,116 @@
+<workshop-modal [title]="item() ? 'تعديل القطعة' : 'إضافة قطعة'" [busy]="busy()" [wide]="true" (closed)="closed.emit()">
+  <form #form="ngForm" class="form-stack" (ngSubmit)="save()">
+    @if (saveError()) { <div class="alert alert-error" role="alert">{{ saveError() }}</div> }
+    <div class="editor-grid">
+      <div class="form-stack editor-fields">
+        <label>اسم القطعة<input class="input" name="itemName" required maxlength="160" [(ngModel)]="draft.itemName" /></label>
+        <div class="dimension-inputs">
+          <label>العرض (سم)<input class="input" name="width" type="number" min="0.01" max="10000" step="0.01" required [(ngModel)]="draft.widthCm" (ngModelChange)="schedulePreview()" /></label>
+          <label>الارتفاع (سم)<input class="input" name="height" type="number" min="0.01" max="10000" step="0.01" required [(ngModel)]="draft.heightCm" (ngModelChange)="schedulePreview()" /></label>
+          <label>العدد<input class="input" name="quantity" type="number" min="1" max="10000" step="1" required [(ngModel)]="draft.quantity" (ngModelChange)="schedulePreview()" /></label>
+        </div>
+
+        <fieldset class="editor-section">
+          <legend>التقسيمات</legend>
+          <p class="muted">أدخل المواضع كنسب مئوية مفصولة بفاصلة، مثل 25، 50، 75. القياس من اليسار أو الأعلى.</p>
+          <div class="form-grid">
+            <label>مواضع عمودية (%)
+              <input class="input" dir="ltr" name="vertical" [value]="dividerInputs.verticalDividers" aria-describedby="layout-error"
+                (input)="setDividers('verticalDividers', $any($event.target).value)" />
+            </label>
+            <label>مواضع أفقية (%)
+              <input class="input" dir="ltr" name="horizontal" [value]="dividerInputs.horizontalDividers" aria-describedby="layout-error"
+                (input)="setDividers('horizontalDividers', $any($event.target).value)" />
+            </label>
+          </div>
+          <details class="currency-settings">
+            <summary>تحرير بيانات التقسيمات (JSON)</summary>
+            <label class="sr-only" for="layout-json">بيانات التقسيمات (JSON)</label>
+            <textarea id="layout-json" class="textarea code-field" dir="ltr" name="layoutText" [ngModel]="layoutText" (ngModelChange)="setLayoutText($event)" aria-describedby="layout-error"></textarea>
+          </details>
+          @if (layoutError()) { <p id="layout-error" class="field-error" role="alert">{{ layoutError() }}</p> }
+        </fieldset>
+
+        <fieldset class="editor-section">
+          <legend>مواد القطعة</legend>
+          @if (availableMaterials().length) {
+            <label>إضافة مادة
+              <select #picker class="select" aria-label="إضافة مادة" (change)="addMaterial(picker)">
+                <option value="" selected disabled>اختر من المواد المفعّلة</option>
+                @for (material of availableMaterials(); track material.id) {
+                  <option [value]="material.id">{{ material.name }} ({{ unitNames[material.unit] }})</option>
+                }
+              </select>
+            </label>
+          } @else if (!draft.materials.length) {
+            <p class="muted">أضف أو فعّل مادة من شاشة المواد والأسعار أولاً.</p>
+          }
+          @for (line of draft.materials; track line.materialId) {
+            <div class="selection-row">
+              <div class="selection-header"><strong>{{ materialName(line.materialId) }}</strong><button class="btn btn-ghost icon-button" type="button" [attr.aria-label]="'إزالة ' + materialName(line.materialId)" (click)="removeMaterial(line.materialId)"><workshop-icon name="close"/></button></div>
+              <div class="form-grid">
+                <label>طريقة الحساب
+                  <select class="select" [name]="'usage-' + line.materialId" [attr.aria-label]="'طريقة الحساب لمادة ' + materialName(line.materialId)"
+                    [(ngModel)]="line.usage" (ngModelChange)="schedulePreview()">
+                    @for (usage of usageByUnit[materialUnit(line.materialId)]; track usage) {
+                      <option [value]="usage">{{ usageNames[usage] }}</option>
+                    }
+                  </select>
+                </label>
+                <label>المضاعف<input class="input" [name]="'multiplier-' + line.materialId" type="number" min="0.0001" max="10000" step="0.0001" required [(ngModel)]="line.multiplier" (ngModelChange)="schedulePreview()" /></label>
+              </div>
+            </div>
+          }
+        </fieldset>
+
+        <div class="form-grid">
+          <label>الربح الإضافي للقطعة
+            <select class="select" name="item-profit" aria-label="الربح الإضافي للقطعة" [(ngModel)]="draft.itemProfitType" (ngModelChange)="schedulePreview()">
+              @for (mode of markups; track mode) { <option [value]="mode">{{ markupNames[mode] }}</option> }
+            </select>
+          </label>
+          @if (draft.itemProfitType !== 'none') {
+            <label>{{ draft.itemProfitType === 'percent' ? 'نسبة الربح (%)' : 'قيمة الربح (USD)' }}
+              <input class="input" name="profit-value" type="number" min="0" max="1000000" step="0.0001" required [(ngModel)]="draft.itemProfitValue" (ngModelChange)="schedulePreview()" />
+            </label>
+          }
+        </div>
+      </div>
+
+      <aside class="editor-preview">
+        <h3>مخطط القطعة</h3>
+        <workshop-layout [width]="draft.widthCm" [height]="draft.heightCm" [layout]="layout()"/>
+        <section class="quote-preview" aria-label="معاينة التسعير" aria-live="polite">
+          <h3>معاينة التسعير</h3>
+          @if (previewBusy()) { <p class="muted">جارٍ حساب السعر…</p> }
+          @else if (previewError()) {
+            <p class="field-error">{{ previewError() }}</p>
+            <button type="button" class="btn btn-ghost" (click)="schedulePreview()">إعادة الحساب</button>
+          } @else if (quote(); as value) {
+            <dl class="price-breakdown">
+              <div><dt>تكلفة الوحدة</dt><dd><bdi>{{ value.unitCostTotal | currency:'USD' }}</bdi></dd></div>
+              <div><dt>سعر البيع الأساسي</dt><dd><bdi>{{ value.unitBaseSellTotal | currency:'USD' }}</bdi></dd></div>
+              <div><dt>ربح الوحدة</dt><dd><bdi>{{ value.unitProfit | currency:'USD' }}</bdi></dd></div>
+              <div><dt>السعر النهائي للوحدة</dt><dd><bdi>{{ value.unitFinalPrice | currency:'USD' }}</bdi></dd></div>
+              <div><dt>السعر لكل النسخ</dt><dd><bdi>{{ value.lineFinalPrice | currency:'USD' }}</bdi></dd></div>
+            </dl>
+            <details class="currency-settings">
+              <summary>استهلاك المواد</summary>
+              @for (material of value.materials; track material.materialId) {
+                <p class="consumption-line"><strong>{{ material.materialName }}</strong>
+                  <span><bdi>{{ material.calculatedQuantity | number:'1.0-6' }}</bdi> {{ unitNames[material.unit] }}</span>
+                </p>
+              }
+            </details>
+          } @else {
+            <p class="muted">أكمل الأبعاد والعدد واختر مادة لعرض التكلفة والسعر.</p>
+          }
+        </section>
+      </aside>
+    </div>
+    <footer class="form-actions">
+      <button class="btn btn-primary" [disabled]="busy() || form.invalid || !quote()">{{ busy() ? 'جارٍ الحفظ…' : 'حفظ القطعة' }}</button>
+      <button type="button" class="btn btn-ghost" [disabled]="busy()" (click)="closed.emit()">إلغاء</button>
+    </footer>
+  </form>
+</workshop-modal>
