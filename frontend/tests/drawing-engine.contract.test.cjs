@@ -30,6 +30,16 @@ function partition(id, axis, dividerId, offsetTicks, children) {
   return { id, kind: 'split', axis, dividers: [{ id: dividerId, offsetTicks }], children };
 }
 
+function linkedDividerDesign() {
+  const design = emptyDesign(180_000_000, 140_000_000);
+  const top = partition('top', 'x', 'top-divider', 70_000_000, [leaf('top-left'), leaf('top-right')]);
+  const bottom = partition('bottom', 'x', 'bottom-divider', 50_000_000, [leaf('bottom-left'), leaf('bottom-right')]);
+  const bottomRow = partition('bottom-row', 'x', 'row-start', 20_000_000, [leaf('side'), bottom]);
+  design.root = partition('frame', 'y', 'rows', 70_000_000, [top, bottomRow]);
+  design.alignmentGroups = [{ id: 'aligned', axis: 'x', source: 'manual', dividerIds: ['top-divider', 'bottom-divider'] }];
+  return design;
+}
+
 test('V1 reads stored percentages at their exact positions', () => {
   const { extent, layout, expected } = fixture('v1-precision');
   const input = JSON.stringify(layout);
@@ -203,19 +213,61 @@ test('move rejects a fixed-span violation and a collapsed leaf atomically', () =
   assert.equal(JSON.stringify(design), snapshot);
 });
 
-test('move rejects an unknown divider, an alignment member and a configured neighbor', () => {
-  const { design: linked } = fixture('invalid-alignment');
-  linked.root.children[1].dividers[0].offsetTicks = 40_000_000;
+test('move rejects an unknown divider and a configured neighbor', () => {
   const configured = emptyDesign();
   const glass = { ...leaf('glass'), assembly: { kind: 'fixed', id: 'assembly', panel: { kind: 'fixed', id: 'pane' } } };
   configured.root = partition('frame', 'x', 'vertical', 4_000_000, [glass, leaf('right')]);
 
-  for (const [design, dividerId] of [[configured, 'missing'], [linked, 'v-bottom'], [configured, 'vertical']]) {
-    const snapshot = JSON.stringify(design);
-    const moved = moveDivider(design, { dividerId, atTicks: 6_000_000 });
+  const snapshot = JSON.stringify(configured);
+  for (const dividerId of ['missing', 'vertical']) {
+    const moved = moveDivider(configured, { dividerId, atTicks: 6_000_000 });
     assert.equal(moved.kind, 'rejected');
     assert.equal(moved.error.code, 'INVALID_MOVE_TARGET');
     assert.equal(moved.error.elementId, dividerId);
-    assert.equal(JSON.stringify(design), snapshot);
+    assert.equal(JSON.stringify(configured), snapshot);
   }
+});
+
+test('move keeps linked dividers aligned across different section origins', () => {
+  const design = linkedDividerDesign();
+  const snapshot = JSON.stringify(design);
+
+  const moved = moveDivider(design, { dividerId: 'bottom-divider', atTicks: 80_000_000 });
+  assert.equal(moved.kind, 'applied');
+  const [top, bottomRow] = moved.design.root.children;
+  assert.equal(top.dividers[0].offsetTicks, 80_000_000);
+  assert.equal(bottomRow.children[1].dividers[0].offsetTicks, 60_000_000);
+  assert.equal(bottomRow.dividers[0], design.root.children[1].dividers[0]);
+  assert.deepEqual(moved.design.alignmentGroups, design.alignmentGroups);
+
+  const { dividers } = readDesign(moved.design).geometry;
+  const members = dividers.filter(divider => design.alignmentGroups[0].dividerIds.includes(divider.id));
+  assert.deepEqual(members.map(divider => divider.coordinateTicks), [80_000_000, 80_000_000]);
+  assert.equal(JSON.stringify(design), snapshot);
+  assert.deepEqual(moveDivider(design, { dividerId: 'top-divider', atTicks: 70_000_000 }), { kind: 'unchanged' });
+});
+
+test('move rejects the whole group when another member borders a fixed span', () => {
+  const design = linkedDividerDesign();
+  design.root.children[0].children[0].fixedSpan = { x: 70_000_000 };
+  const snapshot = JSON.stringify(design);
+
+  const moved = moveDivider(design, { dividerId: 'bottom-divider', atTicks: 80_000_000 });
+  assert.equal(moved.kind, 'rejected');
+  assert.equal(moved.error.code, 'INVALID_FIXED_SPAN');
+  assert.equal(moved.error.elementId, 'top-left');
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
+test('move rejects the whole group when another member borders a configured leaf', () => {
+  const design = linkedDividerDesign();
+  const bottom = design.root.children[1].children[1];
+  bottom.children[0].assembly = { kind: 'fixed', id: 'assembly', panel: { kind: 'fixed', id: 'pane' } };
+  const snapshot = JSON.stringify(design);
+
+  const moved = moveDivider(design, { dividerId: 'top-divider', atTicks: 80_000_000 });
+  assert.equal(moved.kind, 'rejected');
+  assert.equal(moved.error.code, 'INVALID_MOVE_TARGET');
+  assert.equal(moved.error.elementId, 'bottom-divider');
+  assert.equal(JSON.stringify(design), snapshot);
 });
