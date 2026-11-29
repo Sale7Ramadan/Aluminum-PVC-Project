@@ -12,30 +12,29 @@ export type MoveDividerResult =
   | { readonly kind: 'unchanged' }
   | { readonly kind: 'rejected'; readonly error: DesignError };
 
-/** Moves an independent divider between two unconfigured leaves to a frame coordinate. */
+/** Moves a divider and its alignment group to a frame coordinate between unconfigured leaves. */
 export function moveDivider(design: DesignV2, command: MoveDividerCommand): MoveDividerResult {
   try {
     const { dividerId, atTicks } = command;
     const geometry = validateDesign(design);
     const divider = geometry.dividers.find(item => item.id === dividerId);
-    if (!divider || design.alignmentGroups.some(group => group.dividerIds.includes(dividerId))) {
-      throw new DesignError('INVALID_MOVE_TARGET', dividerId);
-    }
+    if (!divider) throw new DesignError('INVALID_MOVE_TARGET', dividerId);
     if (!Number.isSafeInteger(atTicks)) throw new DesignError('INVALID_DIVIDER', dividerId);
 
-    const { sectionId, coordinateTicks } = divider;
-    // A change measured from the frame origin is the same change to the local offset.
-    const deltaTicks = atTicks - coordinateTicks;
+    const group = design.alignmentGroups.find(item => item.dividerIds.includes(dividerId));
+    const targetIds = new Set(group?.dividerIds ?? [dividerId]);
+    // Validated group members share a frame coordinate, so each local offset changes by the same amount.
+    const deltaTicks = atTicks - divider.coordinateTicks;
 
     function replace(section: Section): Section {
       if (section.kind === 'leaf') return section;
-      if (section.id === sectionId) {
-        const index = section.dividers.findIndex(item => item.id === dividerId);
+      const index = section.dividers.findIndex(item => targetIds.has(item.id));
+      if (index >= 0) {
         const before = section.children[index];
         const after = section.children[index + 1];
         if (before.kind !== 'leaf' || before.assembly !== null ||
             after.kind !== 'leaf' || after.assembly !== null) {
-          throw new DesignError('INVALID_MOVE_TARGET', dividerId);
+          throw new DesignError('INVALID_MOVE_TARGET', section.dividers[index].id);
         }
         if (deltaTicks === 0) return section;
 
