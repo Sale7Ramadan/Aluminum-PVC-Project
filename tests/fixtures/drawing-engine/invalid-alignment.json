@@ -1,0 +1,38 @@
+{
+  "design": {
+    "schemaVersion": 2,
+    "unit": "mm",
+    "kind": "door",
+    "extent": { "widthTicks": 100000000, "heightTicks": 100000000 },
+    "root": {
+      "id": "frame",
+      "kind": "split",
+      "axis": "y",
+      "dividers": [{ "id": "h", "offsetTicks": 50000000 }],
+      "children": [
+        {
+          "id": "top",
+          "kind": "split",
+          "axis": "x",
+          "dividers": [{ "id": "v-top", "offsetTicks": 40000000 }],
+          "children": [
+            { "id": "top-left", "kind": "leaf", "fixedSpan": { "x": 40000000 }, "assembly": null },
+            { "id": "top-right", "kind": "leaf", "assembly": null }
+          ]
+        },
+        {
+          "id": "bottom",
+          "kind": "split",
+          "axis": "x",
+          "dividers": [{ "id": "v-bottom", "offsetTicks": 46000000 }],
+          "children": [
+            { "id": "bottom-left", "kind": "leaf", "assembly": null },
+            { "id": "bottom-right", "kind": "leaf", "assembly": null }
+          ]
+        }
+      ]
+    },
+    "alignmentGroups": [{ "id": "group", "axis": "x", "source": "manual", "dividerIds": ["v-top", "v-bottom"] }]
+  },
+  "expected": { "code": "INVALID_ALIGNMENT", "elementId": "group" }
+}

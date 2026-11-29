@@ -1,0 +1,74 @@
+{
+  "design": {
+    "schemaVersion": 2,
+    "unit": "mm",
+    "kind": "window",
+    "extent": { "widthTicks": 180000000, "heightTicks": 140000000 },
+    "root": {
+      "id": "frame",
+      "kind": "split",
+      "axis": "x",
+      "dividers": [{ "id": "v1", "offsetTicks": 70000000 }],
+      "children": [
+        {
+          "id": "left",
+          "kind": "leaf",
+          "fixedSpan": { "x": 70000000 },
+          "assembly": {
+            "id": "swing1", "kind": "swing", "axis": "y",
+            "panels": [
+              {
+                "panel": { "id": "hinge1", "kind": "hinged", "hingeEdge": "left", "swing": "inward" },
+                "startTicks": 0, "endTicks": 140000000
+              }
+            ]
+          }
+        },
+        {
+          "id": "right",
+          "kind": "split",
+          "axis": "y",
+          "dividers": [{ "id": "h1", "offsetTicks": 40000000 }],
+          "children": [
+            {
+              "id": "right-top", "kind": "leaf",
+              "assembly": { "id": "fixed1", "kind": "fixed", "panel": { "id": "glass1", "kind": "fixed" } }
+            },
+            {
+              "id": "right-bottom", "kind": "leaf",
+              "assembly": {
+                "id": "slide1",
+                "kind": "sliding",
+                "axis": "x",
+                "tracks": [{ "id": "back" }, { "id": "front" }],
+                "panels": [
+                  {
+                    "panel": { "id": "glass2", "kind": "fixed", "trackId": "back" },
+                    "startTicks": 0, "endTicks": 60000000
+                  },
+                  {
+                    "panel": { "id": "sash1", "kind": "sliding", "trackId": "front", "direction": "positive" },
+                    "startTicks": 50000000, "endTicks": 110000000
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "alignmentGroups": []
+  },
+  "expected": {
+    "perimeterTicks": 640000000,
+    "dividerLengthTicks": 250000000,
+    "areaSquareTicks": "25200000000000000",
+    "sectionCount": 3,
+    "sections": [
+      { "id": "left", "widthTicks": 70000000, "heightTicks": 140000000 },
+      { "id": "right-top", "widthTicks": 110000000, "heightTicks": 40000000 },
+      { "id": "right-bottom", "widthTicks": 110000000, "heightTicks": 100000000 }
+    ],
+    "partialDivider": { "id": "h1", "axis": "y", "coordinateTicks": 40000000, "startTicks": 70000000, "endTicks": 180000000 }
+  }
+}

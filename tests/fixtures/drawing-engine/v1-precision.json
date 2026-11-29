@@ -1,0 +1,13 @@
+{
+  "extent": { "widthCm": 123.45, "heightCm": 100 },
+  "layout": {
+    "verticalDividers": [66.67, 33.33],
+    "horizontalDividers": [25],
+    "materialRules": [{ "materialId": 1, "usage": "perimeter", "multiplier": 1, "unit": "meter", "calculationDivisor": 1 }]
+  },
+  "expected": {
+    "verticalDividersTicks": [41145885, 82304115],
+    "horizontalDividersTicks": [25000000],
+    "sectionCount": 6
+  }
+}
