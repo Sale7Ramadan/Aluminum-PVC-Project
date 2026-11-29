@@ -6,6 +6,7 @@ const { readLayout, writeDesignV2 } = require('../dist/drawing-engine/serializat
 const { splitSection } = require('../dist/drawing-engine/operations/split-section.js');
 const { moveDivider } = require('../dist/drawing-engine/operations/move-divider.js');
 const { linkDividers } = require('../dist/drawing-engine/operations/link-dividers.js');
+const { unlinkDivider } = require('../dist/drawing-engine/operations/unlink-divider.js');
 
 function fixture(name) {
   return JSON.parse(readFileSync(join(__dirname, '../../tests/fixtures/drawing-engine', name + '.json'), 'utf8'));
@@ -355,4 +356,69 @@ test('link leaves the original geometry and groups intact when movement or valid
   assert.equal(duplicate.error.code, 'DUPLICATE_ID');
   assert.equal(duplicate.error.elementId, 'top-divider');
   assert.equal(JSON.stringify(unblocked), snapshot);
+});
+
+test('unlink keeps divider positions, removes a two-member manual group, and restores independent movement', () => {
+  const linked = linkDividers(unlinkedDividerDesign(), linkCommand);
+  assert.equal(linked.kind, 'applied');
+  const snapshot = JSON.stringify(linked.design);
+
+  const unlinked = unlinkDivider(linked.design, { dividerId: 'bottom-divider' });
+  assert.equal(unlinked.kind, 'applied');
+  assert.equal(unlinked.design.root, linked.design.root);
+  assert.deepEqual(unlinked.design.alignmentGroups, []);
+  assert.equal(JSON.stringify(linked.design), snapshot);
+
+  const moved = moveDivider(unlinked.design, { dividerId: 'top-divider', atTicks: 80_000_000 });
+  assert.equal(moved.kind, 'applied');
+  const { dividers } = readDesign(moved.design).geometry;
+  assert.equal(dividers.find(divider => divider.id === 'top-divider').coordinateTicks, 80_000_000);
+  assert.equal(dividers.find(divider => divider.id === 'bottom-divider').coordinateTicks, 70_000_000);
+});
+
+test('unlink preserves a manual group with two remaining members and keeps unrelated groups', () => {
+  const design = linkedDividerDesign();
+  design.root.dividers.push({ id: 'extra-row', offsetTicks: 105_000_000 });
+  design.root.children.push(partition('third', 'x', 'third-divider', 70_000_000, [leaf('third-left'), leaf('third-right')]));
+  design.alignmentGroups[0].dividerIds.push('third-divider');
+  const unrelated = { id: 'other-alignment', axis: 'x', source: 'fullSpan', dividerIds: ['row-start'] };
+  design.alignmentGroups.push(unrelated);
+  const snapshot = JSON.stringify(design);
+
+  const unlinked = unlinkDivider(design, { dividerId: 'bottom-divider' });
+  assert.equal(unlinked.kind, 'applied');
+  assert.equal(unlinked.design.root, design.root);
+  assert.deepEqual(unlinked.design.alignmentGroups[0], {
+    id: 'aligned', axis: 'x', source: 'manual', dividerIds: ['top-divider', 'third-divider'],
+  });
+  assert.equal(unlinked.design.alignmentGroups[1], unrelated);
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
+test('unlink keeps a one-member full-span group and removes it when the last member leaves', () => {
+  const design = linkedDividerDesign();
+  design.alignmentGroups[0].source = 'fullSpan';
+
+  const first = unlinkDivider(design, { dividerId: 'bottom-divider' });
+  assert.equal(first.kind, 'applied');
+  assert.deepEqual(first.design.alignmentGroups, [{
+    id: 'aligned', axis: 'x', source: 'fullSpan', dividerIds: ['top-divider'],
+  }]);
+
+  const last = unlinkDivider(first.design, { dividerId: 'top-divider' });
+  assert.equal(last.kind, 'applied');
+  assert.deepEqual(last.design.alignmentGroups, []);
+  assert.equal(last.design.root, design.root);
+});
+
+test('unlink leaves an independent divider unchanged and rejects an unknown divider', () => {
+  const design = unlinkedDividerDesign();
+  const snapshot = JSON.stringify(design);
+
+  assert.deepEqual(unlinkDivider(design, { dividerId: 'top-divider' }), { kind: 'unchanged' });
+  const unknown = unlinkDivider(design, { dividerId: 'missing' });
+  assert.equal(unknown.kind, 'rejected');
+  assert.equal(unknown.error.code, 'INVALID_ALIGNMENT');
+  assert.equal(unknown.error.elementId, 'missing');
+  assert.equal(JSON.stringify(design), snapshot);
 });
