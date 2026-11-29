@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "lib": ["ES2022"],
+    "outDir": "./dist/drawing-engine",
+    "rootDir": "./src/drawing-engine",
+    "noEmitOnError": true
+  },
+  "files": [],
+  "include": ["src/drawing-engine/**/*.ts"]
+}
