@@ -21,3 +21,10 @@ export function exactHundredths(value: number): number | undefined {
 export function legacyPosition(frameTicks: Ticks, percentageHundredths: number): Ticks {
   return (frameTicks / FRAME_STEP_TICKS) * percentageHundredths;
 }
+
+/** Scales a nonnegative offset between positive spans, rounding half a tick up. */
+export function scaleOffsetTicks(offset: Ticks, oldSpan: Ticks, newSpan: Ticks): Ticks {
+  const denominator = BigInt(oldSpan);
+  const numerator = BigInt(offset) * BigInt(newSpan);
+  return Number((numerator + denominator / 2n) / denominator);
+}
