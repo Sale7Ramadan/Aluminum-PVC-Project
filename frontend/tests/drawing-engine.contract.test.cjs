@@ -5,6 +5,7 @@ const { test } = require('node:test');
 const { readLayout, writeDesignV2 } = require('../dist/drawing-engine/serialization/layout-codec.js');
 const { splitSection } = require('../dist/drawing-engine/operations/split-section.js');
 const { moveDivider } = require('../dist/drawing-engine/operations/move-divider.js');
+const { linkDividers } = require('../dist/drawing-engine/operations/link-dividers.js');
 
 function fixture(name) {
   return JSON.parse(readFileSync(join(__dirname, '../../tests/fixtures/drawing-engine', name + '.json'), 'utf8'));
@@ -270,4 +271,88 @@ test('move rejects the whole group when another member borders a configured leaf
   assert.equal(moved.error.code, 'INVALID_MOVE_TARGET');
   assert.equal(moved.error.elementId, 'bottom-divider');
   assert.equal(JSON.stringify(design), snapshot);
+});
+
+const linkCommand = {
+  groupId: 'manual-link',
+  dividerIds: ['bottom-divider', 'top-divider'],
+  anchorDividerId: 'top-divider',
+};
+
+function unlinkedDividerDesign() {
+  const design = linkedDividerDesign();
+  design.alignmentGroups = [];
+  design.root.children[1].children[1].dividers[0].offsetTicks = 55_000_000;
+  return design;
+}
+
+test('link keeps the chosen divider in place and makes both dividers move together afterward', () => {
+  const design = unlinkedDividerDesign();
+  const snapshot = JSON.stringify(design);
+
+  const linked = linkDividers(design, linkCommand);
+  assert.equal(linked.kind, 'applied');
+  assert.equal(linked.design.root.children[0], design.root.children[0]);
+  assert.deepEqual(linked.design.alignmentGroups, [{
+    id: linkCommand.groupId, axis: 'x', source: 'manual', dividerIds: linkCommand.dividerIds,
+  }]);
+  assert.equal(linked.design.root.children[1].children[1].dividers[0].offsetTicks, 50_000_000);
+  assert.equal(JSON.stringify(design), snapshot);
+
+  const moved = moveDivider(linked.design, { dividerId: 'bottom-divider', atTicks: 80_000_000 });
+  assert.equal(moved.kind, 'applied');
+  const members = readDesign(moved.design).geometry.dividers.filter(divider => linkCommand.dividerIds.includes(divider.id));
+  assert.deepEqual(members.map(divider => divider.coordinateTicks), [80_000_000, 80_000_000]);
+});
+
+test('link can register already aligned dividers without moving a configured neighbor', () => {
+  const design = linkedDividerDesign();
+  design.alignmentGroups = [];
+  const bottom = design.root.children[1].children[1];
+  bottom.children[0].assembly = { kind: 'fixed', id: 'assembly', panel: { kind: 'fixed', id: 'pane' } };
+
+  const linked = linkDividers(design, linkCommand);
+  assert.equal(linked.kind, 'applied');
+  assert.equal(linked.design.root, design.root);
+  assert.deepEqual(linked.design.alignmentGroups[0].dividerIds, linkCommand.dividerIds);
+});
+
+test('link rejects different axes, missing dividers, and existing membership', () => {
+  const independent = unlinkedDividerDesign();
+  const grouped = linkedDividerDesign();
+  const cases = [
+    [independent, { ...linkCommand, dividerIds: ['rows', 'top-divider'] }],
+    [independent, { ...linkCommand, dividerIds: ['missing', 'top-divider'] }],
+    [grouped, linkCommand],
+  ];
+
+  for (const [design, command] of cases) {
+    const snapshot = JSON.stringify(design);
+    const linked = linkDividers(design, command);
+    assert.equal(linked.kind, 'rejected');
+    assert.equal(linked.error.code, 'INVALID_ALIGNMENT');
+    assert.equal(linked.error.elementId, command.groupId);
+    assert.equal(JSON.stringify(design), snapshot);
+  }
+});
+
+test('link leaves the original geometry and groups intact when movement or validation fails', () => {
+  const design = unlinkedDividerDesign();
+  const bottom = design.root.children[1].children[1];
+  bottom.children[0].fixedSpan = { x: 55_000_000 };
+  const fixedSnapshot = JSON.stringify(design);
+
+  const blocked = linkDividers(design, linkCommand);
+  assert.equal(blocked.kind, 'rejected');
+  assert.equal(blocked.error.code, 'INVALID_FIXED_SPAN');
+  assert.equal(blocked.error.elementId, 'bottom-left');
+  assert.equal(JSON.stringify(design), fixedSnapshot);
+
+  const unblocked = unlinkedDividerDesign();
+  const snapshot = JSON.stringify(unblocked);
+  const duplicate = linkDividers(unblocked, { ...linkCommand, groupId: 'top-divider' });
+  assert.equal(duplicate.kind, 'rejected');
+  assert.equal(duplicate.error.code, 'DUPLICATE_ID');
+  assert.equal(duplicate.error.elementId, 'top-divider');
+  assert.equal(JSON.stringify(unblocked), snapshot);
 });
