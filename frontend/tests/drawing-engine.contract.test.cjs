@@ -3,6 +3,7 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test } = require('node:test');
 const { readLayout, writeDesignV2 } = require('../dist/drawing-engine/serialization/layout-codec.js');
+const { resizeFrame } = require('../dist/drawing-engine/operations/resize-frame.js');
 const { splitSection } = require('../dist/drawing-engine/operations/split-section.js');
 const { moveDivider } = require('../dist/drawing-engine/operations/move-divider.js');
 const { linkDividers } = require('../dist/drawing-engine/operations/link-dividers.js');
@@ -167,6 +168,103 @@ test('split rejects a configured leaf and duplicate IDs atomically', () => {
   assert.equal(duplicate.kind, 'rejected');
   assert.equal(duplicate.error.code, 'DUPLICATE_ID');
   assert.equal(initial.root.kind, 'leaf');
+});
+
+test('resize scales vertical dividers proportionally and preserves the original design', () => {
+  const design = emptyDesign(100_000_000, 90_000_000);
+  design.root = partition('frame', 'x', 'vertical', 40_000_000, [leaf('left'), leaf('right')]);
+  const snapshot = JSON.stringify(design);
+
+  const resized = resizeFrame(design, { widthTicks: 120_000_000, heightTicks: 90_000_000 });
+  assert.equal(resized.kind, 'applied');
+  assert.deepEqual(resized.design.root.dividers[0], { id: 'vertical', offsetTicks: 48_000_000 });
+  assert.equal(resized.design.root.children, design.root.children);
+  assert.equal(readDesign(resized.design).geometry.sections.find(section => section.id === 'right').bounds.widthTicks, 72_000_000);
+  assert.equal(JSON.stringify(design), snapshot);
+  assert.deepEqual(resizeFrame(design, design.extent), { kind: 'unchanged' });
+});
+
+test('resize handles a blank frame and scales horizontal dividers only when height changes', () => {
+  const blank = emptyDesign(100_000_000, 100_000_000);
+  const widened = resizeFrame(blank, { widthTicks: 120_000_000, heightTicks: 100_000_000 });
+  assert.equal(widened.kind, 'applied');
+  assert.equal(widened.design.root, blank.root);
+  assert.equal(widened.design.extent.widthTicks, 120_000_000);
+
+  const design = emptyDesign(100_000_000, 100_000_000);
+  design.root = partition('frame', 'y', 'horizontal', 40_000_000, [leaf('top'), leaf('bottom')]);
+  const widthOnly = resizeFrame(design, { widthTicks: 120_000_000, heightTicks: 100_000_000 });
+  assert.equal(widthOnly.kind, 'applied');
+  assert.equal(widthOnly.design.root, design.root);
+
+  design.root.children[0].fixedSpan = { x: 100_000_000 };
+  const heightOnly = resizeFrame(design, { widthTicks: 100_000_000, heightTicks: 120_000_000 });
+  assert.equal(heightOnly.kind, 'applied');
+  assert.equal(heightOnly.design.root.dividers[0].offsetTicks, 48_000_000);
+});
+
+test('resize rounds half a tick up and preserves exact products near the frame limit', () => {
+  const cases = [
+    { oldWidth: 40_000, newWidth: 30_000, offset: 6, expected: 5 },
+    { oldWidth: 10_000_000_000, newWidth: 9_999_990_000, offset: 9_999_500_001, expected: 9_999_490_001 },
+  ];
+
+  for (const { oldWidth, newWidth, offset, expected } of cases) {
+    const design = emptyDesign(oldWidth, 100_000);
+    design.root = partition('frame', 'x', 'vertical', offset, [leaf('left'), leaf('right')]);
+
+    const resized = resizeFrame(design, { widthTicks: newWidth, heightTicks: design.extent.heightTicks });
+    assert.equal(resized.kind, 'applied');
+    assert.equal(resized.design.root.dividers[0].offsetTicks, expected);
+  }
+});
+
+test('resize rejects a changed fixed span and an invalid frame size without editing the design', () => {
+  const design = emptyDesign(100_000_000, 90_000_000);
+  const left = { ...leaf('left'), fixedSpan: { x: 40_000_000 } };
+  design.root = partition('frame', 'x', 'vertical', 40_000_000, [left, leaf('right')]);
+  const snapshot = JSON.stringify(design);
+
+  const fixed = resizeFrame(design, { widthTicks: 120_000_000, heightTicks: 90_000_000 });
+  assert.equal(fixed.kind, 'rejected');
+  assert.equal(fixed.error.code, 'INVALID_FIXED_SPAN');
+  assert.equal(fixed.error.elementId, 'left');
+  const invalid = resizeFrame(design, { widthTicks: 10001, heightTicks: 90_000_000 });
+  assert.equal(invalid.kind, 'rejected');
+  assert.equal(invalid.error.code, 'INVALID_FRAME');
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
+test('resize rejects a zero-width section caused by rounding', () => {
+  const design = emptyDesign(20_000, 100_000);
+  design.root = partition('frame', 'x', 'first-divider', 1, [leaf('left'), leaf('middle'), leaf('right')]);
+  design.root.dividers.push({ id: 'second-divider', offsetTicks: 2 });
+  const snapshot = JSON.stringify(design);
+
+  const resized = resizeFrame(design, { widthTicks: 10_000, heightTicks: 100_000 });
+  assert.equal(resized.kind, 'rejected');
+  assert.equal(resized.error.code, 'INVALID_DIVIDER');
+  assert.equal(resized.error.elementId, 'second-divider');
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
+test('resize rejects alignment groups, nested splits, and configured leaves', () => {
+  const grouped = emptyDesign(100_000_000, 100_000_000);
+  grouped.root = partition('frame', 'x', 'vertical', 40_000_000, [leaf('left'), leaf('right')]);
+  grouped.alignmentGroups = [{ id: 'aligned', axis: 'x', source: 'fullSpan', dividerIds: ['vertical'] }];
+  const nested = linkedDividerDesign();
+  nested.alignmentGroups = [];
+  const configured = emptyDesign();
+  configured.root.assembly = { kind: 'fixed', id: 'assembly', panel: { kind: 'fixed', id: 'pane' } };
+
+  for (const [design, elementId] of [[grouped, 'aligned'], [nested, 'top'], [configured, 'frame']]) {
+    const snapshot = JSON.stringify(design);
+    const resized = resizeFrame(design, { widthTicks: 120_000_000, heightTicks: design.extent.heightTicks });
+    assert.equal(resized.kind, 'rejected');
+    assert.equal(resized.error.code, 'INVALID_RESIZE_TARGET');
+    assert.equal(resized.error.elementId, elementId);
+    assert.equal(JSON.stringify(design), snapshot);
+  }
 });
 
 test('move changes an independent divider without editing the original design', () => {

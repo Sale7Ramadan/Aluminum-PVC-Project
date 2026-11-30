@@ -14,7 +14,8 @@ export type DesignErrorCode =
   | 'INVALID_LEGACY'
   | 'INVALID_SPLIT_TARGET'
   | 'INVALID_SPLIT_COUNT'
-  | 'INVALID_MOVE_TARGET';
+  | 'INVALID_MOVE_TARGET'
+  | 'INVALID_RESIZE_TARGET';
 
 export class DesignError extends Error {
   constructor(readonly code: DesignErrorCode, readonly elementId?: Id) {
