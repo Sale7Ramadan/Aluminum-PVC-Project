@@ -1,6 +1,6 @@
 import { validateDesign } from '../constraints/validate-design';
-import { spanOn } from '../geometry/derive-layout';
-import { isFrameSpan, scaleOffsetTicks } from '../geometry/units';
+import { findUnscalableSection, scaleSection } from '../geometry/scale-section';
+import { isFrameSpan } from '../geometry/units';
 import { DesignError } from '../model/design-error';
 import type { DesignV2, Extent } from '../model/design-v2';
 
@@ -9,7 +9,7 @@ export type ResizeFrameResult =
   | { readonly kind: 'unchanged' }
   | { readonly kind: 'rejected'; readonly error: DesignError };
 
-/** Resizes a blank frame or a single level of independently divided, unconfigured sections. */
+/** Resizes a frame and its independently divided, unconfigured sections. */
 export function resizeFrame(design: DesignV2, { widthTicks, heightTicks }: Extent): ResizeFrameResult {
   try {
     validateDesign(design);
@@ -20,25 +20,11 @@ export function resizeFrame(design: DesignV2, { widthTicks, heightTicks }: Exten
 
     const group = design.alignmentGroups[0];
     if (group) throw new DesignError('INVALID_RESIZE_TARGET', group.id);
-    const sections = root.kind === 'split' ? root.children : [root];
-    const unsupported = sections.find(section => section.kind !== 'leaf' || section.assembly !== null);
-    if (unsupported) throw new DesignError('INVALID_RESIZE_TARGET', unsupported.id);
+    const unsupported = findUnscalableSection(root);
+    if (unsupported !== undefined) throw new DesignError('INVALID_RESIZE_TARGET', unsupported);
 
     const extent = { widthTicks, heightTicks };
-    let resizedRoot = root;
-    if (root.kind === 'split') {
-      const oldSpan = spanOn(previous, root.axis);
-      const newSpan = spanOn(extent, root.axis);
-      if (oldSpan !== newSpan) {
-        const dividers = root.dividers.map(divider => ({
-          ...divider,
-          offsetTicks: scaleOffsetTicks(divider.offsetTicks, oldSpan, newSpan),
-        }));
-        resizedRoot = { ...root, dividers };
-      }
-    }
-
-    const result: DesignV2 = { ...design, extent, root: resizedRoot };
+    const result: DesignV2 = { ...design, extent, root: scaleSection(root, previous, extent) };
     validateDesign(result);
     return { kind: 'applied', design: result };
   } catch (error) {
