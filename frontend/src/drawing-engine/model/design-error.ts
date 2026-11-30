@@ -15,10 +15,15 @@ export type DesignErrorCode =
   | 'INVALID_SPLIT_TARGET'
   | 'INVALID_SPLIT_COUNT'
   | 'INVALID_MOVE_TARGET'
-  | 'INVALID_RESIZE_TARGET';
+  | 'INVALID_RESIZE_TARGET'
+  | 'CONSTRAINT_CONFLICT';
 
 export class DesignError extends Error {
-  constructor(readonly code: DesignErrorCode, readonly elementId?: Id) {
+  constructor(
+    readonly code: DesignErrorCode,
+    readonly elementId?: Id,
+    readonly relatedElementIds?: readonly Id[],
+  ) {
     super(elementId === undefined ? code : `${code}: ${elementId}`);
     this.name = 'DesignError';
   }
