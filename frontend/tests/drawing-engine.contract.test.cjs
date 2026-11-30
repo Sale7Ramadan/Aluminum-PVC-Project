@@ -4,6 +4,8 @@ const { join } = require('node:path');
 const { test } = require('node:test');
 const { readLayout, writeDesignV2 } = require('../dist/drawing-engine/serialization/layout-codec.js');
 const { resizeFrame } = require('../dist/drawing-engine/operations/resize-frame.js');
+const { resizeSection } = require('../dist/drawing-engine/operations/resize-section.js');
+const { setFixedSpan } = require('../dist/drawing-engine/operations/set-fixed-span.js');
 const { splitSection } = require('../dist/drawing-engine/operations/split-section.js');
 const { moveDivider } = require('../dist/drawing-engine/operations/move-divider.js');
 const { linkDividers } = require('../dist/drawing-engine/operations/link-dividers.js');
@@ -361,6 +363,140 @@ test('move rejects scaling a nested subtree that contains an aligned divider', (
   assert.equal(moved.error.code, 'INVALID_MOVE_TARGET');
   assert.equal(moved.error.elementId, 'rows');
   assert.equal(JSON.stringify(design), snapshot);
+});
+
+test('resize section moves the far edge first and uses the near edge at the parent boundary', () => {
+  const design = emptyDesign(100_000_000, 100_000_000);
+  design.root = partition('frame', 'x', 'near', 20_000_000, [leaf('left'), leaf('middle'), leaf('right')]);
+  design.root.dividers.push({ id: 'far', offsetTicks: 60_000_000 });
+  const snapshot = JSON.stringify(design);
+
+  const middle = resizeSection(design, { sectionId: 'middle', axis: 'x', spanTicks: 45_000_000 });
+  assert.equal(middle.kind, 'applied');
+  assert.deepEqual(middle.design.root.dividers.map(divider => divider.offsetTicks), [20_000_000, 65_000_000]);
+  const middleGeometry = readDesign(middle.design).geometry.sections.find(section => section.id === 'middle');
+  assert.equal(middleGeometry.bounds.leftTicks, 20_000_000);
+  assert.equal(middleGeometry.bounds.widthTicks, 45_000_000);
+
+  const right = resizeSection(design, { sectionId: 'right', axis: 'x', spanTicks: 35_000_000 });
+  assert.equal(right.kind, 'applied');
+  const rightGeometry = readDesign(right.design).geometry.sections.find(section => section.id === 'right');
+  assert.equal(rightGeometry.bounds.leftTicks, 65_000_000);
+  assert.equal(rightGeometry.bounds.leftTicks + rightGeometry.bounds.widthTicks, 100_000_000);
+  assert.equal(rightGeometry.bounds.widthTicks, 35_000_000);
+  assert.equal(JSON.stringify(design), snapshot);
+  assert.deepEqual(resizeSection(design, { sectionId: 'middle', axis: 'x', spanTicks: 40_000_000 }), { kind: 'unchanged' });
+});
+
+test('resize section calculates a nested height from its physical position', () => {
+  const design = emptyDesign(180_000_000, 140_000_000);
+  const top = leaf('top');
+  const bottom = partition('bottom', 'y', 'nested', 35_000_000, [leaf('middle'), leaf('lower')]);
+  design.root = partition('frame', 'y', 'horizontal', 60_000_000, [top, bottom]);
+
+  const resized = resizeSection(design, { sectionId: 'middle', axis: 'y', spanTicks: 40_000_000 });
+  assert.equal(resized.kind, 'applied');
+  assert.equal(resized.design.root.children[0], top);
+  const { sections, dividers } = readDesign(resized.design).geometry;
+  assert.equal(dividers.find(divider => divider.id === 'nested').coordinateTicks, 100_000_000);
+  assert.equal(sections.find(section => section.id === 'middle').bounds.heightTicks, 40_000_000);
+});
+
+test('resize section rejects lengths that lack an independent boundary in the parent', () => {
+  const design = linkedDividerDesign();
+  const snapshot = JSON.stringify(design);
+  const commands = [
+    { sectionId: 'frame', axis: 'x', spanTicks: 160_000_000 },
+    { sectionId: 'top-left', axis: 'y', spanTicks: 60_000_000 },
+    { sectionId: 'top-left', axis: 'x', spanTicks: 80_000_000 },
+  ];
+
+  for (const command of commands) {
+    const resized = resizeSection(design, command);
+    assert.equal(resized.kind, 'rejected');
+    assert.equal(resized.error.code, 'INVALID_RESIZE_TARGET');
+    assert.equal(resized.error.elementId, command.sectionId);
+    assert.equal(JSON.stringify(design), snapshot);
+  }
+});
+
+test('set fixed span locks the measured length and releases only the requested axis', () => {
+  const design = emptyDesign(100_000_000, 120_000_000);
+  const top = leaf('top');
+  const bottom = partition('bottom', 'x', 'vertical', 40_000_000, [leaf('left'), leaf('right')]);
+  design.root = partition('frame', 'y', 'horizontal', 60_000_000, [top, bottom]);
+  const snapshot = JSON.stringify(design);
+  const widthLock = { sectionId: 'left', axis: 'x', spanTicks: 40_000_000 };
+
+  const height = setFixedSpan(design, { sectionId: 'left', axis: 'y', spanTicks: 60_000_000 });
+  assert.equal(height.kind, 'applied');
+  const locked = setFixedSpan(height.design, widthLock);
+  assert.equal(locked.kind, 'applied');
+  assert.equal(locked.design.root.children[0], top);
+  assert.equal(locked.design.root.children[1].dividers, bottom.dividers);
+  assert.deepEqual(locked.design.root.children[1].children[0].fixedSpan, { x: 40_000_000, y: 60_000_000 });
+  assert.deepEqual(setFixedSpan(locked.design, widthLock), { kind: 'unchanged' });
+
+  const changeWidth = { ...widthLock, spanTicks: 45_000_000 };
+  const blocked = resizeSection(locked.design, changeWidth);
+  assert.equal(blocked.kind, 'rejected');
+  assert.equal(blocked.error.code, 'INVALID_FIXED_SPAN');
+  assert.equal(blocked.error.elementId, 'left');
+
+  const released = setFixedSpan(locked.design, { ...widthLock, spanTicks: null });
+  assert.equal(released.kind, 'applied');
+  assert.deepEqual(released.design.root.children[1].children[0].fixedSpan, { y: 60_000_000 });
+  assert.equal(released.design.root.children[1].dividers, bottom.dividers);
+  const resized = resizeSection(released.design, changeWidth);
+  assert.equal(resized.kind, 'applied');
+  assert.equal(resized.design.root.children[1].dividers[0].offsetTicks, 45_000_000);
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
+test('set fixed span removes the last lock without changing the section bounds', () => {
+  const design = emptyDesign();
+  design.root.fixedSpan = { x: design.extent.widthTicks };
+  const command = { sectionId: 'frame', axis: 'x', spanTicks: null };
+
+  const released = setFixedSpan(design, command);
+  assert.equal(released.kind, 'applied');
+  assert.equal(Object.hasOwn(released.design.root, 'fixedSpan'), false);
+  assert.equal(released.design.extent, design.extent);
+  assert.equal(design.root.fixedSpan.x, design.extent.widthTicks);
+  assert.deepEqual(setFixedSpan(released.design, command), { kind: 'unchanged' });
+});
+
+test('set fixed span changes an existing lock and its divider in the same operation', () => {
+  const design = emptyDesign(100_000_000, 100_000_000);
+  const left = { ...leaf('left'), fixedSpan: { x: 40_000_000, y: 100_000_000 } };
+  design.root = partition('frame', 'x', 'vertical', 40_000_000, [left, leaf('right')]);
+  const snapshot = JSON.stringify(design);
+
+  const changed = setFixedSpan(design, { sectionId: 'left', axis: 'x', spanTicks: 50_000_000 });
+  assert.equal(changed.kind, 'applied');
+  assert.equal(changed.design.root.dividers[0].offsetTicks, 50_000_000);
+  assert.deepEqual(changed.design.root.children[0].fixedSpan, { x: 50_000_000, y: 100_000_000 });
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
+test('set fixed span keeps the old lock when the neighboring section blocks a change', () => {
+  const design = emptyDesign(100_000_000, 100_000_000);
+  const left = { ...leaf('left'), fixedSpan: { x: 40_000_000 } };
+  const right = { ...leaf('right'), fixedSpan: { x: 60_000_000 } };
+  design.root = partition('frame', 'x', 'vertical', 40_000_000, [left, right]);
+  const snapshot = JSON.stringify(design);
+
+  const blocked = setFixedSpan(design, { sectionId: 'left', axis: 'x', spanTicks: 50_000_000 });
+  assert.equal(blocked.kind, 'rejected');
+  assert.equal(blocked.error.code, 'INVALID_FIXED_SPAN');
+  assert.equal(blocked.error.elementId, 'right');
+  assert.equal(JSON.stringify(design), snapshot);
+
+  const unlocked = { ...design, root: { ...design.root, children: [leaf('left'), right] } };
+  const unmeasured = setFixedSpan(unlocked, { sectionId: 'left', axis: 'x', spanTicks: 50_000_000 });
+  assert.equal(unmeasured.kind, 'rejected');
+  assert.equal(unmeasured.error.code, 'INVALID_FIXED_SPAN');
+  assert.equal(unmeasured.error.elementId, 'left');
 });
 
 test('move changes an independent divider without editing the original design', () => {
