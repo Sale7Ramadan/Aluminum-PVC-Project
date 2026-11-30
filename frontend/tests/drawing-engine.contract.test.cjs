@@ -248,16 +248,17 @@ test('resize rejects a zero-width section caused by rounding', () => {
   assert.equal(JSON.stringify(design), snapshot);
 });
 
-test('resize rejects alignment groups, nested splits, and configured leaves', () => {
+test('resize rejects alignment groups and configured leaves at any depth', () => {
   const grouped = emptyDesign(100_000_000, 100_000_000);
   grouped.root = partition('frame', 'x', 'vertical', 40_000_000, [leaf('left'), leaf('right')]);
   grouped.alignmentGroups = [{ id: 'aligned', axis: 'x', source: 'fullSpan', dividerIds: ['vertical'] }];
   const nested = linkedDividerDesign();
   nested.alignmentGroups = [];
+  nested.root.children[0].children[0].assembly = { kind: 'fixed', id: 'nested-assembly', panel: { kind: 'fixed', id: 'nested-pane' } };
   const configured = emptyDesign();
   configured.root.assembly = { kind: 'fixed', id: 'assembly', panel: { kind: 'fixed', id: 'pane' } };
 
-  for (const [design, elementId] of [[grouped, 'aligned'], [nested, 'top'], [configured, 'frame']]) {
+  for (const [design, elementId] of [[grouped, 'aligned'], [nested, 'top-left'], [configured, 'frame']]) {
     const snapshot = JSON.stringify(design);
     const resized = resizeFrame(design, { widthTicks: 120_000_000, heightTicks: design.extent.heightTicks });
     assert.equal(resized.kind, 'rejected');
@@ -265,6 +266,101 @@ test('resize rejects alignment groups, nested splits, and configured leaves', ()
     assert.equal(resized.error.elementId, elementId);
     assert.equal(JSON.stringify(design), snapshot);
   }
+});
+
+test('resize scales nested dividers on their own axes and preserves the original tree', () => {
+  const design = emptyDesign(180_000_000, 100_000_000);
+  const farRight = partition('far-right', 'y', 'row', 40_000_000, [leaf('upper-right'), leaf('lower-right')]);
+  const right = partition('right', 'x', 'inner', 50_000_000, [leaf('right-left'), farRight]);
+  design.root = partition('frame', 'x', 'outer', 70_000_000, [leaf('left'), right]);
+  const snapshot = JSON.stringify(design);
+
+  const resized = resizeFrame(design, { widthTicks: 216_000_000, heightTicks: 120_000_000 });
+  assert.equal(resized.kind, 'applied');
+  assert.equal(resized.design.root.children[1].dividers[0].offsetTicks, 60_000_000);
+  const { dividers } = readDesign(resized.design).geometry;
+  assert.deepEqual(dividers.map(divider => [divider.id, divider.coordinateTicks]), [
+    ['outer', 84_000_000], ['inner', 144_000_000], ['row', 48_000_000],
+  ]);
+  assert.equal(dividers[2].startTicks, 144_000_000);
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
+test('resize gives an inner divider the rounded span of its resized parent', () => {
+  const design = emptyDesign(40_000, 100_000);
+  const left = partition('left', 'x', 'inner', 2, [leaf('first'), leaf('second')]);
+  design.root = partition('frame', 'x', 'outer', 3, [left, leaf('right')]);
+
+  const resized = resizeFrame(design, { widthTicks: 30_000, heightTicks: 100_000 });
+  assert.equal(resized.kind, 'applied');
+  assert.equal(resized.design.root.dividers[0].offsetTicks, 2);
+  assert.equal(resized.design.root.children[0].dividers[0].offsetTicks, 1);
+});
+
+test('resize rejects a nested section that collapses after rounding', () => {
+  const design = emptyDesign(40_000, 100_000);
+  const left = partition('left', 'x', 'first-divider', 1, [leaf('first'), leaf('middle'), leaf('last')]);
+  left.dividers.push({ id: 'nested-second', offsetTicks: 2 });
+  design.root = partition('frame', 'x', 'outer', 10, [left, leaf('right')]);
+  const snapshot = JSON.stringify(design);
+
+  const resized = resizeFrame(design, { widthTicks: 20_000, heightTicks: 100_000 });
+  assert.equal(resized.kind, 'rejected');
+  assert.equal(resized.error.code, 'INVALID_DIVIDER');
+  assert.equal(resized.error.elementId, 'nested-second');
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
+function nestedMoveDesign() {
+  const design = emptyDesign(180_000_000, 140_000_000);
+  const left = partition('left', 'x', 'left-divider', 35_000_000, [leaf('left-first'), leaf('left-second')]);
+  const right = partition('right', 'x', 'right-divider', 55_000_000, [leaf('right-first'), leaf('right-second')]);
+  design.root = partition('frame', 'x', 'outer', 70_000_000, [left, right]);
+  return design;
+}
+
+test('move scales independent nested sections on both sides of the moved divider', () => {
+  const design = nestedMoveDesign();
+  const snapshot = JSON.stringify(design);
+
+  const moved = moveDivider(design, { dividerId: 'outer', atTicks: 90_000_000 });
+  assert.equal(moved.kind, 'applied');
+  assert.equal(moved.design.extent, design.extent);
+  assert.equal(moved.design.root.children[0].dividers[0].offsetTicks, 45_000_000);
+  assert.equal(moved.design.root.children[1].dividers[0].offsetTicks, 45_000_000);
+  const { dividers } = readDesign(moved.design).geometry;
+  assert.deepEqual(dividers.map(divider => [divider.id, divider.coordinateTicks]), [
+    ['outer', 90_000_000], ['left-divider', 45_000_000], ['right-divider', 135_000_000],
+  ]);
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
+test('move rejects a changed nested fixed span and an exhausted neighboring section atomically', () => {
+  const design = nestedMoveDesign();
+  design.root.children[1].children[0].fixedSpan = { x: 55_000_000 };
+  const snapshot = JSON.stringify(design);
+
+  const fixed = moveDivider(design, { dividerId: 'outer', atTicks: 90_000_000 });
+  assert.equal(fixed.kind, 'rejected');
+  assert.equal(fixed.error.code, 'INVALID_FIXED_SPAN');
+  assert.equal(fixed.error.elementId, 'right-first');
+
+  const exhausted = moveDivider(design, { dividerId: 'outer', atTicks: 180_000_000 });
+  assert.equal(exhausted.kind, 'rejected');
+  assert.equal(exhausted.error.code, 'INVALID_DIVIDER');
+  assert.equal(exhausted.error.elementId, 'outer');
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
+test('move rejects scaling a nested subtree that contains an aligned divider', () => {
+  const design = linkedDividerDesign();
+  const snapshot = JSON.stringify(design);
+
+  const moved = moveDivider(design, { dividerId: 'rows', atTicks: 80_000_000 });
+  assert.equal(moved.kind, 'rejected');
+  assert.equal(moved.error.code, 'INVALID_MOVE_TARGET');
+  assert.equal(moved.error.elementId, 'rows');
+  assert.equal(JSON.stringify(design), snapshot);
 });
 
 test('move changes an independent divider without editing the original design', () => {
