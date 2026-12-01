@@ -1,13 +1,16 @@
-// الهدف: معاينة العينات وربط تحديد عناصر المخطط بلوحة الخصائص المستقلة عن التصميم.
-// Purpose: Host local drawing samples and coordinate selection independently from the design.
+// الهدف: ربط عينات المحرّر بالسحب والخصائص وإظهار نتائج المعاينة والاعتماد.
+// Purpose: Connect editor samples to drag gestures, properties, and preview feedback.
 
-import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, linkedSignal, signal, viewChild } from '@angular/core';
 import reference from '../../../../tests/fixtures/drawing-engine/v2-partial-divider.json';
 import { validateDesign } from '../../drawing-engine/constraints/validate-design';
+import { deriveLayout } from '../../drawing-engine/geometry/derive-layout';
 import { deriveOpeningLayout } from '../../drawing-engine/geometry/derive-opening-layout';
 import type { SwingPanel } from '../../drawing-engine/model/assemblies';
 import type { DesignV2, LeafSection } from '../../drawing-engine/model/design-v2';
 import { readLayout } from '../../drawing-engine/serialization/layout-codec';
+import { changeDrawingDrag, createDrawingEditSession, displayedDrawing } from './drawing-edit-session';
+import type { DrawingDragAction } from './drawing-edit-session';
 import { DrawingProperties } from './drawing-properties';
 import type { DrawingSelection } from './drawing-selection';
 import { DrawingSvg } from './drawing-svg';
@@ -143,7 +146,7 @@ type SampleId = keyof typeof samples;
 
 @Component({
   imports: [DrawingSvg, DrawingProperties],
-  host: { '(document:click)': 'clearOutside($event)', '(keydown.escape)': 'clearSelection()' },
+  host: { '(document:click)': 'clearOutside($event)', '(document:keydown.escape)': 'escape()' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="page-heading">
@@ -160,9 +163,12 @@ type SampleId = keyof typeof samples;
         </select>
       </div>
     </header>
+    <div class="drawing-feedback" role="status" [class.feedback-error]="feedback()?.kind === 'error'">
+      {{ feedback()?.text }}
+    </div>
     @let sample = drawing();
     <workshop-drawing-svg class="with-properties" [geometry]="sample.geometry" [openings]="sample.openings"
-      [selection]="selection()" (selectionChange)="selection.set($event)">
+      [selection]="selection()" (selectionChange)="selection.set($event)" (dragAction)="updateDrag($event)">
       <workshop-drawing-properties drawingProperties class="surface" [design]="sample.design" [geometry]="sample.geometry"
         [selection]="selection()" (selectionChange)="selection.set($event)"/>
     </workshop-drawing-svg>
@@ -171,21 +177,40 @@ type SampleId = keyof typeof samples;
     .sample-choice { display: grid; gap: .25rem; max-inline-size: 100%; }
     label { font-size: .85rem; font-weight: 700; }
     select { inline-size: 100%; }
+    .drawing-feedback { block-size: 2.3rem; color: #24565d; font-size: .9rem; font-weight: 650; line-height: 1.3; }
+    .drawing-feedback.feedback-error { color: #a12f25; }
   `,
 })
 export class DrawingPreview {
   protected readonly selected = signal<SampleId>('window');
   protected readonly sampleOptions = Object.entries(samples).map(([id, sample]) => ({ id, label: sample.label }));
-  protected readonly drawing = computed(() => samples[this.selected()].read());
+  private readonly sample = computed(() => samples[this.selected()].read());
+  private readonly session = linkedSignal(() => createDrawingEditSession(this.sample().design));
+  private readonly shownDesign = computed(() => displayedDrawing(this.session()));
+  protected readonly drawing = computed(() => {
+    const design = this.shownDesign();
+    const sample = this.sample();
+    return design === sample.design ? sample : readSample(design, deriveLayout(design));
+  });
+  protected readonly feedback = computed(() => this.session().message);
+  private readonly svg = viewChild(DrawingSvg);
   protected readonly selection = signal<DrawingSelection | null>(null);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
-  protected clearSelection(): void {
+  protected updateDrag(action: DrawingDragAction): void {
+    this.session.update(session => changeDrawingDrag(session, action));
+  }
+
+  protected escape(): void {
+    if (!this.svg()?.cancelActiveDrag()) this.clearSelection();
+  }
+
+  private clearSelection(): void {
     this.selection.set(null);
   }
 
   protected clearOutside(event: MouseEvent): void {
-    if (!this.selection()) return;
+    if (!this.selection() || this.session().drag) return;
     const target = event.target;
     const inSelectionSurface = target instanceof Element && this.host.nativeElement.contains(target) &&
       target.closest('[data-drawing-surface], [data-drawing-picker]');
@@ -195,6 +220,7 @@ export class DrawingPreview {
   protected chooseSample(event: Event): void {
     const id = (event.target as HTMLSelectElement).value;
     if (Object.hasOwn(samples, id)) {
+      this.svg()?.cancelActiveDrag();
       this.clearSelection();
       this.selected.set(id as SampleId);
     }

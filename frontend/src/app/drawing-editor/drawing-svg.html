@@ -1,103 +1,122 @@
 <!--
-الهدف: رسم المخطط وطبقة إبراز التحديد والمرور فوق عناصر SVG.
-Purpose: Render the drawing and its selection and hover overlays.
+الهدف: رسم المخطط مع إبراز العناصر وإظهار مقبض سحب القاطع المحدد.
+Purpose: Render the drawing, selection overlays, and drag handle for the selected divider.
 -->
 @let drawing = scene();
 @let frame = drawing.frame;
 @let horizontal = drawing.widthDimension;
 @let vertical = drawing.heightDimension;
 <figure class="drawing-board">
-  <svg #viewport data-drawing-surface [attr.viewBox]="viewBox" [style.font-size.px]="fontSize()" dir="ltr" role="img"
-    [class.can-select]="canSelect()" (pointerdown)="pointerDown($event)" (click)="selectAt($event)"
-    (pointermove)="hoverAt($event)" (pointerleave)="clearHover()" (pointercancel)="clearHover()"
-    [attr.aria-label]="'المخطط من الداخل. عرض الإطار ' + horizontal.text + ' سم، وارتفاعه ' + vertical.text + ' سم. تكوينات الخانات في الجدول.'">
-    <rect class="profile-body"
-      [attr.x]="frame.x - frame.profile" [attr.y]="frame.y - frame.profile"
-      [attr.width]="frame.width + 2 * frame.profile" [attr.height]="frame.height + 2 * frame.profile"/>
-    <rect class="profile-face"
-      [attr.x]="frame.x - frame.profile + 3" [attr.y]="frame.y - frame.profile + 3"
-      [attr.width]="frame.width + 2 * (frame.profile - 3)" [attr.height]="frame.height + 2 * (frame.profile - 3)"/>
-    @for (section of drawing.sections; track section.id) {
-      <rect class="section-face" [class.section-empty]="!section.opening"
-        [attr.x]="section.x" [attr.y]="section.y" [attr.width]="section.width" [attr.height]="section.height"/>
-      @if (section.opening; as opening) {
-        @for (panel of opening.panels; track panel.id) {
-          <g [attr.data-panel-kind]="panel.kind" [attr.data-track-index]="panel.trackIndex">
-            <rect class="glass" [attr.x]="panel.glass.x" [attr.y]="panel.glass.y"
-              [attr.width]="panel.glass.width" [attr.height]="panel.glass.height"/>
-            @if (panel.reflection) {
-              <path class="glass-reflection" [attr.d]="panel.reflection"/>
-            }
-            <rect class="sash-profile" [attr.x]="panel.frame.x" [attr.y]="panel.frame.y"
-              [attr.width]="panel.frame.width" [attr.height]="panel.frame.height" [attr.stroke-width]="panel.profile"/>
-            <rect class="sash-edge" [attr.x]="panel.glass.x" [attr.y]="panel.glass.y"
-              [attr.width]="panel.glass.width" [attr.height]="panel.glass.height"
-              [attr.stroke-width]="panel.profile * .29"/>
-            @for (mark of panel.marks; track mark.mode) {
-              <path class="opening-mark" [class.opening-tilt]="mark.mode === 'tilt'"
-                [attr.data-opening-mode]="mark.mode" [attr.d]="mark.path"/>
-              @if (mark.badge; as badge) {
-                <g class="opening-badge" [class.badge-tilt]="mark.mode === 'tilt'" [attr.data-opening-side]="badge.direction"
-                  [attr.transform]="'translate(' + badge.x + ' ' + badge.y + ') scale(' + badge.scale + ')'">
-                  <circle class="badge-ring" r="7"/>
-                  @if (badge.direction === 'inward') {
-                    <circle class="badge-dot" r="2.5"/>
-                  } @else {
-                    <path class="badge-cross" d="M -2.7 -2.7 L 2.7 2.7 M -2.7 2.7 L 2.7 -2.7"/>
-                  }
-                </g>
+  <div class="drawing-viewport">
+    <svg #viewport data-drawing-surface [attr.viewBox]="viewBox" [style.font-size.px]="fontSize()" dir="ltr" role="img"
+      [class.can-select]="canSelect()" [class.can-drag]="canDrag()" [class.drag-in-progress]="dragging()"
+      (pointerdown)="pointerDown($event)" (pointermove)="pointerMove($event)" (pointerup)="pointerUp($event)"
+      (pointercancel)="pointerInterrupted($event)" (lostpointercapture)="pointerInterrupted($event)"
+      (pointerleave)="clearHover()" (click)="selectAt($event)"
+      [attr.aria-label]="'المخطط من الداخل. عرض الإطار ' + horizontal.text + ' سم، وارتفاعه ' + vertical.text + ' سم. تكوينات الخانات في الجدول.'">
+      <rect class="profile-body"
+        [attr.x]="frame.x - frame.profile" [attr.y]="frame.y - frame.profile"
+        [attr.width]="frame.width + 2 * frame.profile" [attr.height]="frame.height + 2 * frame.profile"/>
+      <rect class="profile-face"
+        [attr.x]="frame.x - frame.profile + 3" [attr.y]="frame.y - frame.profile + 3"
+        [attr.width]="frame.width + 2 * (frame.profile - 3)" [attr.height]="frame.height + 2 * (frame.profile - 3)"/>
+      @for (section of drawing.sections; track section.id) {
+        <rect class="section-face" [class.section-empty]="!section.opening"
+          [attr.x]="section.x" [attr.y]="section.y" [attr.width]="section.width" [attr.height]="section.height"/>
+        @if (section.opening; as opening) {
+          @for (panel of opening.panels; track panel.id) {
+            <g [attr.data-panel-kind]="panel.kind" [attr.data-track-index]="panel.trackIndex">
+              <rect class="glass" [attr.x]="panel.glass.x" [attr.y]="panel.glass.y"
+                [attr.width]="panel.glass.width" [attr.height]="panel.glass.height"/>
+              @if (panel.reflection) {
+                <path class="glass-reflection" [attr.d]="panel.reflection"/>
               }
-            }
-          </g>
+              <rect class="sash-profile" [attr.x]="panel.frame.x" [attr.y]="panel.frame.y"
+                [attr.width]="panel.frame.width" [attr.height]="panel.frame.height" [attr.stroke-width]="panel.profile"/>
+              <rect class="sash-edge" [attr.x]="panel.glass.x" [attr.y]="panel.glass.y"
+                [attr.width]="panel.glass.width" [attr.height]="panel.glass.height"
+                [attr.stroke-width]="panel.profile * .29"/>
+              @for (mark of panel.marks; track mark.mode) {
+                <path class="opening-mark" [class.opening-tilt]="mark.mode === 'tilt'"
+                  [attr.data-opening-mode]="mark.mode" [attr.d]="mark.path"/>
+                @if (mark.badge; as badge) {
+                  <g class="opening-badge" [class.badge-tilt]="mark.mode === 'tilt'" [attr.data-opening-side]="badge.direction"
+                    [attr.transform]="'translate(' + badge.x + ' ' + badge.y + ') scale(' + badge.scale + ')'">
+                    <circle class="badge-ring" r="7"/>
+                    @if (badge.direction === 'inward') {
+                      <circle class="badge-dot" r="2.5"/>
+                    } @else {
+                      <path class="badge-cross" d="M -2.7 -2.7 L 2.7 2.7 M -2.7 2.7 L 2.7 -2.7"/>
+                    }
+                  </g>
+                }
+              }
+            </g>
+          }
         }
       }
-    }
-    @for (divider of drawing.dividers; track divider.id) {
-      <g class="drawing-divider">
-        <line class="divider-border" [attr.x1]="divider.x1" [attr.y1]="divider.y1" [attr.x2]="divider.x2"
-          [attr.y2]="divider.y2" [attr.stroke-width]="divider.profile"/>
-        <line class="divider-metal" [attr.x1]="divider.x1" [attr.y1]="divider.y1" [attr.x2]="divider.x2"
-          [attr.y2]="divider.y2" [attr.stroke-width]="divider.profile * .61"/>
+      @for (divider of drawing.dividers; track divider.id) {
+        <g class="drawing-divider">
+          <line class="divider-border" [attr.x1]="divider.x1" [attr.y1]="divider.y1" [attr.x2]="divider.x2"
+            [attr.y2]="divider.y2" [attr.stroke-width]="divider.profile"/>
+          <line class="divider-metal" [attr.x1]="divider.x1" [attr.y1]="divider.y1" [attr.x2]="divider.x2"
+            [attr.y2]="divider.y2" [attr.stroke-width]="divider.profile * .61"/>
+        </g>
+      }
+      <rect class="frame-inner-edge" [attr.x]="frame.x" [attr.y]="frame.y"
+        [attr.width]="frame.width" [attr.height]="frame.height"/>
+      <g class="drawing-selection" aria-hidden="true">
+        @for (outline of outlines(); track outline.selected) {
+          @let target = outline.target;
+          @if (target.kind === 'divider') {
+            <line class="selection-outline" [class.selected]="outline.selected"
+              [attr.data-highlight]="outline.selected ? 'selected' : 'hover'" [attr.data-selection-kind]="target.kind"
+              [attr.x1]="target.x1" [attr.y1]="target.y1" [attr.x2]="target.x2" [attr.y2]="target.y2"/>
+          } @else {
+            @let margin = target.kind === 'frame' ? target.profile / 2 : 0;
+            <rect class="selection-outline" [class.selected]="outline.selected"
+              [class.selected-section]="outline.selected && target.kind === 'section'"
+              [attr.data-highlight]="outline.selected ? 'selected' : 'hover'" [attr.data-selection-kind]="target.kind"
+              [attr.x]="target.x - margin" [attr.y]="target.y - margin"
+              [attr.width]="target.width + margin * 2" [attr.height]="target.height + margin * 2"/>
+          }
+        }
       </g>
-    }
-    <rect class="frame-inner-edge" [attr.x]="frame.x" [attr.y]="frame.y"
-      [attr.width]="frame.width" [attr.height]="frame.height"/>
-    <g class="drawing-selection" aria-hidden="true">
-      @for (outline of outlines(); track outline.selected) {
-        @let target = outline.target;
-        @if (target.kind === 'divider') {
-          <line class="selection-outline" [class.selected]="outline.selected"
-            [attr.data-highlight]="outline.selected ? 'selected' : 'hover'" [attr.data-selection-kind]="target.kind"
-            [attr.x1]="target.x1" [attr.y1]="target.y1" [attr.x2]="target.x2" [attr.y2]="target.y2"/>
-        } @else {
-          @let margin = target.kind === 'frame' ? target.profile / 2 : 0;
-          <rect class="selection-outline" [class.selected]="outline.selected"
-            [class.selected-section]="outline.selected && target.kind === 'section'"
-            [attr.data-highlight]="outline.selected ? 'selected' : 'hover'" [attr.data-selection-kind]="target.kind"
-            [attr.x]="target.x - margin" [attr.y]="target.y - margin"
-            [attr.width]="target.width + margin * 2" [attr.height]="target.height + margin * 2"/>
+      @for (section of drawing.sections; track section.id) {
+        @if (fitsDrawingLabel(section, fontSize())) {
+          <text class="section-label" [attr.x]="section.centerX"
+            [attr.y]="section.opening ? section.y + section.height * .79 : section.centerY">{{ section.label }} سم</text>
         }
       }
-    </g>
-    @for (section of drawing.sections; track section.id) {
-      @if (fitsDrawingLabel(section, fontSize())) {
-        <text class="section-label" [attr.x]="section.centerX"
-          [attr.y]="section.opening ? section.y + section.height * .79 : section.centerY">{{ section.label }} سم</text>
+      <g class="drawing-dimension" aria-hidden="true">
+        <line [attr.x1]="frame.x" [attr.x2]="frame.right" [attr.y1]="horizontal.y" [attr.y2]="horizontal.y"/>
+        <line [attr.x1]="frame.x" [attr.x2]="frame.x" [attr.y1]="frame.bottom + frame.profile + 4" [attr.y2]="horizontal.y + 6"/>
+        <line [attr.x1]="frame.right" [attr.x2]="frame.right" [attr.y1]="frame.bottom + frame.profile + 4" [attr.y2]="horizontal.y + 6"/>
+        <text [attr.x]="horizontal.x" [attr.y]="horizontal.y + 25">{{ horizontal.text }} سم</text>
+      </g>
+      <g class="drawing-dimension" aria-hidden="true">
+        <line [attr.x1]="vertical.x" [attr.x2]="vertical.x" [attr.y1]="frame.y" [attr.y2]="frame.bottom"/>
+        <line [attr.x1]="frame.right + frame.profile + 4" [attr.x2]="vertical.x + 6" [attr.y1]="frame.y" [attr.y2]="frame.y"/>
+        <line [attr.x1]="frame.right + frame.profile + 4" [attr.x2]="vertical.x + 6" [attr.y1]="frame.bottom" [attr.y2]="frame.bottom"/>
+        <text [attr.transform]="'translate(' + (vertical.x + 25) + ' ' + vertical.y + ') rotate(-90)'">{{ vertical.text }} سم</text>
+      </g>
+      @if (selectedDivider(); as divider) {
+        @let size = handleSize();
+        <g class="divider-grip-visual" aria-hidden="true"
+          [attr.transform]="'translate(' + (divider.x1 + divider.x2) / 2 + ' ' + (divider.y1 + divider.y2) / 2 + ')'">
+          <circle class="divider-grip" [attr.r]="size * .2"/>
+          <circle class="divider-grip-mark" [attr.cx]="-size * .067" [attr.r]="size * .033"/>
+          <circle class="divider-grip-mark" [attr.cx]="size * .067" [attr.r]="size * .033"/>
+        </g>
       }
+    </svg>
+    @if (selectedDivider(); as divider) {
+      <div class="divider-hit" [attr.data-divider-handle]="divider.id" aria-hidden="true" title="مقبض سحب القاطع"
+        [style.left.%]="(divider.x1 + divider.x2) / 2 / drawingWidth * 100"
+        [style.top.%]="(divider.y1 + divider.y2) / 2 / drawingHeight * 100"
+        (pointerdown)="pointerDown($event)" (click)="$event.stopPropagation()"></div>
     }
-    <g class="drawing-dimension" aria-hidden="true">
-      <line [attr.x1]="frame.x" [attr.x2]="frame.right" [attr.y1]="horizontal.y" [attr.y2]="horizontal.y"/>
-      <line [attr.x1]="frame.x" [attr.x2]="frame.x" [attr.y1]="frame.bottom + frame.profile + 4" [attr.y2]="horizontal.y + 6"/>
-      <line [attr.x1]="frame.right" [attr.x2]="frame.right" [attr.y1]="frame.bottom + frame.profile + 4" [attr.y2]="horizontal.y + 6"/>
-      <text [attr.x]="horizontal.x" [attr.y]="horizontal.y + 25">{{ horizontal.text }} سم</text>
-    </g>
-    <g class="drawing-dimension" aria-hidden="true">
-      <line [attr.x1]="vertical.x" [attr.x2]="vertical.x" [attr.y1]="frame.y" [attr.y2]="frame.bottom"/>
-      <line [attr.x1]="frame.right + frame.profile + 4" [attr.x2]="vertical.x + 6" [attr.y1]="frame.y" [attr.y2]="frame.y"/>
-      <line [attr.x1]="frame.right + frame.profile + 4" [attr.x2]="vertical.x + 6" [attr.y1]="frame.bottom" [attr.y2]="frame.bottom"/>
-      <text [attr.transform]="'translate(' + (vertical.x + 25) + ' ' + vertical.y + ') rotate(-90)'">{{ vertical.text }} سم</text>
-    </g>
-  </svg>
+  </div>
   <figcaption class="drawing-key">
     <ul aria-label="مفتاح الرسم">
       <li><span class="key-swatch key-empty" aria-hidden="true"></span>خانة غير مكوّنة</li>

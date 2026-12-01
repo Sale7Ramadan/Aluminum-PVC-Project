@@ -1,15 +1,28 @@
-// الهدف: عرض طبقات SVG وربط النقر والمرور البصري بتحديد عناصر الرسم.
-// Purpose: Render the SVG layers and connect pointer clicks and hover to element selection.
+// الهدف: عرض المخطط والتعامل مع تحديد العناصر وسحب القواطع بالماوس واللمس.
+// Purpose: Display the drawing and handle selection and divider dragging by mouse or touch.
 
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, input, linkedSignal, output, signal, viewChild, afterNextRender } from '@angular/core';
 import type { LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
 import type { OpeningGeometry } from '../../drawing-engine/geometry/derive-opening-layout';
+import type { Id, Ticks } from '../../drawing-engine/model/design-v2';
+import { createDividerDragAnchor, dividerDragPosition, exceedsDividerDragThreshold } from './drawing-drag-pointer';
+import type { DividerDragAnchor } from './drawing-drag-pointer';
+import type { DrawingDragAction } from './drawing-edit-session';
 import { findDrawingTarget, resolveDrawingHit, sameDrawingSelection } from './drawing-selection';
 import type { DrawingPointer, DrawingSelection, DrawingTarget } from './drawing-selection';
 import { createDrawingSvgView, DRAWING_HEIGHT, DRAWING_WIDTH, fitsDrawingLabel } from './drawing-svg-view-model';
 
+interface PointerDrag {
+  readonly pointerId: number;
+  readonly viewport: SVGSVGElement;
+  readonly dividerId: Id;
+  readonly anchor: DividerDragAnchor;
+  started: boolean;
+}
+
 @Component({
   selector: 'workshop-drawing-svg',
+  host: { '(window:blur)': 'cancelActiveDrag()' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './drawing-svg.html',
   styles: `
@@ -41,12 +54,22 @@ import { createDrawingSvgView, DRAWING_HEIGHT, DRAWING_WIDTH, fitsDrawingLabel }
     .selection-outline.selected { stroke: #985407; stroke-width: 3; }
     rect.selection-outline.selected-section { fill: #f4b546; fill-opacity: .18; }
     .can-select { cursor: pointer; }
+    .can-drag, .divider-hit { cursor: grab; }
+    .drag-in-progress, .drawing-viewport:has(.drag-in-progress) .divider-hit { cursor: grabbing; }
+    .drawing-viewport { position: relative; max-inline-size: 55rem; margin-inline: auto; }
+    .divider-hit {
+      position: absolute; inline-size: 44px; block-size: 44px; transform: translate(-50%, -50%);
+      touch-action: none; user-select: none;
+    }
+    .divider-grip-visual { pointer-events: none; }
+    .divider-grip { fill: #fff; stroke: #985407; stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: none; }
+    .divider-grip-mark { fill: #985407; pointer-events: none; }
     .drawing-board {
       margin: 0;
       background: #f1f6fc;
       border-block-end: 1px solid var(--rule);
     }
-    svg { display: block; inline-size: 100%; max-inline-size: 55rem; block-size: auto; margin-inline: auto; }
+    svg { display: block; inline-size: 100%; block-size: auto; }
     .profile-body { fill: #334959; stroke: #172d41; stroke-width: 1.5; }
     .profile-face { fill: #9aaeba; stroke: #627a8b; stroke-width: 1; }
     .section-face { fill: #e6f2fa; }
@@ -99,12 +122,19 @@ export class DrawingSvg {
   readonly openings = input<readonly OpeningGeometry[]>([]);
   readonly selection = input<DrawingSelection | null>(null);
   readonly selectionChange = output<DrawingSelection | null>();
+  readonly dragAction = output<DrawingDragAction>();
   protected readonly scene = computed(() => createDrawingSvgView(this.geometry(), this.openings()));
   private readonly hover = linkedSignal<DrawingSelection | null>(() => {
     this.geometry();
     return null;
   });
   protected readonly canSelect = computed(() => this.hover() !== null);
+  protected readonly canDrag = computed(() => this.hover()?.kind === 'divider');
+  protected readonly dragging = signal(false);
+  protected readonly selectedDivider = computed(() => {
+    const target = findDrawingTarget(this.scene().targets, this.selection());
+    return target?.kind === 'divider' ? target : null;
+  });
   protected readonly outlines = computed(() => {
     const targets = this.scene().targets;
     const selection = this.selection();
@@ -117,7 +147,13 @@ export class DrawingSvg {
     return outlines;
   });
   private lastPointerType = '';
+  private gesture: PointerDrag | null = null;
+  private suppressClick = false;
+  private animationFrame: number | null = null;
+  private pendingTicks: Ticks | null = null;
   protected readonly viewBox = `0 0 ${DRAWING_WIDTH} ${DRAWING_HEIGHT}`;
+  protected readonly drawingWidth = DRAWING_WIDTH;
+  protected readonly drawingHeight = DRAWING_HEIGHT;
   private readonly viewport = viewChild.required<ElementRef<SVGSVGElement>>('viewport');
   private readonly viewportWidth = signal(DRAWING_WIDTH);
 
@@ -126,19 +162,128 @@ export class DrawingSvg {
     return Math.min(42, Math.max(12, 14 * DRAWING_WIDTH / width));
   });
   protected readonly fitsDrawingLabel = fitsDrawingLabel;
+  protected readonly handleSize = computed(() => 44 * DRAWING_WIDTH / this.viewportWidth());
 
   protected pointerDown(event: PointerEvent): void {
+    if (!event.isPrimary || event.button !== 0 || this.gesture) return;
+    this.suppressClick = false;
     this.lastPointerType = event.pointerType;
-    if (event.pointerType !== 'mouse') this.hover.set(null);
+    const coarse = event.pointerType !== 'mouse';
+    if (coarse) this.clearHover();
+
+    const handle = event.target instanceof Element
+      ? event.target.closest('[data-divider-handle]')?.getAttribute('data-divider-handle')
+      : null;
+    if (coarse && !handle) return;
+    this.suppressClick = Boolean(handle);
+    const pointer = this.drawingPointer(event, coarse);
+    if (!pointer) return;
+    const hit = handle ? { kind: 'divider', id: handle } : resolveDrawingHit(this.scene().targets, pointer);
+    if (hit?.kind !== 'divider') return;
+
+    const divider = this.geometry().dividers.find(divider => divider.id === hit.id);
+    if (!divider) return;
+    const viewport = this.viewport().nativeElement;
+    this.gesture = {
+      pointerId: event.pointerId, dividerId: divider.id, viewport, started: false,
+      anchor: createDividerDragAnchor(divider.axis, divider.coordinateTicks, pointer, this.clientPoint(event), coarse, this.projection()),
+    };
+    viewport.setPointerCapture(event.pointerId);
   }
 
   protected selectAt(event: MouseEvent): void {
+    if (this.suppressClick) {
+      this.suppressClick = false;
+      event.stopPropagation();
+      return;
+    }
     const kind = event instanceof PointerEvent && event.pointerType ? event.pointerType : this.lastPointerType;
     const pointer = this.drawingPointer(event, kind === 'touch' || kind === 'pen');
     this.selectionChange.emit(pointer ? resolveDrawingHit(this.scene().targets, pointer) : null);
   }
 
-  protected hoverAt(event: PointerEvent): void {
+  protected pointerMove(event: PointerEvent): void {
+    const gesture = this.gesture;
+    if (!gesture) {
+      this.hoverAt(event);
+      return;
+    }
+    if (event.pointerId !== gesture.pointerId) return;
+    const ticks = this.updateDrag(gesture, event);
+    if (ticks === null) return;
+
+    this.pendingTicks = ticks;
+    if (this.animationFrame !== null) return;
+    this.animationFrame = requestAnimationFrame(() => {
+      const ticks = this.pendingTicks;
+      this.animationFrame = null;
+      this.pendingTicks = null;
+      if (ticks !== null && this.gesture?.started) this.dragAction.emit({ kind: 'preview', atTicks: ticks });
+    });
+  }
+
+  protected pointerUp(event: PointerEvent): void {
+    const gesture = this.gesture;
+    if (!gesture || event.pointerId !== gesture.pointerId) return;
+    const ticks = this.updateDrag(gesture, event);
+    this.releaseGesture();
+    if (!gesture.started) return;
+
+    if (ticks === null) {
+      this.dragAction.emit({ kind: 'cancel' });
+      return;
+    }
+    // Evaluate the release coordinate even if the most recent animation frame has not run yet.
+    this.dragAction.emit({ kind: 'preview', atTicks: ticks });
+    this.dragAction.emit({ kind: 'finish' });
+  }
+
+  protected pointerInterrupted(event: PointerEvent): void {
+    if (event.pointerId === this.gesture?.pointerId) this.cancelActiveDrag();
+  }
+
+  cancelActiveDrag(): boolean {
+    const gesture = this.gesture;
+    if (!gesture) return false;
+    this.releaseGesture();
+    if (gesture.started) this.dragAction.emit({ kind: 'cancel' });
+    return true;
+  }
+
+  private updateDrag(gesture: PointerDrag, event: PointerEvent): Ticks | null {
+    if (!gesture.started && !exceedsDividerDragThreshold(gesture.anchor, this.clientPoint(event))) return null;
+    const pointer = this.drawingPointer(event, gesture.anchor.coarse);
+    if (!pointer) return null;
+    if (!gesture.started) {
+      gesture.started = true;
+      this.suppressClick = true;
+      this.dragging.set(true);
+      this.clearHover();
+      this.selectionChange.emit({ kind: 'divider', id: gesture.dividerId });
+      this.dragAction.emit({ kind: 'begin', dividerId: gesture.dividerId });
+    }
+    return dividerDragPosition(gesture.anchor, pointer, this.projection());
+  }
+
+  private releaseGesture(): void {
+    const gesture = this.gesture;
+    this.gesture = null;
+    this.dragging.set(false);
+    if (this.animationFrame !== null) cancelAnimationFrame(this.animationFrame);
+    this.animationFrame = null;
+    this.pendingTicks = null;
+    if (gesture?.viewport.hasPointerCapture(gesture.pointerId)) gesture.viewport.releasePointerCapture(gesture.pointerId);
+  }
+
+  private clientPoint(event: MouseEvent) {
+    return { x: event.clientX, y: event.clientY };
+  }
+
+  private projection() {
+    return { frame: this.scene().frame, extent: this.geometry().sections[0].bounds };
+  }
+
+  private hoverAt(event: PointerEvent): void {
     if (event.pointerType !== 'mouse' || event.buttons !== 0) return;
     const pointer = this.drawingPointer(event, false);
     const target = pointer ? resolveDrawingHit(this.scene().targets, pointer) : null;
@@ -166,7 +311,10 @@ export class DrawingSvg {
         if (entry.contentRect.width > 0) this.viewportWidth.set(entry.contentRect.width);
       });
       observer.observe(this.viewport().nativeElement);
-      destroyRef.onDestroy(() => observer.disconnect());
+      destroyRef.onDestroy(() => {
+        observer.disconnect();
+        this.releaseGesture();
+      });
     });
   }
 }
