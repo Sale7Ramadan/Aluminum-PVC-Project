@@ -1,0 +1,55 @@
+<!--
+الهدف: رسم الإطار والقواطع وتسميات المقاسات، وإتاحة القياسات الدقيقة في جدول عربي.
+Purpose: Draw the frame, dividers, and dimensions, and expose exact measurements in an Arabic table.
+-->
+@let drawing = scene();
+@let frame = drawing.frame;
+@let horizontal = drawing.widthDimension;
+@let vertical = drawing.heightDimension;
+<figure class="drawing-board">
+  <svg #viewport [attr.viewBox]="viewBox" [style.font-size.px]="fontSize()" dir="ltr" role="img"
+    [attr.aria-label]="'المخطط من الداخل. عرض الإطار ' + horizontal.text + ' سم، وارتفاعه ' + vertical.text + ' سم.'">
+    <rect class="frame-outline" [attr.x]="frame.x" [attr.y]="frame.y" [attr.width]="frame.width" [attr.height]="frame.height"/>
+    @for (divider of drawing.dividers; track divider.id) {
+      <line class="drawing-divider" [attr.x1]="divider.x1" [attr.y1]="divider.y1" [attr.x2]="divider.x2" [attr.y2]="divider.y2"/>
+    }
+    @for (section of drawing.sections; track section.id) {
+      @if (fitsDrawingLabel(section, fontSize())) {
+        <text class="section-label" [attr.x]="section.centerX" [attr.y]="section.centerY">{{ section.label }} سم</text>
+      }
+    }
+    <g class="drawing-dimension" aria-hidden="true">
+      <line [attr.x1]="frame.x" [attr.x2]="frame.right" [attr.y1]="horizontal.y" [attr.y2]="horizontal.y"/>
+      <line [attr.x1]="frame.x" [attr.x2]="frame.x" [attr.y1]="frame.bottom + 6" [attr.y2]="horizontal.y + 6"/>
+      <line [attr.x1]="frame.right" [attr.x2]="frame.right" [attr.y1]="frame.bottom + 6" [attr.y2]="horizontal.y + 6"/>
+      <text [attr.x]="horizontal.x" [attr.y]="horizontal.y + 25">{{ horizontal.text }} سم</text>
+    </g>
+    <g class="drawing-dimension" aria-hidden="true">
+      <line [attr.x1]="vertical.x" [attr.x2]="vertical.x" [attr.y1]="frame.y" [attr.y2]="frame.bottom"/>
+      <line [attr.x1]="frame.right + 6" [attr.x2]="vertical.x + 6" [attr.y1]="frame.y" [attr.y2]="frame.y"/>
+      <line [attr.x1]="frame.right + 6" [attr.x2]="vertical.x + 6" [attr.y1]="frame.bottom" [attr.y2]="frame.bottom"/>
+      <text [attr.transform]="'translate(' + (vertical.x + 25) + ' ' + vertical.y + ') rotate(-90)'">{{ vertical.text }} سم</text>
+    </g>
+  </svg>
+</figure>
+<div class="dimensions">
+  <table>
+    <caption>قياسات الخانات</caption>
+    <thead>
+      <tr>
+        <th scope="col">الخانة</th>
+        <th scope="col">العرض (سم)</th>
+        <th scope="col">الارتفاع (سم)</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (section of drawing.sections; track section.id) {
+        <tr>
+          <th scope="row">{{ section.number }}</th>
+          <td><bdi dir="ltr">{{ section.widthCm }}</bdi></td>
+          <td><bdi dir="ltr">{{ section.heightCm }}</bdi></td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>

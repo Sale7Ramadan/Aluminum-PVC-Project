@@ -1,11 +1,13 @@
 {
   "name": "workshop-mvp",
+  "description": "إعداد تبعيات واجهة الورشة وأوامر البناء والاختبار. | Configures workshop frontend dependencies, build commands, and tests.",
   "version": "1.0.0",
   "private": true,
   "scripts": {
     "start": "ng serve",
     "build": "ng build",
-    "test:drawing-engine": "node ./node_modules/typescript/bin/tsc --project tsconfig.drawing-engine.json && node --test"
+    "test:drawing-engine": "node ./node_modules/typescript/bin/tsc --project tsconfig.drawing-engine.json && node --test",
+    "test:drawing-viewer": "tsc --strict --skipLibCheck --target ES2022 --module Node16 --rootDir ./src --outDir ./dist/drawing-viewer ./src/app/drawing-editor/drawing-svg-view-model.ts ./src/drawing-engine/serialization/layout-codec.ts && node --test ./tests/drawing-svg-view-model.check.cjs"
   },
   "engines": { "node": "^20.19.0 || ^22.12.0 || ^24.0.0" },
   "dependencies": {
