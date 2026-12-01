@@ -9,7 +9,7 @@ interface SnapTarget {
   readonly atTicks: Ticks;
 }
 
-interface SnapDividerCommand extends MoveDividerCommand {
+export interface SnapDividerCommand extends MoveDividerCommand {
   readonly toleranceTicks: Ticks;
   readonly targets: readonly SnapTarget[];
 }
