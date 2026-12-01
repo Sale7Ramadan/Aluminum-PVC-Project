@@ -1,10 +1,11 @@
-// الهدف: إسقاط هندسة الإطار والقواطع والتجميعات على SVG مع تجهيز القياسات الاسمية.
-// Purpose: Project structural and opening geometry onto SVG and format nominal dimensions.
+// الهدف: تجهيز حدود الرسم والتحديد في SVG وتنسيق القياسات الاسمية بالسنتيمتر.
+// Purpose: Project drawing and selection geometry onto SVG and format nominal dimensions.
 
 import type { Bounds, DividerGeometry, LayoutGeometry, SectionGeometry } from '../../drawing-engine/geometry/derive-layout';
 import type { OpeningGeometry } from '../../drawing-engine/geometry/derive-opening-layout';
 import { TICKS_PER_CM } from '../../drawing-engine/geometry/units';
 import { projectOpening } from './drawing-opening-view-model';
+import { createDrawingTargets } from './drawing-selection';
 
 export const DRAWING_WIDTH = 720;
 export const DRAWING_HEIGHT = 464;
@@ -13,13 +14,13 @@ const FRAME_AREA = { x: 50, y: 36, width: 570, height: 320 };
 const compact = new Intl.NumberFormat('ar-SY-u-nu-arab', { maximumFractionDigits: 2, useGrouping: false });
 const precise = new Intl.NumberFormat('ar-SY-u-nu-arab', { maximumFractionDigits: 6, useGrouping: false });
 
-function centimetres(ticks: number, exact = false): string {
+export function centimetres(ticks: number, exact = false): string {
   const formatter = exact || (ticks > 0 && ticks < TICKS_PER_CM / 200) ? precise : compact;
   return formatter.format(ticks / TICKS_PER_CM);
 }
 
 export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonly OpeningGeometry[] = []) {
-  const { bounds: outer } = geometry.sections[0];
+  const { id, bounds: outer } = geometry.sections[0];
   const scale = Math.min(FRAME_AREA.width / outer.widthTicks, FRAME_AREA.height / outer.heightTicks);
   const width = outer.widthTicks * scale;
   const height = outer.heightTicks * scale;
@@ -68,8 +69,10 @@ export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonl
     };
   });
 
+  const frame = { x, y, width, height, right, bottom, profile: 16 };
   return {
-    frame: { x, y, width, height, right, bottom, profile: 16 },
+    frame,
+    targets: createDrawingTargets(id, frame, sections, dividers),
     dividers,
     sections,
     widthDimension: { x: x + width / 2, y: bottom + 28, text: centimetres(outer.widthTicks) },

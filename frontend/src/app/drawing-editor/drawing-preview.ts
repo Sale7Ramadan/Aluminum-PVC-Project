@@ -1,13 +1,15 @@
-// الهدف: معاينة البروفيلات وجميع أنواع الدرف واتجاهات الفتح على عينات محلية.
-// Purpose: Preview profiles, sash types, and opening directions using local samples.
+// الهدف: معاينة العينات وربط تحديد عناصر المخطط بلوحة الخصائص المستقلة عن التصميم.
+// Purpose: Host local drawing samples and coordinate selection independently from the design.
 
-import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, signal } from '@angular/core';
 import reference from '../../../../tests/fixtures/drawing-engine/v2-partial-divider.json';
 import { validateDesign } from '../../drawing-engine/constraints/validate-design';
 import { deriveOpeningLayout } from '../../drawing-engine/geometry/derive-opening-layout';
 import type { SwingPanel } from '../../drawing-engine/model/assemblies';
 import type { DesignV2, LeafSection } from '../../drawing-engine/model/design-v2';
 import { readLayout } from '../../drawing-engine/serialization/layout-codec';
+import { DrawingProperties } from './drawing-properties';
+import type { DrawingSelection } from './drawing-selection';
 import { DrawingSvg } from './drawing-svg';
 
 const leaf = (id: string): LeafSection => ({ id, kind: 'leaf', assembly: null });
@@ -60,7 +62,7 @@ const swingHeight = 80_000_000;
 const swingSample: DesignV2 = {
   schemaVersion: 2, unit: 'mm', kind: 'window',
   extent: { widthTicks: 230_000_000, heightTicks: 2 * swingHeight },
-  alignmentGroups: [],
+  alignmentGroups: [{ id: 'swing-alignment', axis: 'x', source: 'manual', dividerIds: ['swing-upper-divider', 'swing-lower-divider'] }],
   root: {
     id: 'swing-frame', kind: 'split', axis: 'y', dividers: [{ id: 'swing-horizontal', offsetTicks: swingHeight }],
     children: [
@@ -120,7 +122,7 @@ const slideSample: DesignV2 = {
 };
 
 function readSample(design: DesignV2, geometry = validateDesign(design)) {
-  return { geometry, openings: deriveOpeningLayout(design.root, geometry) };
+  return { design, geometry, openings: deriveOpeningLayout(design.root, geometry) };
 }
 
 const samples = {
@@ -140,7 +142,8 @@ const samples = {
 type SampleId = keyof typeof samples;
 
 @Component({
-  imports: [DrawingSvg],
+  imports: [DrawingSvg, DrawingProperties],
+  host: { '(document:click)': 'clearOutside($event)', '(keydown.escape)': 'clearSelection()' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="page-heading">
@@ -157,24 +160,43 @@ type SampleId = keyof typeof samples;
         </select>
       </div>
     </header>
-    <section class="surface" aria-label="الرسم والقياسات">
-      <workshop-drawing-svg [geometry]="drawing().geometry" [openings]="drawing().openings"/>
-    </section>
+    @let sample = drawing();
+    <workshop-drawing-svg class="with-properties" [geometry]="sample.geometry" [openings]="sample.openings"
+      [selection]="selection()" (selectionChange)="selection.set($event)">
+      <workshop-drawing-properties drawingProperties class="surface" [design]="sample.design" [geometry]="sample.geometry"
+        [selection]="selection()" (selectionChange)="selection.set($event)"/>
+    </workshop-drawing-svg>
   `,
   styles: `
     .sample-choice { display: grid; gap: .25rem; max-inline-size: 100%; }
     label { font-size: .85rem; font-weight: 700; }
     select { inline-size: 100%; }
-    .surface { overflow: hidden; }
   `,
 })
 export class DrawingPreview {
   protected readonly selected = signal<SampleId>('window');
   protected readonly sampleOptions = Object.entries(samples).map(([id, sample]) => ({ id, label: sample.label }));
   protected readonly drawing = computed(() => samples[this.selected()].read());
+  protected readonly selection = signal<DrawingSelection | null>(null);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  protected clearSelection(): void {
+    this.selection.set(null);
+  }
+
+  protected clearOutside(event: MouseEvent): void {
+    if (!this.selection()) return;
+    const target = event.target;
+    const inSelectionSurface = target instanceof Element && this.host.nativeElement.contains(target) &&
+      target.closest('[data-drawing-surface], [data-drawing-picker]');
+    if (!inSelectionSurface) this.clearSelection();
+  }
 
   protected chooseSample(event: Event): void {
     const id = (event.target as HTMLSelectElement).value;
-    if (Object.hasOwn(samples, id)) this.selected.set(id as SampleId);
+    if (Object.hasOwn(samples, id)) {
+      this.clearSelection();
+      this.selected.set(id as SampleId);
+    }
   }
 }

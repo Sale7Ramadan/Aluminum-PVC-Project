@@ -1,11 +1,12 @@
-// الهدف: التحقق من إسقاط القياسات والضلف والرموز مع الحفاظ على الهندسة الاسمية.
-// Purpose: Verify dimension, sash, and symbol projection without changing nominal geometry.
+// الهدف: التحقق من الرسم والتحديد مع الحفاظ على القياسات الأصلية والهندسة الاسمية.
+// Purpose: Verify drawing projection and selection without changing nominal geometry.
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const sample = require('../../tests/fixtures/drawing-engine/v2-partial-divider.json');
 const { deriveOpeningLayout } = require('../dist/drawing-viewer/drawing-engine/geometry/derive-opening-layout.js');
 const { readLayout } = require('../dist/drawing-viewer/drawing-engine/serialization/layout-codec.js');
+const { createDrawingTargets, findDrawingTarget, resolveDrawingHit } = require('../dist/drawing-viewer/app/drawing-editor/drawing-selection.js');
 const { createDrawingSvgView, fitsDrawingLabel } = require('../dist/drawing-viewer/app/drawing-editor/drawing-svg-view-model.js');
 
 const input = () => readLayout(JSON.stringify(sample.design)).geometry;
@@ -136,4 +137,45 @@ test('narrow sections retain positive glass and dimensions while decoration and 
   assert.deepEqual(pane.marks, []);
   assert.deepEqual(narrow.opening.descriptions, ['مفصلي للداخل']);
   assert.equal(fitsDrawingLabel(narrow, 16), false);
+});
+
+const pointer = (x, y, coarse = false, scale = 1) => ({ x, y, coarse, scaleX: scale, scaleY: scale });
+
+test('drawing hit tests distinguish the frame, panes, and the exact end of a partial divider', () => {
+  const geometry = input();
+  const before = structuredClone(geometry);
+  const scene = createDrawingSvgView(geometry);
+  const { frame, dividers: [full, partial], sections, targets } = scene;
+  assert.deepEqual(resolveDrawingHit(targets, pointer(frame.x - 6, frame.y + frame.height / 2)), { kind: 'frame', id: 'frame' });
+  assert.equal(resolveDrawingHit(targets, pointer(frame.x - frame.profile - 3, frame.y)), null);
+  assert.deepEqual(resolveDrawingHit(targets, pointer(sections[0].centerX, sections[0].centerY)), { kind: 'section', id: 'left' });
+  assert.deepEqual(resolveDrawingHit(targets, pointer((partial.x1 + partial.x2) / 2, partial.y1)), { kind: 'divider', id: partial.id });
+  assert.deepEqual(resolveDrawingHit(targets, pointer(partial.x1 - 35, partial.y1, true)), { kind: 'section', id: 'left' });
+  assert.deepEqual(resolveDrawingHit(targets, pointer(full.x1, partial.y1)), { kind: 'divider', id: full.id });
+  assert.equal(findDrawingTarget(targets, { kind: 'divider', id: partial.id }).x2, partial.x2);
+  assert.equal(findDrawingTarget(targets, { kind: 'section', id: 'missing' }), null);
+  assert.deepEqual(geometry, before);
+});
+
+test('touch has a larger screen-space divider target and leaves a narrow pane directly selectable', () => {
+  const targets = createDrawingTargets('root', { x: 0, y: 0, width: 200, height: 140, profile: 12 }, [
+    { id: 'one', x: 0, y: 0, width: 80, height: 140 },
+    { id: 'narrow', x: 80, y: 0, width: 8, height: 140 },
+    { id: 'three', x: 88, y: 0, width: 112, height: 140 },
+  ], [
+    { id: 'left-cut', x1: 80, y1: 0, x2: 80, y2: 140, profile: 2.5 },
+    { id: 'right-cut', x1: 88, y1: 0, x2: 88, y2: 140, profile: 2.5 },
+  ]);
+  assert.deepEqual(resolveDrawingHit(targets, pointer(105, 70, false)), { kind: 'section', id: 'three' });
+  assert.deepEqual(resolveDrawingHit(targets, pointer(105, 70, true)), { kind: 'divider', id: 'right-cut' });
+  assert.deepEqual(resolveDrawingHit(targets, pointer(105, 70, false, .35)), { kind: 'divider', id: 'right-cut' });
+  assert.deepEqual(resolveDrawingHit(targets, pointer(84, 70, true, .35)), { kind: 'section', id: 'narrow' });
+  assert.deepEqual(resolveDrawingHit(targets, pointer(81, 70, true, .35)), { kind: 'divider', id: 'left-cut' });
+});
+
+test('a single leaf and its outer frame remain distinct even when they share a root ID', () => {
+  const frame = { x: 10, y: 10, width: 50, height: 70, profile: 8 };
+  const targets = createDrawingTargets('root', frame, [{ ...frame, id: 'root' }], []);
+  assert.deepEqual(resolveDrawingHit(targets, pointer(7, 20)), { kind: 'frame', id: 'root' });
+  assert.deepEqual(resolveDrawingHit(targets, pointer(25, 45)), { kind: 'section', id: 'root' });
 });

@@ -1,13 +1,15 @@
 <!--
-الهدف: رسم طبقات البروفيل والزجاج والدرف والقياسات، وشرح رموز الفتح بالعربية.
-Purpose: Render profile, glass, sash, and dimension layers with an Arabic opening key.
+الهدف: رسم المخطط وطبقة إبراز التحديد والمرور فوق عناصر SVG.
+Purpose: Render the drawing and its selection and hover overlays.
 -->
 @let drawing = scene();
 @let frame = drawing.frame;
 @let horizontal = drawing.widthDimension;
 @let vertical = drawing.heightDimension;
 <figure class="drawing-board">
-  <svg #viewport [attr.viewBox]="viewBox" [style.font-size.px]="fontSize()" dir="ltr" role="img"
+  <svg #viewport data-drawing-surface [attr.viewBox]="viewBox" [style.font-size.px]="fontSize()" dir="ltr" role="img"
+    [class.can-select]="canSelect()" (pointerdown)="pointerDown($event)" (click)="selectAt($event)"
+    (pointermove)="hoverAt($event)" (pointerleave)="clearHover()" (pointercancel)="clearHover()"
     [attr.aria-label]="'المخطط من الداخل. عرض الإطار ' + horizontal.text + ' سم، وارتفاعه ' + vertical.text + ' سم. تكوينات الخانات في الجدول.'">
     <rect class="profile-body"
       [attr.x]="frame.x - frame.profile" [attr.y]="frame.y - frame.profile"
@@ -60,6 +62,23 @@ Purpose: Render profile, glass, sash, and dimension layers with an Arabic openin
     }
     <rect class="frame-inner-edge" [attr.x]="frame.x" [attr.y]="frame.y"
       [attr.width]="frame.width" [attr.height]="frame.height"/>
+    <g class="drawing-selection" aria-hidden="true">
+      @for (outline of outlines(); track outline.selected) {
+        @let target = outline.target;
+        @if (target.kind === 'divider') {
+          <line class="selection-outline" [class.selected]="outline.selected"
+            [attr.data-highlight]="outline.selected ? 'selected' : 'hover'" [attr.data-selection-kind]="target.kind"
+            [attr.x1]="target.x1" [attr.y1]="target.y1" [attr.x2]="target.x2" [attr.y2]="target.y2"/>
+        } @else {
+          @let margin = target.kind === 'frame' ? target.profile / 2 : 0;
+          <rect class="selection-outline" [class.selected]="outline.selected"
+            [class.selected-section]="outline.selected && target.kind === 'section'"
+            [attr.data-highlight]="outline.selected ? 'selected' : 'hover'" [attr.data-selection-kind]="target.kind"
+            [attr.x]="target.x - margin" [attr.y]="target.y - margin"
+            [attr.width]="target.width + margin * 2" [attr.height]="target.height + margin * 2"/>
+        }
+      }
+    </g>
     @for (section of drawing.sections; track section.id) {
       @if (fitsDrawingLabel(section, fontSize())) {
         <text class="section-label" [attr.x]="section.centerX"
@@ -91,6 +110,7 @@ Purpose: Render profile, glass, sash, and dimension layers with an Arabic openin
     </ul>
   </figcaption>
 </figure>
+<div class="drawing-inspector"><ng-content select="[drawingProperties]"/></div>
 <div class="dimensions">
   <table>
     <caption>قياسات الخانات وتكوينها</caption>
