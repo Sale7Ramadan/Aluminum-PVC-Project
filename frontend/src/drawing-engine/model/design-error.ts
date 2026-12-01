@@ -16,7 +16,11 @@ export type DesignErrorCode =
   | 'INVALID_SPLIT_COUNT'
   | 'INVALID_MOVE_TARGET'
   | 'INVALID_RESIZE_TARGET'
-  | 'CONSTRAINT_CONFLICT';
+  | 'CONSTRAINT_CONFLICT'
+  | 'STALE_CONFIRMATION'
+  | 'INVALID_REMOVE_TARGET'
+  | 'INVALID_COPY_TARGET'
+  | 'INVALID_FULL_SPAN';
 
 export class DesignError extends Error {
   constructor(

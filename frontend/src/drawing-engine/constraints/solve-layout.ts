@@ -1,9 +1,10 @@
 import { spanOn } from '../geometry/derive-layout';
-import type { LayoutGeometry } from '../geometry/derive-layout';
+import type { Bounds, LayoutGeometry } from '../geometry/derive-layout';
 import { resizeAssembly } from '../geometry/resize-assembly';
 import { scaleOffsetTicks } from '../geometry/units';
 import { DesignError } from '../model/design-error';
 import type { AlignmentGroup, Axis, DesignV2, Extent, Id, Section, Ticks } from '../model/design-v2';
+import { dividersIn, sectionsIn } from '../model/section-tree';
 import { solveCoordinates } from './solve-coordinates';
 import type { CoordinateDifference, CoordinatePreference } from './solve-coordinates';
 import { validateDesign } from './validate-design';
@@ -32,6 +33,46 @@ interface AxisSolution {
 
 /** Solves both physical axes, then applies the solved sizes to the opening assemblies. */
 export function solveLayout(design: DesignV2, request: LayoutRequest, geometry = validateDesign(design)): DesignV2 {
+  const result = fitLayout(design, request, geometry);
+  validateDesign(result);
+  return result;
+}
+
+/** Resizes a retained or copied subtree using local coordinates and relevant alignment constraints. */
+export function resizeSubtree(
+  design: DesignV2, section: Section, next: Bounds, geometry: LayoutGeometry,
+  alignmentGroups: readonly AlignmentGroup[], preserveExternal: boolean,
+): Section {
+  const previous = geometry.sections.find(item => item.id === section.id)!.bounds;
+  const sectionIds = new Set([...sectionsIn(section)].map(item => item.id));
+  const dividerIds = new Set([...dividersIn(section)].map(item => item.id));
+  const sections = geometry.sections.filter(item => sectionIds.has(item.id)).map(item => ({
+    ...item, bounds: { ...item.bounds, leftTicks: item.bounds.leftTicks - previous.leftTicks,
+      topTicks: item.bounds.topTicks - previous.topTicks },
+  }));
+  const dividers = geometry.dividers.filter(item => dividerIds.has(item.id)).map(item => ({
+    ...item, coordinateTicks: item.coordinateTicks - (item.axis === 'x' ? previous.leftTicks : previous.topTicks),
+  }));
+  const retainedGroups: AlignmentGroup[] = [];
+  const dividerPositions = new Map<Id, Ticks>();
+  for (const group of alignmentGroups) {
+    const inside = group.dividerIds.filter(id => dividerIds.has(id));
+    if (inside.length === 0) continue;
+    const outside = group.dividerIds.find(id => !dividerIds.has(id));
+    if (outside && !preserveExternal) continue;
+    retainedGroups.push({ ...group, dividerIds: inside });
+    if (!outside) continue;
+    const reference = geometry.dividers.find(item => item.id === outside)!;
+    dividerPositions.set(inside[0], reference.coordinateTicks - (group.axis === 'x' ? next.leftTicks : next.topTicks));
+  }
+
+  const local = { ...design, root: section, alignmentGroups: retainedGroups,
+    extent: { widthTicks: previous.widthTicks, heightTicks: previous.heightTicks } };
+  const extent = { widthTicks: next.widthTicks, heightTicks: next.heightTicks };
+  return fitLayout(local, { extent, subjectId: section.id, dividerPositions }, { ...geometry, sections, dividers }).root;
+}
+
+function fitLayout(design: DesignV2, request: LayoutRequest, geometry: LayoutGeometry): DesignV2 {
   const groups = request.alignmentGroups ?? design.alignmentGroups;
   const x = solveAxis('x', design, request, geometry, groups);
   const y = solveAxis('y', design, request, geometry, groups);
@@ -60,9 +101,7 @@ export function solveLayout(design: DesignV2, request: LayoutRequest, geometry =
     return { ...section, dividers: sameDividers ? section.dividers : dividers, children: sameChildren ? section.children : children };
   }
 
-  const result = { ...design, root: rebuild(design.root), extent: request.extent, alignmentGroups: groups };
-  validateDesign(result);
-  return result;
+  return { ...design, root: rebuild(design.root), extent: request.extent, alignmentGroups: groups };
 }
 
 function solveAxis(

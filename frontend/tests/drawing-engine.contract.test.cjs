@@ -8,6 +8,8 @@ const { resizeFrame } = require('../dist/drawing-engine/operations/resize-frame.
 const { resizeSection } = require('../dist/drawing-engine/operations/resize-section.js');
 const { setFixedSpan } = require('../dist/drawing-engine/operations/set-fixed-span.js');
 const { splitSection } = require('../dist/drawing-engine/operations/split-section.js');
+const { removeDivider } = require('../dist/drawing-engine/operations/remove-divider.js');
+const { createHistory, recordDesign } = require('../dist/drawing-engine/history/design-history.js');
 const { moveDivider } = require('../dist/drawing-engine/operations/move-divider.js');
 const { linkDividers } = require('../dist/drawing-engine/operations/link-dividers.js');
 const { unlinkDivider } = require('../dist/drawing-engine/operations/unlink-divider.js');
@@ -170,13 +172,23 @@ test('split distributes remainder ticks and preserves the input snapshot and una
   assert.equal(divider.endTicks, 6_666_667);
 });
 
-test('split rejects a configured leaf and duplicate IDs atomically', () => {
+test('split asks before moving a configured assembly and rejects duplicate IDs atomically', () => {
   const { design } = fixture('v2-partial-divider');
   const snapshot = JSON.stringify(design);
-  const command = { sectionId: 'left', axis: 'x', count: 2, dividerIds: ['new-divider'], childIds: ['new-left', 'new-right'] };
+  const command = { sectionId: 'left', axis: 'y', count: 2, dividerIds: ['new-divider'], childIds: ['new-left', 'new-right'] };
   const configured = splitSection(design, command);
-  assert.equal(configured.kind, 'rejected');
-  assert.equal(configured.error.code, 'INVALID_SPLIT_TARGET');
+  assert.equal(configured.kind, 'confirmationRequired');
+  const options = { ...command, keepAssemblyIn: 'new-right' };
+  const plan = splitSection(design, options);
+  assert.equal(plan.kind, 'confirmationRequired');
+  assert.notEqual(plan.planId, configured.planId);
+  const applied = splitSection(design, { ...options, planId: plan.planId });
+  assert.equal(applied.kind, 'applied');
+  assert.equal(applied.design.root.children[0].children[0].assembly, null);
+  const originalAssembly = design.root.children[0].assembly;
+  const retained = applied.design.root.children[0].children[1].assembly;
+  assert.equal(retained.id, originalAssembly.id);
+  assert.equal(retained.panels.at(-1).endTicks * 2, originalAssembly.panels.at(-1).endTicks);
   assert.equal(JSON.stringify(design), snapshot);
   const initial = emptyDesign();
   const duplicate = splitSection(initial, { ...command, sectionId: 'frame', childIds: ['frame', 'other'] });
@@ -1006,4 +1018,49 @@ test('flat split solver agrees with exhaustive small layouts, including equal co
       }
     }
   }
+});
+
+test('O06 confirms adjacent subtree removal, rejects stale plans and prunes discarded references', () => {
+  const design = linkedDividerDesign();
+  const history = createHistory(design);
+  const first = removeDivider(design, { dividerId: 'rows' });
+  assert.equal(first.kind, 'confirmationRequired');
+  assert.equal(recordDesign(history, first), history);
+  const command = { dividerId: 'rows', keepSectionId: 'bottom-row' };
+  const plan = removeDivider(design, command);
+  assert.ok(plan.affectedIds.includes('top-divider'));
+  assert.ok(plan.affectedIds.includes('aligned'));
+  assert.ok(plan.affectedIds.includes('bottom-row'));
+  const edited = { ...design, kind: 'door' };
+  const stale = removeDivider(edited, { ...command, planId: plan.planId });
+  assert.equal(stale.error.code, 'STALE_CONFIRMATION');
+  const result = removeDivider(design, { ...command, planId: plan.planId });
+  assert.equal(result.kind, 'applied');
+  assert.equal(result.design.root.id, 'frame');
+  assert.deepEqual(result.design.alignmentGroups, []);
+  const { dividers } = readDesign(result.design).geometry;
+  assert.deepEqual(dividers.map(item => [item.id, item.coordinateTicks, item.endTicks]), [
+    ['row-start', 20_000_000, 140_000_000], ['bottom-divider', 70_000_000, 140_000_000],
+  ]);
+  assert.equal(recordDesign(history, result).snapshots.length, 2);
+  assert.equal(design.alignmentGroups.length, 1);
+});
+
+test('removal extends two empty neighbors and rejects an incompatible retained lock', () => {
+  const plain = emptyDesign();
+  plain.root = flatSplit([3_000_000, 4_000_000, 3_000_000]);
+  const merged = removeDivider(plain, { dividerId: 'cut-0' });
+  assert.equal(merged.kind, 'applied');
+  assert.deepEqual(merged.design.root.children.map(item => item.id), ['cell-0', 'cell-2']);
+  assert.equal(merged.design.root.dividers[0].offsetTicks, 7_000_000);
+
+  const locked = emptyDesign();
+  locked.root = flatSplit([3_000_000, 4_000_000, 3_000_000], [0]);
+  const command = { dividerId: 'cut-0', keepSectionId: 'cell-0' };
+  const plan = removeDivider(locked, command);
+  assert.equal(plan.kind, 'confirmationRequired');
+  const rejected = removeDivider(locked, { ...command, planId: plan.planId });
+  assert.equal(rejected.kind, 'rejected');
+  assert.equal(rejected.error.code, 'CONSTRAINT_CONFLICT');
+  assert.equal(locked.root.children[0].fixedSpan.x, 3_000_000);
 });
