@@ -1,7 +1,7 @@
-// الهدف: ربط معاينات السحب والالتقاط بسجل المحرّك وعرض نتائجها بالعربية.
-// Purpose: Connect drag and snap previews to engine history and expose Arabic feedback.
+// الهدف: ربط السحب والالتقاط وتعديل القياسات بسجل المحرّك وإظهار النتائج بالعربية.
+// Purpose: Connect drag, snapping, and dimension edits to engine history and expose Arabic feedback.
 
-import { createHistory, currentDesign } from '../../drawing-engine/history/design-history';
+import { createHistory, currentDesign, recordDesign } from '../../drawing-engine/history/design-history';
 import type { DesignHistory } from '../../drawing-engine/history/design-history';
 import { beginDividerDrag, finishDividerDrag, previewDividerDrag } from '../../drawing-engine/history/divider-drag';
 import type { DividerDrag } from '../../drawing-engine/history/divider-drag';
@@ -9,6 +9,8 @@ import type { DesignErrorCode } from '../../drawing-engine/model/design-error';
 import type { DesignV2, Id, Ticks } from '../../drawing-engine/model/design-v2';
 import { collectDrawingSnapGuides } from './drawing-snap-guides';
 import type { DrawingSnapGuide } from './drawing-snap-guides';
+import { applyDrawingDimension } from './drawing-dimension-edit';
+import type { DrawingDimensionEdit } from './drawing-dimension-edit';
 
 export interface DrawingDragPreview {
   readonly kind: 'preview';
@@ -21,6 +23,12 @@ export type DrawingDragAction =
   | DrawingDragPreview
   | { readonly kind: 'finish' | 'cancel' };
 
+export interface DrawingDimensionFeedback {
+  readonly edit: DrawingDimensionEdit;
+  readonly kind: 'applied' | 'unchanged' | 'rejected';
+  readonly text: string;
+}
+
 export interface DrawingEditSession {
   readonly history: DesignHistory;
   readonly drag?: {
@@ -29,6 +37,7 @@ export interface DrawingEditSession {
     readonly lastRequest?: DrawingDragPreview;
   };
   readonly message?: { readonly kind: 'notice' | 'error'; readonly text: string };
+  readonly dimensionFeedback?: DrawingDimensionFeedback;
 }
 
 const errors: Partial<Record<DesignErrorCode, string>> = {
@@ -88,6 +97,17 @@ export function changeDrawingDrag(session: DrawingEditSession, action: DrawingDr
     return { history, message: session.message };
   }
   return history === session.history ? { history } : { history, message: feedback('notice', 'تم تحريك القاطع.') };
+}
+
+export function changeDrawingDimension(session: DrawingEditSession, edit: DrawingDimensionEdit): DrawingEditSession {
+  if (session.drag) return session;
+  const result = applyDrawingDimension(currentDesign(session.history), edit);
+  const text = result.kind === 'rejected' ? result.message
+    : result.kind === 'unchanged' ? 'القياس مطابق للقيمة الحالية.' : 'تم تطبيق القياس.';
+  return {
+    history: recordDesign(session.history, result),
+    dimensionFeedback: { edit, kind: result.kind, text },
+  };
 }
 
 function feedback(kind: 'error' | 'notice', text: string) {
