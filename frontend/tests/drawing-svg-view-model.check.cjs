@@ -1,9 +1,10 @@
-// الهدف: فحص إسقاط القواطع والقياسات، والتأكد من بقاء التصميم الهندسي كما اشتقّه المحرّك.
-// Purpose: Verify divider projection and dimension labels while preserving the original engine geometry.
+// الهدف: التحقق من إسقاط القياسات والضلف والرموز مع الحفاظ على الهندسة الاسمية.
+// Purpose: Verify dimension, sash, and symbol projection without changing nominal geometry.
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const sample = require('../../tests/fixtures/drawing-engine/v2-partial-divider.json');
+const { deriveOpeningLayout } = require('../dist/drawing-viewer/drawing-engine/geometry/derive-opening-layout.js');
 const { readLayout } = require('../dist/drawing-viewer/drawing-engine/serialization/layout-codec.js');
 const { createDrawingSvgView, fitsDrawingLabel } = require('../dist/drawing-viewer/app/drawing-editor/drawing-svg-view-model.js');
 
@@ -51,4 +52,88 @@ test('Arabic measurement labels come from tick values and remain available for n
   assert.equal(tiny.widthCm, oneTick);
   assert.ok(tiny.label.startsWith(oneTick));
   assert.equal(fitsDrawingLabel(tiny, 16), false);
+});
+
+test('closed panel bounds come from the engine and preserve structural coordinates and dimensions', () => {
+  const geometry = input();
+  const root = structuredClone(sample.design.root);
+  const original = structuredClone(root);
+  const openings = deriveOpeningLayout(root, geometry);
+  const fixed = openings.find(item => item.sectionId === 'right-top');
+  assert.deepEqual(fixed.panels[0].bounds, geometry.sections.find(item => item.id === 'right-top').bounds);
+
+  const sliding = openings.find(item => item.sectionId === 'right-bottom');
+  assert.deepEqual(sliding.panels.map(item => [item.bounds.leftTicks, item.bounds.topTicks, item.bounds.widthTicks, item.trackIndex]), [
+    [70_000_000, 40_000_000, 60_000_000, 0], [120_000_000, 40_000_000, 60_000_000, 1],
+  ]);
+
+  const plain = createDrawingSvgView(geometry);
+  const styled = createDrawingSvgView(geometry, openings);
+  assert.deepEqual(styled.frame, plain.frame);
+  assert.deepEqual(styled.dividers, plain.dividers);
+  assert.deepEqual(styled.widthDimension, plain.widthDimension);
+  assert.deepEqual(styled.heightDimension, plain.heightDimension);
+  assert.deepEqual(styled.sections.map(item => [item.widthCm, item.heightCm]), plain.sections.map(item => [item.widthCm, item.heightCm]));
+  const panes = styled.sections.find(item => item.id === 'right-bottom').opening.panels;
+  assert.deepEqual(panes.map(item => item.trackIndex), [1, 0]);
+  assert.deepEqual(panes.map(item => item.kind), ['sliding', 'fixed']);
+  assert.ok(panes[0].frame.x > panes[0].box.x + panes[0].profile / 2);
+  near(panes[1].frame.x, panes[1].box.x + panes[1].profile / 2);
+  assert.deepEqual(root, original);
+});
+
+test('opening symbols distinguish hinged and tilt directions and follow the physical sliding axis', () => {
+  const geometry = input();
+  const spec = deriveOpeningLayout(sample.design.root, geometry)[0];
+  const pane = spec.panels[0];
+
+  function symbol(panel, axis = 'x') {
+    const section = createDrawingSvgView(geometry, [{ ...spec, axis, panels: [{ ...pane, panel }] }]).sections[0];
+    return section.opening;
+  }
+  const left = symbol({ id: 'one', kind: 'hinged', hingeEdge: 'left', swing: 'inward' });
+  const right = symbol({ id: 'two', kind: 'hinged', hingeEdge: 'right', swing: 'outward' });
+  assert.deepEqual(left.descriptions, ['مفصلي للداخل']);
+  assert.deepEqual(right.descriptions, ['مفصلي للخارج']);
+  assert.notEqual(left.panels[0].marks[0].path, right.panels[0].marks[0].path);
+  assert.equal(left.panels[0].marks[0].badge.direction, 'inward');
+  assert.equal(right.panels[0].marks[0].badge.direction, 'outward');
+
+  const tilt = symbol({ id: 'tilt', kind: 'tilt', pivotEdge: 'top', swing: 'outward' });
+  assert.equal(tilt.panels[0].marks[0].mode, 'tilt');
+  assert.equal(tilt.panels[0].marks[0].badge.direction, 'outward');
+  const combined = symbol({ id: 'combined', kind: 'tiltTurn', hingeEdge: 'left', tiltPivotEdge: 'bottom',
+    turnSwing: 'outward', tiltSwing: 'inward' });
+  assert.deepEqual(combined.panels[0].marks.map(item => [item.mode, item.badge.direction]), [['hinge', 'outward'], ['tilt', 'inward']]);
+
+  const sliding = direction => ({ id: 'sash', kind: 'sliding', direction, trackId: 'track' });
+  const { path: xPath } = symbol(sliding('negative')).panels[0].marks[0];
+  const { path: yPath } = symbol(sliding('positive'), 'y').panels[0].marks[0];
+  const { path: bothPath } = symbol(sliding('both'), 'y').panels[0].marks[0];
+  const axisLine = path => path.match(/^M ([^ ]+) ([^ ]+) L ([^ ]+) ([^ ]+)/).slice(1).map(Number);
+  const xLine = axisLine(xPath);
+  const yLine = axisLine(yPath);
+  assert.equal(xLine[1], xLine[3]);
+  assert.equal(yLine[0], yLine[2]);
+  assert.ok((bothPath.match(/M /g) ?? []).length === 3);
+  assert.deepEqual(symbol(sliding('negative'), 'y').descriptions, ['سحّاب نحو الأعلى']);
+});
+
+test('narrow sections retain positive glass and dimensions while decoration and divider thickness shrink', () => {
+  const design = structuredClone(sample.design);
+  const width = 4_100_000;
+  design.root.dividers[0].offsetTicks = width;
+  design.root.children[0].fixedSpan.x = width;
+  design.root.children[1].children[1].assembly = null;
+  const layout = readLayout(JSON.stringify(design));
+  const scene = createDrawingSvgView(layout.geometry, deriveOpeningLayout(layout.design.root, layout.geometry));
+  const narrow = scene.sections[0];
+  const pane = narrow.opening.panels[0];
+  assert.equal(narrow.widthCm, '٤٫١');
+  assert.ok(scene.dividers[0].profile < narrow.width / 2);
+  assert.ok(pane.glass.width > 0 && pane.glass.height > 0);
+  assert.equal(pane.reflection, '');
+  assert.deepEqual(pane.marks, []);
+  assert.deepEqual(narrow.opening.descriptions, ['مفصلي للداخل']);
+  assert.equal(fitsDrawingLabel(narrow, 16), false);
 });

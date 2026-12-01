@@ -1,8 +1,10 @@
-// الهدف: إسقاط هندسة المحرّك على لوحة العرض وتجهيز تسميات القياس بالسنتيمتر.
-// Purpose: Project derived engine geometry onto the drawing board and format dimensions in centimetres.
+// الهدف: إسقاط هندسة الإطار والقواطع والتجميعات على SVG مع تجهيز القياسات الاسمية.
+// Purpose: Project structural and opening geometry onto SVG and format nominal dimensions.
 
-import type { Bounds, LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
+import type { Bounds, DividerGeometry, LayoutGeometry, SectionGeometry } from '../../drawing-engine/geometry/derive-layout';
+import type { OpeningGeometry } from '../../drawing-engine/geometry/derive-opening-layout';
 import { TICKS_PER_CM } from '../../drawing-engine/geometry/units';
+import { projectOpening } from './drawing-opening-view-model';
 
 export const DRAWING_WIDTH = 720;
 export const DRAWING_HEIGHT = 464;
@@ -16,7 +18,7 @@ function centimetres(ticks: number, exact = false): string {
   return formatter.format(ticks / TICKS_PER_CM);
 }
 
-export function createDrawingSvgView(geometry: LayoutGeometry) {
+export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonly OpeningGeometry[] = []) {
   const { bounds: outer } = geometry.sections[0];
   const scale = Math.min(FRAME_AREA.width / outer.widthTicks, FRAME_AREA.height / outer.heightTicks);
   const width = outer.widthTicks * scale;
@@ -37,21 +39,27 @@ export function createDrawingSvgView(geometry: LayoutGeometry) {
     };
   }
 
-  const dividers = geometry.dividers.map(({ id, axis, coordinateTicks, startTicks, endTicks }) => {
+  const leaves = geometry.sections.filter(section => section.kind === 'leaf');
+  const bySection = new Map(openings.map(opening => [opening.sectionId, opening]));
+  const dividers = geometry.dividers.map(divider => {
+    const { id, axis, coordinateTicks, startTicks, endTicks } = divider;
+    const profile = dividerProfile(divider, leaves, scale);
     if (axis === 'x') {
       const x = projectX(coordinateTicks);
-      return { id, x1: x, y1: projectY(startTicks), x2: x, y2: projectY(endTicks) };
+      return { id, profile, x1: x, y1: projectY(startTicks), x2: x, y2: projectY(endTicks) };
     }
     const y = projectY(coordinateTicks);
-    return { id, x1: projectX(startTicks), y1: y, x2: projectX(endTicks), y2: y };
+    return { id, profile, x1: projectX(startTicks), y1: y, x2: projectX(endTicks), y2: y };
   });
 
-  const sections = geometry.sections.filter(section => section.kind === 'leaf').map(({ id, bounds }, index) => {
+  const sections = leaves.map(({ id, bounds }, index) => {
     const box = projectBounds(bounds);
+    const opening = bySection.get(id);
     return {
       id,
       number: compact.format(index + 1),
       ...box,
+      opening: opening ? projectOpening(opening, projectBounds) : null,
       centerX: box.x + box.width / 2,
       centerY: box.y + box.height / 2,
       label: `${centimetres(bounds.widthTicks)} × ${centimetres(bounds.heightTicks)}`,
@@ -61,7 +69,7 @@ export function createDrawingSvgView(geometry: LayoutGeometry) {
   });
 
   return {
-    frame: { x, y, width, height, right, bottom },
+    frame: { x, y, width, height, right, bottom, profile: 16 },
     dividers,
     sections,
     widthDimension: { x: x + width / 2, y: bottom + 28, text: centimetres(outer.widthTicks) },
@@ -69,9 +77,25 @@ export function createDrawingSvgView(geometry: LayoutGeometry) {
   };
 }
 
-/** Keeps measurement text clear of dividers as the board scales with the viewport. */
-export function fitsDrawingLabel(section: { width: number; height: number; label: string }, fontSize: number): boolean {
-  const padding = fontSize * 0.7;
-  return section.width >= (section.label.length * 0.7 + 2) * fontSize &&
-    section.height >= fontSize + 2 * padding;
+/** Limits each painted cut so its neighboring narrow panes remain visible. */
+function dividerProfile(divider: DividerGeometry, leaves: readonly SectionGeometry[], scale: number): number {
+  const vertical = divider.axis === 'x';
+  let width = 11;
+  for (const { bounds } of leaves) {
+    const near = vertical ? bounds.leftTicks : bounds.topTicks;
+    const span = vertical ? bounds.widthTicks : bounds.heightTicks;
+    if (near !== divider.coordinateTicks && near + span !== divider.coordinateTicks) continue;
+    const along = vertical ? bounds.topTicks : bounds.leftTicks;
+    const end = along + (vertical ? bounds.heightTicks : bounds.widthTicks);
+    if (along < divider.endTicks && end > divider.startTicks) width = Math.min(width, span * scale * .34);
+  }
+  return width;
+}
+
+/** Fits measurements in the lower part of configured panels and centers empty sections. */
+export function fitsDrawingLabel(
+  section: { width: number; height: number; label: string; opening?: unknown }, fontSize: number,
+): boolean {
+  const lineSpace = section.opening ? 3.65 : 2.4;
+  return section.width >= (section.label.length * .69 + 2.25) * fontSize && section.height >= lineSpace * fontSize;
 }
