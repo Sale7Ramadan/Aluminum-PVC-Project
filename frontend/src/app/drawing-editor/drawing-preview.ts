@@ -1,5 +1,5 @@
-// الهدف: ربط عينات المحرّر بالسحب والخصائص وإظهار نتائج المعاينة والاعتماد.
-// Purpose: Connect editor samples to drag gestures, properties, and preview feedback.
+// الهدف: ربط عينات المحرّر بالسحب والالتقاط والخصائص وإظهار نتيجة المعاينة.
+// Purpose: Connect editor samples to drag, alignment guides, properties, and feedback.
 
 import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, linkedSignal, signal, viewChild } from '@angular/core';
 import reference from '../../../../tests/fixtures/drawing-engine/v2-partial-divider.json';
@@ -9,7 +9,7 @@ import { deriveOpeningLayout } from '../../drawing-engine/geometry/derive-openin
 import type { SwingPanel } from '../../drawing-engine/model/assemblies';
 import type { DesignV2, LeafSection } from '../../drawing-engine/model/design-v2';
 import { readLayout } from '../../drawing-engine/serialization/layout-codec';
-import { changeDrawingDrag, createDrawingEditSession, displayedDrawing } from './drawing-edit-session';
+import { changeDrawingDrag, createDrawingEditSession, displayedDrawing, displayedSnapGuide } from './drawing-edit-session';
 import type { DrawingDragAction } from './drawing-edit-session';
 import { DrawingProperties } from './drawing-properties';
 import type { DrawingSelection } from './drawing-selection';
@@ -124,6 +124,25 @@ const slideSample: DesignV2 = {
   },
 };
 
+function snapRow(id: string, dividerId: string, offsetTicks: number) {
+  return {
+    id, kind: 'split' as const, axis: 'x' as const,
+    dividers: [{ id: dividerId, offsetTicks }],
+    children: [leaf(id + '-left'), leaf(id + '-right')],
+  };
+}
+
+const snapSample: DesignV2 = {
+  schemaVersion: 2, unit: 'mm', kind: 'window',
+  extent: { widthTicks: 180_000_000, heightTicks: 140_000_000 },
+  root: {
+    id: 'snap-frame', kind: 'split', axis: 'y',
+    dividers: [{ id: 'snap-rows', offsetTicks: 70_000_000 }],
+    children: [snapRow('snap-upper', 'snap-upper-cut', 80_000_000), snapRow('snap-lower', 'snap-lower-cut', 110_000_000)],
+  },
+  alignmentGroups: [],
+};
+
 function readSample(design: DesignV2, geometry = validateDesign(design)) {
   return { design, geometry, openings: deriveOpeningLayout(design.root, geometry) };
 }
@@ -141,6 +160,7 @@ const samples = {
   sliding: { label: 'سحّاب أفقي وعمودي', read: () => readSample(slideSample) },
   door: { label: 'إطار باب غير مكوّن', read: () => readSample(door) },
   nested: { label: 'تقسيمات متداخلة ولوح ضيّق', read: () => readSample(nested) },
+  snap: { label: 'محاذاة مؤقتة بين قاطعين', read: () => readSample(snapSample) },
 };
 type SampleId = keyof typeof samples;
 
@@ -164,11 +184,11 @@ type SampleId = keyof typeof samples;
       </div>
     </header>
     <div class="drawing-feedback" role="status" [class.feedback-error]="feedback()?.kind === 'error'">
-      {{ feedback()?.text }}
+      {{ feedback()?.text ?? (snapGuide() ? 'التقاط محاذاة مؤقت.' : '') }}
     </div>
     @let sample = drawing();
     <workshop-drawing-svg class="with-properties" [geometry]="sample.geometry" [openings]="sample.openings"
-      [selection]="selection()" (selectionChange)="selection.set($event)" (dragAction)="updateDrag($event)">
+      [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="selection.set($event)" (dragAction)="updateDrag($event)">
       <workshop-drawing-properties drawingProperties class="surface" [design]="sample.design" [geometry]="sample.geometry"
         [selection]="selection()" (selectionChange)="selection.set($event)"/>
     </workshop-drawing-svg>
@@ -193,6 +213,7 @@ export class DrawingPreview {
     return design === sample.design ? sample : readSample(design, deriveLayout(design));
   });
   protected readonly feedback = computed(() => this.session().message);
+  protected readonly snapGuide = computed(() => displayedSnapGuide(this.session()));
   private readonly svg = viewChild(DrawingSvg);
   protected readonly selection = signal<DrawingSelection | null>(null);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);

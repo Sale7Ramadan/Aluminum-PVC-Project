@@ -1,13 +1,15 @@
-// الهدف: عرض المخطط والتعامل مع تحديد العناصر وسحب القواطع بالماوس واللمس.
-// Purpose: Display the drawing and handle selection and divider dragging by mouse or touch.
+// الهدف: ربط السحب بالماوس واللمس وإظهار دليل الالتقاط فوق المخطط.
+// Purpose: Handle pointer dragging and render its active alignment guide.
 
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, input, linkedSignal, output, signal, viewChild, afterNextRender } from '@angular/core';
 import type { LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
 import type { OpeningGeometry } from '../../drawing-engine/geometry/derive-opening-layout';
-import type { Id, Ticks } from '../../drawing-engine/model/design-v2';
-import { createDividerDragAnchor, dividerDragPosition, exceedsDividerDragThreshold } from './drawing-drag-pointer';
+import type { Id } from '../../drawing-engine/model/design-v2';
+import { createDividerDragAnchor, dividerDragPosition, dividerSnapTolerance, exceedsDividerDragThreshold } from './drawing-drag-pointer';
 import type { DividerDragAnchor } from './drawing-drag-pointer';
-import type { DrawingDragAction } from './drawing-edit-session';
+import type { DrawingDragAction, DrawingDragPreview } from './drawing-edit-session';
+import { projectDrawingSnapGuide } from './drawing-snap-guides';
+import type { DrawingSnapGuide } from './drawing-snap-guides';
 import { findDrawingTarget, resolveDrawingHit, sameDrawingSelection } from './drawing-selection';
 import type { DrawingPointer, DrawingSelection, DrawingTarget } from './drawing-selection';
 import { createDrawingSvgView, DRAWING_HEIGHT, DRAWING_WIDTH, fitsDrawingLabel } from './drawing-svg-view-model';
@@ -50,6 +52,10 @@ interface PointerDrag {
       :host(.with-properties) :is(.drawing-board, .dimensions) { border: 1px solid var(--rule); border-radius: .85rem; }
     }
     .drawing-selection { pointer-events: none; }
+    .drawing-snap-guide {
+      stroke: #0e7588; stroke-width: 2; stroke-dasharray: 5 4;
+      vector-effect: non-scaling-stroke; pointer-events: none;
+    }
     .selection-outline { fill: none; stroke: #177483; stroke-width: 2; vector-effect: non-scaling-stroke; }
     .selection-outline.selected { stroke: #985407; stroke-width: 3; }
     rect.selection-outline.selected-section { fill: #f4b546; fill-opacity: .18; }
@@ -69,7 +75,7 @@ interface PointerDrag {
       background: #f1f6fc;
       border-block-end: 1px solid var(--rule);
     }
-    svg { display: block; inline-size: 100%; block-size: auto; }
+    svg { display: block; inline-size: 100%; block-size: auto; user-select: none; }
     .profile-body { fill: #334959; stroke: #172d41; stroke-width: 1.5; }
     .profile-face { fill: #9aaeba; stroke: #627a8b; stroke-width: 1; }
     .section-face { fill: #e6f2fa; }
@@ -121,9 +127,14 @@ export class DrawingSvg {
   readonly geometry = input.required<LayoutGeometry>();
   readonly openings = input<readonly OpeningGeometry[]>([]);
   readonly selection = input<DrawingSelection | null>(null);
+  readonly snapGuide = input<DrawingSnapGuide | null>(null);
   readonly selectionChange = output<DrawingSelection | null>();
   readonly dragAction = output<DrawingDragAction>();
   protected readonly scene = computed(() => createDrawingSvgView(this.geometry(), this.openings()));
+  protected readonly snapLine = computed(() => {
+    const guide = this.snapGuide();
+    return guide ? projectDrawingSnapGuide(guide, this.projection()) : null;
+  });
   private readonly hover = linkedSignal<DrawingSelection | null>(() => {
     this.geometry();
     return null;
@@ -150,7 +161,7 @@ export class DrawingSvg {
   private gesture: PointerDrag | null = null;
   private suppressClick = false;
   private animationFrame: number | null = null;
-  private pendingTicks: Ticks | null = null;
+  private pendingPreview: DrawingDragPreview | null = null;
   protected readonly viewBox = `0 0 ${DRAWING_WIDTH} ${DRAWING_HEIGHT}`;
   protected readonly drawingWidth = DRAWING_WIDTH;
   protected readonly drawingHeight = DRAWING_HEIGHT;
@@ -209,32 +220,32 @@ export class DrawingSvg {
       return;
     }
     if (event.pointerId !== gesture.pointerId) return;
-    const ticks = this.updateDrag(gesture, event);
-    if (ticks === null) return;
+    const preview = this.updateDrag(gesture, event);
+    if (!preview) return;
 
-    this.pendingTicks = ticks;
+    this.pendingPreview = preview;
     if (this.animationFrame !== null) return;
     this.animationFrame = requestAnimationFrame(() => {
-      const ticks = this.pendingTicks;
+      const preview = this.pendingPreview;
       this.animationFrame = null;
-      this.pendingTicks = null;
-      if (ticks !== null && this.gesture?.started) this.dragAction.emit({ kind: 'preview', atTicks: ticks });
+      this.pendingPreview = null;
+      if (preview && this.gesture?.started) this.dragAction.emit(preview);
     });
   }
 
   protected pointerUp(event: PointerEvent): void {
     const gesture = this.gesture;
     if (!gesture || event.pointerId !== gesture.pointerId) return;
-    const ticks = this.updateDrag(gesture, event);
+    const preview = this.updateDrag(gesture, event);
     this.releaseGesture();
     if (!gesture.started) return;
 
-    if (ticks === null) {
+    if (!preview) {
       this.dragAction.emit({ kind: 'cancel' });
       return;
     }
     // Evaluate the release coordinate even if the most recent animation frame has not run yet.
-    this.dragAction.emit({ kind: 'preview', atTicks: ticks });
+    this.dragAction.emit(preview);
     this.dragAction.emit({ kind: 'finish' });
   }
 
@@ -250,7 +261,7 @@ export class DrawingSvg {
     return true;
   }
 
-  private updateDrag(gesture: PointerDrag, event: PointerEvent): Ticks | null {
+  private updateDrag(gesture: PointerDrag, event: PointerEvent): DrawingDragPreview | null {
     if (!gesture.started && !exceedsDividerDragThreshold(gesture.anchor, this.clientPoint(event))) return null;
     const pointer = this.drawingPointer(event, gesture.anchor.coarse);
     if (!pointer) return null;
@@ -262,7 +273,12 @@ export class DrawingSvg {
       this.selectionChange.emit({ kind: 'divider', id: gesture.dividerId });
       this.dragAction.emit({ kind: 'begin', dividerId: gesture.dividerId });
     }
-    return dividerDragPosition(gesture.anchor, pointer, this.projection());
+    const projection = this.projection();
+    return {
+      kind: 'preview',
+      atTicks: dividerDragPosition(gesture.anchor, pointer, projection),
+      toleranceTicks: dividerSnapTolerance(gesture.anchor.axis, pointer, projection),
+    };
   }
 
   private releaseGesture(): void {
@@ -271,7 +287,7 @@ export class DrawingSvg {
     this.dragging.set(false);
     if (this.animationFrame !== null) cancelAnimationFrame(this.animationFrame);
     this.animationFrame = null;
-    this.pendingTicks = null;
+    this.pendingPreview = null;
     if (gesture?.viewport.hasPointerCapture(gesture.pointerId)) gesture.viewport.releasePointerCapture(gesture.pointerId);
   }
 
