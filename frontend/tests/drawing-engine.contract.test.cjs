@@ -407,16 +407,15 @@ test('resize rejects fixed widths that leave no space for a free section', () =>
   assert.equal(JSON.stringify(design), snapshot);
 });
 
-test('resize rejects a zero-width section caused by rounding', () => {
+test('resize fits positive spans when rounded proportional cuts would coincide', () => {
   const design = emptyDesign(20_000, 100_000);
   design.root = partition('frame', 'x', 'first-divider', 1, [leaf('left'), leaf('middle'), leaf('right')]);
   design.root.dividers.push({ id: 'second-divider', offsetTicks: 2 });
   const snapshot = JSON.stringify(design);
 
   const resized = resizeFrame(design, { widthTicks: 10_000, heightTicks: 100_000 });
-  assert.equal(resized.kind, 'rejected');
-  assert.equal(resized.error.code, 'INVALID_DIVIDER');
-  assert.equal(resized.error.elementId, 'second-divider');
+  assert.equal(resized.kind, 'applied');
+  assert.deepEqual(resized.design.root.dividers.map(item => item.offsetTicks), [1, 2]);
   assert.equal(JSON.stringify(design), snapshot);
 });
 
@@ -468,7 +467,7 @@ test('resize gives an inner divider the rounded span of its resized parent', () 
   assert.equal(resized.design.root.children[0].dividers[0].offsetTicks, 1);
 });
 
-test('resize rejects a nested section that collapses after rounding', () => {
+test('resize keeps nested sections positive when proportional rounding causes overlap', () => {
   const design = emptyDesign(40_000, 100_000);
   const left = partition('left', 'x', 'first-divider', 1, [leaf('first'), leaf('middle'), leaf('last')]);
   left.dividers.push({ id: 'nested-second', offsetTicks: 2 });
@@ -476,9 +475,9 @@ test('resize rejects a nested section that collapses after rounding', () => {
   const snapshot = JSON.stringify(design);
 
   const resized = resizeFrame(design, { widthTicks: 20_000, heightTicks: 100_000 });
-  assert.equal(resized.kind, 'rejected');
-  assert.equal(resized.error.code, 'INVALID_DIVIDER');
-  assert.equal(resized.error.elementId, 'nested-second');
+  assert.equal(resized.kind, 'applied');
+  const { geometry } = readDesign(resized.design);
+  assert.ok(geometry.sections.every(item => item.bounds.widthTicks > 0 && item.bounds.heightTicks > 0));
   assert.equal(JSON.stringify(design), snapshot);
 });
 

@@ -2,6 +2,10 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { solveCoordinates } = require('../dist/drawing-engine/constraints/solve-coordinates.js');
 const { validateDesign } = require('../dist/drawing-engine/constraints/validate-design.js');
+const { linkDividers } = require('../dist/drawing-engine/operations/link-dividers.js');
+const { moveDivider } = require('../dist/drawing-engine/operations/move-divider.js');
+const { setFixedSpan } = require('../dist/drawing-engine/operations/set-fixed-span.js');
+const { createHistory, recordDesign } = require('../dist/drawing-engine/history/design-history.js');
 const { resizeFrame } = require('../dist/drawing-engine/operations/resize-frame.js');
 
 const leaf = (id, fixedSpan) => ({ id, kind: 'leaf', assembly: null, ...(fixedSpan ? { fixedSpan } : {}) });
@@ -65,4 +69,56 @@ test('coordinate optimizer matches enumeration for nested rational target terms'
       assert.deepEqual(solveCoordinates({ span, guess: [0, span, 2, 4], equalities, minimums, preferences }), expected);
     }
   }
+});
+
+test('O09 retains a three-divider alignment and previous history when a replacement lock conflicts', () => {
+  const row = (id, coordinate) => split(id, 'x', [[id + '-divider', coordinate]], [
+    leaf(id + '-left'), leaf(id + '-right'),
+  ]);
+  const root = split('frame', 'y', [['top-boundary', 30_000], ['bottom-boundary', 70_000]], [
+    row('top', 40_000), row('middle', 45_000), row('bottom', 42_000),
+  ]);
+  const original = design(root);
+  const anchor = 'top-divider';
+  const members = [anchor, 'middle-divider', 'bottom-divider'];
+  const aligned = linkDividers(original, { groupId: 'shared', dividerIds: members, anchorDividerId: anchor });
+  assert.equal(aligned.kind, 'applied');
+  assert.deepEqual(members.map(id => xs(aligned.design).get(id)), [40_000, 40_000, 40_000]);
+  const moved = moveDivider(aligned.design, { dividerId: 'bottom-divider', atTicks: 41_000 });
+  assert.deepEqual(members.map(id => xs(moved.design).get(id)), [41_000, 41_000, 41_000]);
+
+  const first = setFixedSpan(aligned.design, { sectionId: 'top-left', axis: 'x', spanTicks: 40_000 });
+  const second = setFixedSpan(first.design, { sectionId: 'middle-left', axis: 'x', spanTicks: 40_000 });
+  const history = [aligned, first, second].reduce(recordDesign, createHistory(original));
+  const denied = setFixedSpan(second.design, { sectionId: 'top-left', axis: 'x', spanTicks: 45_000 });
+  assert.equal(denied.kind, 'rejected');
+  assert.equal(denied.error.code, 'CONSTRAINT_CONFLICT');
+  assert.ok(denied.error.relatedElementIds.includes('middle-left'));
+  assert.ok(denied.error.relatedElementIds.includes('top-divider'));
+  assert.equal(recordDesign(history, denied), history);
+  assert.equal(second.design.root.children[0].children[0].fixedSpan.x, 40_000);
+  assert.deepEqual(second.design.alignmentGroups[0].dividerIds, members);
+});
+
+test('O08 solves identical physical geometry when group order, members and display direction change', () => {
+  const row = id => split(id, 'x', [[id + '-a', 40_000], [id + '-b', 70_000]], [
+    leaf(id + '-left'), leaf(id + '-center'), leaf(id + '-right'),
+  ]);
+  const root = split('frame', 'y', [['rows', 30_000]], [row('upper'), row('lower')]);
+  root.children[0].children[0].fixedSpan = { x: 40_000 };
+  const groups = ['a', 'b'].map(id => ({
+    id, axis: 'x', source: 'manual', dividerIds: ['upper-' + id, 'lower-' + id],
+  }));
+  const forward = design(root, groups);
+  const reverse = design(root, [...groups].reverse().map(group => ({ ...group, dividerIds: [...group.dividerIds].reverse() })));
+  // The hypothetical display flips a label, but the editor supplies the same inside-view tick coordinate.
+  const previews = [
+    { direction: 'ltr', design: forward, pixels: 74 },
+    { direction: 'rtl', design: reverse, pixels: 26 },
+  ].map(item => moveDivider(item.design, {
+    dividerId: 'lower-b', atTicks: (item.direction === 'ltr' ? item.pixels : 100 - item.pixels) * 1_000,
+  }));
+  assert.ok(previews.every(item => item.kind === 'applied'));
+  assert.deepEqual(previews[0].design.root, previews[1].design.root);
+  assert.equal(xs(previews[1].design).get('upper-b'), 74_000);
 });

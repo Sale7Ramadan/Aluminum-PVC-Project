@@ -13,7 +13,7 @@ export type ResizeFrameResult =
   | { readonly kind: 'unchanged' }
   | { readonly kind: 'rejected'; readonly error: DesignError };
 
-/** Resizes a frame, solving fixed spans in flat splits or two directly aligned pairs. */
+/** Resizes a frame while retaining fixed spans and divider alignments. */
 export function resizeFrame(design: DesignV2, { widthTicks, heightTicks }: Extent): ResizeFrameResult {
   try {
     const geometry = validateDesign(design);
@@ -25,13 +25,18 @@ export function resizeFrame(design: DesignV2, { widthTicks, heightTicks }: Exten
     const extent = { widthTicks, heightTicks };
     const group = design.alignmentGroups[0];
     let resizedRoot: Section | undefined;
-    if (findUnscalableSection(root) === undefined) {
-      if (design.alignmentGroups.length === 1) {
-        resizedRoot = resizeAlignedPairs(root, group, previous, extent);
-      } else if (!group &&
-          (isLeafPair(root) || isFlatSplit(root) || !hasFixedSpan(root))) {
-        resizedRoot = resizeIndependentRoot(root, previous, extent);
+    try {
+      if (findUnscalableSection(root) === undefined) {
+        if (design.alignmentGroups.length === 1) {
+          resizedRoot = resizeAlignedPairs(root, group, previous, extent);
+        } else if (!group &&
+            (isLeafPair(root) || isFlatSplit(root) || !hasFixedSpan(root))) {
+          resizedRoot = resizeIndependentRoot(root, previous, extent);
+        }
       }
+    } catch (error) {
+      // Rounded proportional cuts can coincide although positive spans are still feasible.
+      if (!(error instanceof DesignError) || error.code !== 'INVALID_DIVIDER') throw error;
     }
     if (!resizedRoot) {
       return { kind: 'applied', design: solveLayout(design, { extent, subjectId: root.id }, geometry) };
