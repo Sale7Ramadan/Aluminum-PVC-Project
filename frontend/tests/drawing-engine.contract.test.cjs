@@ -3,6 +3,7 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test } = require('node:test');
 const { readLayout, writeDesignV2 } = require('../dist/drawing-engine/serialization/layout-codec.js');
+const { solveFlatSplit } = require('../dist/drawing-engine/constraints/solve-flat-split.js');
 const { resizeFrame } = require('../dist/drawing-engine/operations/resize-frame.js');
 const { resizeSection } = require('../dist/drawing-engine/operations/resize-section.js');
 const { setFixedSpan } = require('../dist/drawing-engine/operations/set-fixed-span.js');
@@ -33,6 +34,18 @@ function emptyDesign(widthTicks = 10_000_000, heightTicks = 10_000_000) {
 
 function partition(id, axis, dividerId, offsetTicks, children) {
   return { id, kind: 'split', axis, dividers: [{ id: dividerId, offsetTicks }], children };
+}
+
+function flatSplit(widths, pinnedChildren = [], axis = 'x') {
+  let offset = 0;
+  const dividers = widths.slice(0, -1).map((width, index) => {
+    offset += width;
+    return { id: 'cut-' + index, offsetTicks: offset };
+  });
+  const children = widths.map((width, index) => pinnedChildren.includes(index)
+    ? { ...leaf('cell-' + index), fixedSpan: { [axis]: width } }
+    : leaf('cell-' + index));
+  return { id: 'flat', kind: 'split', axis, dividers, children };
 }
 
 function linkedDividerDesign() {
@@ -341,6 +354,47 @@ test('resize reports both aligned dividers and their conflicting fixed spans ato
   assert.equal(JSON.stringify(design), snapshot);
 });
 
+test('resize uses the earliest equally proportional positions around a fixed middle cell', () => {
+  const design = emptyDesign(100_000_000, 100_000_000);
+  design.root = flatSplit([30_000_000, 30_000_000, 40_000_000], [1]);
+  const snapshot = JSON.stringify(design);
+
+  const resized = resizeFrame(design, { widthTicks: 120_000_000, heightTicks: 100_000_000 });
+  assert.equal(resized.kind, 'applied');
+  assert.deepEqual(resized.design.root.dividers.map(divider => divider.offsetTicks), [36_000_000, 66_000_000]);
+  assert.equal(resized.design.root.children, design.root.children);
+  const { sections } = readDesign(resized.design).geometry;
+  assert.deepEqual(sections.slice(1).map(section => section.bounds.widthTicks), [36_000_000, 30_000_000, 54_000_000]);
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
+test('resize preserves several fixed heights and evaluates fractional preferences exactly', () => {
+  const design = emptyDesign(100_000_000, 120_000_000);
+  design.root = flatSplit([20_000_000, 30_000_000, 20_000_000, 30_000_000, 20_000_000], [0, 2, 4], 'y');
+
+  const resized = resizeFrame(design, { widthTicks: 100_000_000, heightTicks: 100_000_000 });
+  assert.equal(resized.kind, 'applied');
+  assert.deepEqual(resized.design.root.dividers.map(divider => divider.offsetTicks), [
+    20_000_000, 38_333_334, 58_333_334, 80_000_000,
+  ]);
+  const { sections } = readDesign(resized.design).geometry;
+  assert.deepEqual([sections[1].bounds.heightTicks, sections[3].bounds.heightTicks, sections[5].bounds.heightTicks],
+    [20_000_000, 20_000_000, 20_000_000]);
+});
+
+test('resize rejects fixed widths that leave no space for a free section', () => {
+  const design = emptyDesign(100_000_000, 100_000_000);
+  design.root = flatSplit([40_000_000, 20_000_000, 40_000_000], [0, 2]);
+  const snapshot = JSON.stringify(design);
+
+  const resized = resizeFrame(design, { widthTicks: 80_000_000, heightTicks: 100_000_000 });
+  assert.equal(resized.kind, 'rejected');
+  assert.equal(resized.error.code, 'CONSTRAINT_CONFLICT');
+  assert.equal(resized.error.elementId, 'flat');
+  assert.deepEqual(resized.error.relatedElementIds, ['cut-0', 'cut-1', 'cell-0', 'cell-2']);
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
 test('resize rejects a zero-width section caused by rounding', () => {
   const design = emptyDesign(20_000, 100_000);
   design.root = partition('frame', 'x', 'first-divider', 1, [leaf('left'), leaf('middle'), leaf('right')]);
@@ -504,6 +558,49 @@ test('resize section calculates a nested height from its physical position', () 
   const { sections, dividers } = readDesign(resized.design).geometry;
   assert.equal(dividers.find(divider => divider.id === 'nested').coordinateTicks, 100_000_000);
   assert.equal(sections.find(section => section.id === 'middle').bounds.heightTicks, 40_000_000);
+});
+
+test('resize section redistributes the neighboring divider to keep a fixed width', () => {
+  const design = emptyDesign(100_000_000, 100_000_000);
+  design.root = flatSplit([20_000_000, 30_000_000, 20_000_000, 30_000_000], [2]);
+  const snapshot = JSON.stringify(design);
+
+  const resized = resizeSection(design, { sectionId: 'cell-1', axis: 'x', spanTicks: 40_000_000 });
+  assert.equal(resized.kind, 'applied');
+  assert.equal(resized.design.extent, design.extent);
+  assert.equal(resized.design.root.dividers[0], design.root.dividers[0]);
+  assert.deepEqual(resized.design.root.dividers.map(divider => divider.offsetTicks), [
+    20_000_000, 60_000_000, 80_000_000,
+  ]);
+  const { sections } = readDesign(resized.design).geometry;
+  assert.deepEqual(sections.slice(1).map(section => section.bounds.widthTicks),
+    [20_000_000, 40_000_000, 20_000_000, 20_000_000]);
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
+test('resize section keeps the far boundary of a nested flat split and rejects an impossible request', () => {
+  const design = emptyDesign(120_000_000, 100_000_000);
+  const inner = flatSplit([20_000_000, 30_000_000, 20_000_000, 30_000_000], [2]);
+  design.root = partition('frame', 'x', 'outer', 20_000_000, [leaf('outside'), inner]);
+  const snapshot = JSON.stringify(design);
+  const command = { sectionId: 'cell-3', axis: 'x', spanTicks: 40_000_000 };
+
+  const resized = resizeSection(design, command);
+  assert.equal(resized.kind, 'applied');
+  assert.equal(resized.design.root.dividers, design.root.dividers);
+  assert.equal(resized.design.root.children[0], design.root.children[0]);
+  assert.deepEqual(resized.design.root.children[1].dividers.map(divider => divider.offsetTicks), [
+    20_000_000, 40_000_000, 60_000_000,
+  ]);
+  const last = readDesign(resized.design).geometry.sections.find(section => section.id === 'cell-3').bounds;
+  assert.equal(last.leftTicks, 80_000_000);
+  assert.equal(last.widthTicks, 40_000_000);
+
+  const blocked = resizeSection(design, { ...command, spanTicks: 90_000_000 });
+  assert.equal(blocked.kind, 'rejected');
+  assert.equal(blocked.error.code, 'CONSTRAINT_CONFLICT');
+  assert.equal(blocked.error.elementId, 'flat');
+  assert.equal(JSON.stringify(design), snapshot);
 });
 
 test('resize section rejects lengths that lack an independent boundary in the parent', () => {
@@ -855,4 +952,55 @@ test('unlink leaves an independent divider unchanged and rejects an unknown divi
   assert.equal(unknown.error.code, 'INVALID_ALIGNMENT');
   assert.equal(unknown.error.elementId, 'missing');
   assert.equal(JSON.stringify(design), snapshot);
+});
+
+function enumerateFlatOffsets(split, oldSpan, newSpan, pins) {
+  let best;
+  let bestCost = Infinity;
+  const offsets = [];
+
+  function visit(start, index, cost) {
+    const fixed = split.children[index].fixedSpan?.[split.axis];
+    if (index === split.dividers.length) {
+      if (newSpan > start && (fixed === undefined || newSpan - start === fixed) && cost < bestCost) {
+        best = [...offsets];
+        bestCost = cost;
+      }
+      return;
+    }
+
+    const divider = split.dividers[index];
+    const pinned = pins.get(divider.id);
+    for (let end = start + 1; end < newSpan; end++) {
+      if ((fixed !== undefined && end - start !== fixed) || (pinned !== undefined && end !== pinned)) continue;
+      offsets.push(end);
+      visit(end, index + 1, cost + Math.abs(end * oldSpan - divider.offsetTicks * newSpan));
+      offsets.pop();
+    }
+  }
+
+  visit(0, 0, 0);
+  return best;
+}
+
+test('flat split solver agrees with exhaustive small layouts, including equal costs and pinned edges', () => {
+  for (const widths of [[2, 2, 3], [1, 3, 2, 1], [2, 1, 2, 2]]) {
+    const oldSpan = widths.reduce((sum, width) => sum + width, 0);
+    for (let mask = 0; mask < 2 ** widths.length; mask++) {
+      const locked = widths.map((_, index) => index).filter(index => (mask & (1 << index)) !== 0);
+      const split = flatSplit(widths, locked);
+      for (let newSpan = widths.length; newSpan <= 9; newSpan++) {
+        const cases = [new Map(), new Map([['cut-0', 2]]), new Map([['cut-0', 2], ['cut-1', 4]])];
+        for (const pins of cases) {
+          const expected = enumerateFlatOffsets(split, oldSpan, newSpan, pins);
+          if (expected === undefined) {
+            assert.throws(() => solveFlatSplit(split, oldSpan, newSpan, pins), { code: 'CONSTRAINT_CONFLICT' });
+          } else {
+            const solved = solveFlatSplit(split, oldSpan, newSpan, pins);
+            assert.deepEqual(solved.dividers.map(divider => divider.offsetTicks), expected);
+          }
+        }
+      }
+    }
+  }
 });
