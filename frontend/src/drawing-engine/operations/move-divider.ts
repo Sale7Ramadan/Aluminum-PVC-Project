@@ -1,3 +1,4 @@
+import { solveLayout } from '../constraints/solve-layout';
 import { validateDesign } from '../constraints/validate-design';
 import { spanOn } from '../geometry/derive-layout';
 import { extentWithSpan, findUnscalableSection, scaleSection } from '../geometry/scale-section';
@@ -21,7 +22,10 @@ export function moveDivider(design: DesignV2, command: MoveDividerCommand): Move
     const geometry = validateDesign(design);
     const divider = geometry.dividers.find(item => item.id === dividerId);
     if (!divider) throw new DesignError('INVALID_MOVE_TARGET', dividerId);
-    if (!Number.isSafeInteger(atTicks)) throw new DesignError('INVALID_DIVIDER', dividerId);
+    if (!Number.isSafeInteger(atTicks) || atTicks <= 0 || atTicks >= spanOn(design.extent, divider.axis)) {
+      throw new DesignError('INVALID_DIVIDER', dividerId);
+    }
+    if (atTicks === divider.coordinateTicks) return { kind: 'unchanged' };
 
     const group = design.alignmentGroups.find(item => item.dividerIds.includes(dividerId));
     const targetIds = new Set(group?.dividerIds ?? [dividerId]);
@@ -67,11 +71,16 @@ export function moveDivider(design: DesignV2, command: MoveDividerCommand): Move
       return children.some((child, index) => child !== section.children[index]) ? { ...section, children } : section;
     }
 
-    const root = replace(design.root);
-    if (root === design.root) return { kind: 'unchanged' };
-
-    const result: DesignV2 = { ...design, root };
-    validateDesign(result);
+    let result: DesignV2;
+    try {
+      result = { ...design, root: replace(design.root) };
+      validateDesign(result);
+    } catch (error) {
+      if (!(error instanceof DesignError)) throw error;
+      result = solveLayout(design, {
+        extent: design.extent, subjectId: dividerId, dividerPositions: new Map([[dividerId, atTicks]]),
+      }, geometry);
+    }
     return { kind: 'applied', design: result };
   } catch (error) {
     if (error instanceof DesignError) return { kind: 'rejected', error };

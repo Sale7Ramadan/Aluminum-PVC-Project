@@ -1,5 +1,6 @@
 import { solveDividerPosition } from '../constraints/solve-divider-position';
 import { isFlatSplit, solveFlatSplit } from '../constraints/solve-flat-split';
+import { solveLayout } from '../constraints/solve-layout';
 import { validateDesign } from '../constraints/validate-design';
 import { spanOn } from '../geometry/derive-layout';
 import { findUnscalableSection, scaleSection } from '../geometry/scale-section';
@@ -12,24 +13,34 @@ export type ResizeFrameResult =
   | { readonly kind: 'unchanged' }
   | { readonly kind: 'rejected'; readonly error: DesignError };
 
-/** Resizes a frame, solving fixed spans in flat splits or two directly aligned pairs. */
+/** Resizes a frame while retaining fixed spans and divider alignments. */
 export function resizeFrame(design: DesignV2, { widthTicks, heightTicks }: Extent): ResizeFrameResult {
   try {
-    validateDesign(design);
+    const geometry = validateDesign(design);
     if (!isFrameSpan(widthTicks) || !isFrameSpan(heightTicks)) throw new DesignError('INVALID_FRAME');
 
     const { extent: previous, root } = design;
     if (widthTicks === previous.widthTicks && heightTicks === previous.heightTicks) return { kind: 'unchanged' };
 
-    const group = design.alignmentGroups[0];
-    if (design.alignmentGroups.length > 1) throw new DesignError('INVALID_RESIZE_TARGET', group.id);
-    const unsupported = findUnscalableSection(root);
-    if (unsupported !== undefined) throw new DesignError('INVALID_RESIZE_TARGET', group?.id ?? unsupported);
-
     const extent = { widthTicks, heightTicks };
-    const resizedRoot = group
-      ? resizeAlignedPairs(root, group, previous, extent)
-      : resizeIndependentRoot(root, previous, extent);
+    const group = design.alignmentGroups[0];
+    let resizedRoot: Section | undefined;
+    try {
+      if (findUnscalableSection(root) === undefined) {
+        if (design.alignmentGroups.length === 1) {
+          resizedRoot = resizeAlignedPairs(root, group, previous, extent);
+        } else if (!group &&
+            (isLeafPair(root) || isFlatSplit(root) || !hasFixedSpan(root))) {
+          resizedRoot = resizeIndependentRoot(root, previous, extent);
+        }
+      }
+    } catch (error) {
+      // Rounded proportional cuts can coincide although positive spans are still feasible.
+      if (!(error instanceof DesignError) || error.code !== 'INVALID_DIVIDER') throw error;
+    }
+    if (!resizedRoot) {
+      return { kind: 'applied', design: solveLayout(design, { extent, subjectId: root.id }, geometry) };
+    }
     const result: DesignV2 = { ...design, extent, root: resizedRoot };
     validateDesign(result);
     return { kind: 'applied', design: result };
@@ -49,6 +60,11 @@ function isLeafPair(section: Section): section is LeafPair {
     section.children.length === 2 && section.children.every(child => child.kind === 'leaf');
 }
 
+function hasFixedSpan(section: Section): boolean {
+  return section.fixedSpan?.x !== undefined || section.fixedSpan?.y !== undefined ||
+    (section.kind === 'split' && section.children.some(hasFixedSpan));
+}
+
 function resizeIndependentRoot(root: Section, previous: Extent, next: Extent): Section {
   if (isFlatSplit(root)) {
     requireFrameSpan(next, root.axis, [root]);
@@ -65,17 +81,17 @@ function resizeIndependentRoot(root: Section, previous: Extent, next: Extent): S
   return resizeSingleDivider(root, previous, next, [near], [far]);
 }
 
-function resizeAlignedPairs(root: Section, group: AlignmentGroup, previous: Extent, next: Extent): SplitSection {
+function resizeAlignedPairs(root: Section, group: AlignmentGroup, previous: Extent, next: Extent): SplitSection | undefined {
   if (root.kind !== 'split' || root.dividers.length !== 1 || root.children.length !== 2 || root.axis === group.axis) {
-    throw new DesignError('INVALID_RESIZE_TARGET', group.id);
+    return undefined;
   }
   const [first, second] = root.children;
   if (!isLeafPair(first) || !isLeafPair(second) || first.axis !== group.axis || second.axis !== group.axis) {
-    throw new DesignError('INVALID_RESIZE_TARGET', group.id);
+    return undefined;
   }
   const dividerIds = [first.dividers[0].id, second.dividers[0].id] as const;
   if (group.dividerIds.length !== 2 || !dividerIds.every(id => group.dividerIds.includes(id))) {
-    throw new DesignError('INVALID_RESIZE_TARGET', group.id);
+    return undefined;
   }
 
   requireFrameSpan(next, root.axis, [root]);

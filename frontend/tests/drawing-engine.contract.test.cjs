@@ -8,6 +8,8 @@ const { resizeFrame } = require('../dist/drawing-engine/operations/resize-frame.
 const { resizeSection } = require('../dist/drawing-engine/operations/resize-section.js');
 const { setFixedSpan } = require('../dist/drawing-engine/operations/set-fixed-span.js');
 const { splitSection } = require('../dist/drawing-engine/operations/split-section.js');
+const { removeDivider } = require('../dist/drawing-engine/operations/remove-divider.js');
+const { createHistory, recordDesign } = require('../dist/drawing-engine/history/design-history.js');
 const { moveDivider } = require('../dist/drawing-engine/operations/move-divider.js');
 const { linkDividers } = require('../dist/drawing-engine/operations/link-dividers.js');
 const { unlinkDivider } = require('../dist/drawing-engine/operations/unlink-divider.js');
@@ -170,13 +172,23 @@ test('split distributes remainder ticks and preserves the input snapshot and una
   assert.equal(divider.endTicks, 6_666_667);
 });
 
-test('split rejects a configured leaf and duplicate IDs atomically', () => {
+test('split asks before moving a configured assembly and rejects duplicate IDs atomically', () => {
   const { design } = fixture('v2-partial-divider');
   const snapshot = JSON.stringify(design);
-  const command = { sectionId: 'left', axis: 'x', count: 2, dividerIds: ['new-divider'], childIds: ['new-left', 'new-right'] };
+  const command = { sectionId: 'left', axis: 'y', count: 2, dividerIds: ['new-divider'], childIds: ['new-left', 'new-right'] };
   const configured = splitSection(design, command);
-  assert.equal(configured.kind, 'rejected');
-  assert.equal(configured.error.code, 'INVALID_SPLIT_TARGET');
+  assert.equal(configured.kind, 'confirmationRequired');
+  const options = { ...command, keepAssemblyIn: 'new-right' };
+  const plan = splitSection(design, options);
+  assert.equal(plan.kind, 'confirmationRequired');
+  assert.notEqual(plan.planId, configured.planId);
+  const applied = splitSection(design, { ...options, planId: plan.planId });
+  assert.equal(applied.kind, 'applied');
+  assert.equal(applied.design.root.children[0].children[0].assembly, null);
+  const originalAssembly = design.root.children[0].assembly;
+  const retained = applied.design.root.children[0].children[1].assembly;
+  assert.equal(retained.id, originalAssembly.id);
+  assert.equal(retained.panels.at(-1).endTicks * 2, originalAssembly.panels.at(-1).endTicks);
   assert.equal(JSON.stringify(design), snapshot);
   const initial = emptyDesign();
   const duplicate = splitSection(initial, { ...command, sectionId: 'frame', childIds: ['frame', 'other'] });
@@ -395,20 +407,19 @@ test('resize rejects fixed widths that leave no space for a free section', () =>
   assert.equal(JSON.stringify(design), snapshot);
 });
 
-test('resize rejects a zero-width section caused by rounding', () => {
+test('resize fits positive spans when rounded proportional cuts would coincide', () => {
   const design = emptyDesign(20_000, 100_000);
   design.root = partition('frame', 'x', 'first-divider', 1, [leaf('left'), leaf('middle'), leaf('right')]);
   design.root.dividers.push({ id: 'second-divider', offsetTicks: 2 });
   const snapshot = JSON.stringify(design);
 
   const resized = resizeFrame(design, { widthTicks: 10_000, heightTicks: 100_000 });
-  assert.equal(resized.kind, 'rejected');
-  assert.equal(resized.error.code, 'INVALID_DIVIDER');
-  assert.equal(resized.error.elementId, 'second-divider');
+  assert.equal(resized.kind, 'applied');
+  assert.deepEqual(resized.design.root.dividers.map(item => item.offsetTicks), [1, 2]);
   assert.equal(JSON.stringify(design), snapshot);
 });
 
-test('resize rejects unsupported alignment shapes and configured leaves at any depth', () => {
+test('resize handles singleton groups, nested alignments and configured leaves', () => {
   const grouped = emptyDesign(100_000_000, 100_000_000);
   grouped.root = partition('frame', 'x', 'vertical', 40_000_000, [leaf('left'), leaf('right')]);
   grouped.alignmentGroups = [{ id: 'aligned', axis: 'x', source: 'fullSpan', dividerIds: ['vertical'] }];
@@ -418,12 +429,11 @@ test('resize rejects unsupported alignment shapes and configured leaves at any d
   const configured = emptyDesign();
   configured.root.assembly = { kind: 'fixed', id: 'assembly', panel: { kind: 'fixed', id: 'pane' } };
 
-  for (const [design, elementId] of [[grouped, 'aligned'], [linkedDividerDesign(), 'aligned'], [nested, 'top-left'], [configured, 'frame']]) {
+  for (const design of [grouped, linkedDividerDesign(), nested, configured]) {
     const snapshot = JSON.stringify(design);
     const resized = resizeFrame(design, { widthTicks: 120_000_000, heightTicks: design.extent.heightTicks });
-    assert.equal(resized.kind, 'rejected');
-    assert.equal(resized.error.code, 'INVALID_RESIZE_TARGET');
-    assert.equal(resized.error.elementId, elementId);
+    assert.equal(resized.kind, 'applied');
+    assert.equal(readDesign(resized.design).design.extent.widthTicks, 120_000_000);
     assert.equal(JSON.stringify(design), snapshot);
   }
 });
@@ -457,7 +467,7 @@ test('resize gives an inner divider the rounded span of its resized parent', () 
   assert.equal(resized.design.root.children[0].dividers[0].offsetTicks, 1);
 });
 
-test('resize rejects a nested section that collapses after rounding', () => {
+test('resize keeps nested sections positive when proportional rounding causes overlap', () => {
   const design = emptyDesign(40_000, 100_000);
   const left = partition('left', 'x', 'first-divider', 1, [leaf('first'), leaf('middle'), leaf('last')]);
   left.dividers.push({ id: 'nested-second', offsetTicks: 2 });
@@ -465,9 +475,9 @@ test('resize rejects a nested section that collapses after rounding', () => {
   const snapshot = JSON.stringify(design);
 
   const resized = resizeFrame(design, { widthTicks: 20_000, heightTicks: 100_000 });
-  assert.equal(resized.kind, 'rejected');
-  assert.equal(resized.error.code, 'INVALID_DIVIDER');
-  assert.equal(resized.error.elementId, 'nested-second');
+  assert.equal(resized.kind, 'applied');
+  const { geometry } = readDesign(resized.design);
+  assert.ok(geometry.sections.every(item => item.bounds.widthTicks > 0 && item.bounds.heightTicks > 0));
   assert.equal(JSON.stringify(design), snapshot);
 });
 
@@ -495,15 +505,15 @@ test('move scales independent nested sections on both sides of the moved divider
   assert.equal(JSON.stringify(design), snapshot);
 });
 
-test('move rejects a changed nested fixed span and an exhausted neighboring section atomically', () => {
+test('move keeps a nested fixed span and rejects an exhausted neighboring section', () => {
   const design = nestedMoveDesign();
   design.root.children[1].children[0].fixedSpan = { x: 55_000_000 };
   const snapshot = JSON.stringify(design);
 
   const fixed = moveDivider(design, { dividerId: 'outer', atTicks: 90_000_000 });
-  assert.equal(fixed.kind, 'rejected');
-  assert.equal(fixed.error.code, 'INVALID_FIXED_SPAN');
-  assert.equal(fixed.error.elementId, 'right-first');
+  assert.equal(fixed.kind, 'applied');
+  const kept = readDesign(fixed.design).geometry.sections.find(section => section.id === 'right-first');
+  assert.equal(kept.bounds.widthTicks, 55_000_000);
 
   const exhausted = moveDivider(design, { dividerId: 'outer', atTicks: 180_000_000 });
   assert.equal(exhausted.kind, 'rejected');
@@ -512,14 +522,14 @@ test('move rejects a changed nested fixed span and an exhausted neighboring sect
   assert.equal(JSON.stringify(design), snapshot);
 });
 
-test('move rejects scaling a nested subtree that contains an aligned divider', () => {
+test('move scales a nested subtree while keeping its aligned divider at the shared position', () => {
   const design = linkedDividerDesign();
   const snapshot = JSON.stringify(design);
 
   const moved = moveDivider(design, { dividerId: 'rows', atTicks: 80_000_000 });
-  assert.equal(moved.kind, 'rejected');
-  assert.equal(moved.error.code, 'INVALID_MOVE_TARGET');
-  assert.equal(moved.error.elementId, 'rows');
+  assert.equal(moved.kind, 'applied');
+  const members = readDesign(moved.design).geometry.dividers.filter(divider => divider.id.endsWith('-divider'));
+  assert.deepEqual(members.map(divider => divider.coordinateTicks), [70_000_000, 70_000_000]);
   assert.equal(JSON.stringify(design), snapshot);
 });
 
@@ -603,22 +613,23 @@ test('resize section keeps the far boundary of a nested flat split and rejects a
   assert.equal(JSON.stringify(design), snapshot);
 });
 
-test('resize section rejects lengths that lack an independent boundary in the parent', () => {
+test('resize section uses inherited and aligned boundaries without altering the source', () => {
   const design = linkedDividerDesign();
   const snapshot = JSON.stringify(design);
-  const commands = [
-    { sectionId: 'frame', axis: 'x', spanTicks: 160_000_000 },
-    { sectionId: 'top-left', axis: 'y', spanTicks: 60_000_000 },
-    { sectionId: 'top-left', axis: 'x', spanTicks: 80_000_000 },
-  ];
+  const frame = resizeSection(design, { sectionId: 'frame', axis: 'x', spanTicks: 160_000_000 });
+  assert.equal(frame.kind, 'rejected');
+  assert.equal(frame.error.code, 'INVALID_RESIZE_TARGET');
+  assert.equal(frame.error.elementId, 'frame');
 
-  for (const command of commands) {
-    const resized = resizeSection(design, command);
-    assert.equal(resized.kind, 'rejected');
-    assert.equal(resized.error.code, 'INVALID_RESIZE_TARGET');
-    assert.equal(resized.error.elementId, command.sectionId);
-    assert.equal(JSON.stringify(design), snapshot);
-  }
+  const vertical = resizeSection(design, { sectionId: 'top-left', axis: 'y', spanTicks: 60_000_000 });
+  assert.equal(vertical.kind, 'applied');
+  assert.equal(vertical.design.root.dividers[0].offsetTicks, 60_000_000);
+
+  const horizontal = resizeSection(design, { sectionId: 'top-left', axis: 'x', spanTicks: 80_000_000 });
+  assert.equal(horizontal.kind, 'applied');
+  const members = readDesign(horizontal.design).geometry.dividers.filter(divider => divider.id.endsWith('-divider'));
+  assert.deepEqual(members.map(divider => divider.coordinateTicks), [80_000_000, 80_000_000]);
+  assert.equal(JSON.stringify(design), snapshot);
 });
 
 test('set fixed span locks the measured length and releases only the requested axis', () => {
@@ -689,15 +700,15 @@ test('set fixed span keeps the old lock when the neighboring section blocks a ch
 
   const blocked = setFixedSpan(design, { sectionId: 'left', axis: 'x', spanTicks: 50_000_000 });
   assert.equal(blocked.kind, 'rejected');
-  assert.equal(blocked.error.code, 'INVALID_FIXED_SPAN');
-  assert.equal(blocked.error.elementId, 'right');
+  assert.equal(blocked.error.code, 'CONSTRAINT_CONFLICT');
+  assert.ok(blocked.error.relatedElementIds.includes('right'));
   assert.equal(JSON.stringify(design), snapshot);
 
   const unlocked = { ...design, root: { ...design.root, children: [leaf('left'), right] } };
   const unmeasured = setFixedSpan(unlocked, { sectionId: 'left', axis: 'x', spanTicks: 50_000_000 });
   assert.equal(unmeasured.kind, 'rejected');
-  assert.equal(unmeasured.error.code, 'INVALID_FIXED_SPAN');
-  assert.equal(unmeasured.error.elementId, 'left');
+  assert.equal(unmeasured.error.code, 'CONSTRAINT_CONFLICT');
+  assert.ok(unmeasured.error.relatedElementIds.includes('right'));
 });
 
 test('move changes an independent divider without editing the original design', () => {
@@ -736,8 +747,8 @@ test('move rejects a fixed-span violation and a collapsed leaf atomically', () =
 
   const fixed = moveDivider(design, { dividerId: 'vertical', atTicks: 80_000_000 });
   assert.equal(fixed.kind, 'rejected');
-  assert.equal(fixed.error.code, 'INVALID_FIXED_SPAN');
-  assert.equal(fixed.error.elementId, 'left');
+  assert.equal(fixed.error.code, 'CONSTRAINT_CONFLICT');
+  assert.ok(fixed.error.relatedElementIds.includes('left'));
 
   const collapsed = moveDivider(design, { dividerId: 'vertical', atTicks: 0 });
   assert.equal(collapsed.kind, 'rejected');
@@ -746,19 +757,20 @@ test('move rejects a fixed-span violation and a collapsed leaf atomically', () =
   assert.equal(JSON.stringify(design), snapshot);
 });
 
-test('move rejects an unknown divider and a configured neighbor', () => {
+test('move rejects an unknown divider and resizes a configured neighbor', () => {
   const configured = emptyDesign();
   const glass = { ...leaf('glass'), assembly: { kind: 'fixed', id: 'assembly', panel: { kind: 'fixed', id: 'pane' } } };
   configured.root = partition('frame', 'x', 'vertical', 4_000_000, [glass, leaf('right')]);
 
   const snapshot = JSON.stringify(configured);
-  for (const dividerId of ['missing', 'vertical']) {
-    const moved = moveDivider(configured, { dividerId, atTicks: 6_000_000 });
-    assert.equal(moved.kind, 'rejected');
-    assert.equal(moved.error.code, 'INVALID_MOVE_TARGET');
-    assert.equal(moved.error.elementId, dividerId);
-    assert.equal(JSON.stringify(configured), snapshot);
-  }
+  const missing = moveDivider(configured, { dividerId: 'missing', atTicks: 6_000_000 });
+  assert.equal(missing.kind, 'rejected');
+  assert.equal(missing.error.code, 'INVALID_MOVE_TARGET');
+  assert.equal(missing.error.elementId, 'missing');
+  const applied = moveDivider(configured, { dividerId: 'vertical', atTicks: 6_000_000 });
+  assert.equal(applied.kind, 'applied');
+  assert.equal(applied.design.root.children[0].assembly, glass.assembly);
+  assert.equal(JSON.stringify(configured), snapshot);
 });
 
 test('move keeps linked dividers aligned across different section origins', () => {
@@ -787,21 +799,22 @@ test('move rejects the whole group when another member borders a fixed span', ()
 
   const moved = moveDivider(design, { dividerId: 'bottom-divider', atTicks: 80_000_000 });
   assert.equal(moved.kind, 'rejected');
-  assert.equal(moved.error.code, 'INVALID_FIXED_SPAN');
-  assert.equal(moved.error.elementId, 'top-left');
+  assert.equal(moved.error.code, 'CONSTRAINT_CONFLICT');
+  assert.ok(moved.error.relatedElementIds.includes('top-left'));
   assert.equal(JSON.stringify(design), snapshot);
 });
 
-test('move rejects the whole group when another member borders a configured leaf', () => {
+test('move keeps the whole group aligned when another member borders a configured leaf', () => {
   const design = linkedDividerDesign();
   const bottom = design.root.children[1].children[1];
   bottom.children[0].assembly = { kind: 'fixed', id: 'assembly', panel: { kind: 'fixed', id: 'pane' } };
   const snapshot = JSON.stringify(design);
 
   const moved = moveDivider(design, { dividerId: 'top-divider', atTicks: 80_000_000 });
-  assert.equal(moved.kind, 'rejected');
-  assert.equal(moved.error.code, 'INVALID_MOVE_TARGET');
-  assert.equal(moved.error.elementId, 'bottom-divider');
+  assert.equal(moved.kind, 'applied');
+  assert.equal(moved.design.root.children[1].children[1].children[0].assembly, bottom.children[0].assembly);
+  const members = readDesign(moved.design).geometry.dividers.filter(divider => divider.id.endsWith('-divider'));
+  assert.deepEqual(members.map(divider => divider.coordinateTicks), [80_000_000, 80_000_000]);
   assert.equal(JSON.stringify(design), snapshot);
 });
 
@@ -872,12 +885,13 @@ test('link leaves the original geometry and groups intact when movement or valid
   const design = unlinkedDividerDesign();
   const bottom = design.root.children[1].children[1];
   bottom.children[0].fixedSpan = { x: 55_000_000 };
+  design.root.children[1].children[0].fixedSpan = { x: 20_000_000 };
   const fixedSnapshot = JSON.stringify(design);
 
   const blocked = linkDividers(design, linkCommand);
   assert.equal(blocked.kind, 'rejected');
-  assert.equal(blocked.error.code, 'INVALID_FIXED_SPAN');
-  assert.equal(blocked.error.elementId, 'bottom-left');
+  assert.equal(blocked.error.code, 'CONSTRAINT_CONFLICT');
+  assert.ok(blocked.error.relatedElementIds.includes('bottom-left'));
   assert.equal(JSON.stringify(design), fixedSnapshot);
 
   const unblocked = unlinkedDividerDesign();
@@ -1003,4 +1017,49 @@ test('flat split solver agrees with exhaustive small layouts, including equal co
       }
     }
   }
+});
+
+test('O06 confirms adjacent subtree removal, rejects stale plans and prunes discarded references', () => {
+  const design = linkedDividerDesign();
+  const history = createHistory(design);
+  const first = removeDivider(design, { dividerId: 'rows' });
+  assert.equal(first.kind, 'confirmationRequired');
+  assert.equal(recordDesign(history, first), history);
+  const command = { dividerId: 'rows', keepSectionId: 'bottom-row' };
+  const plan = removeDivider(design, command);
+  assert.ok(plan.affectedIds.includes('top-divider'));
+  assert.ok(plan.affectedIds.includes('aligned'));
+  assert.ok(plan.affectedIds.includes('bottom-row'));
+  const edited = { ...design, kind: 'door' };
+  const stale = removeDivider(edited, { ...command, planId: plan.planId });
+  assert.equal(stale.error.code, 'STALE_CONFIRMATION');
+  const result = removeDivider(design, { ...command, planId: plan.planId });
+  assert.equal(result.kind, 'applied');
+  assert.equal(result.design.root.id, 'frame');
+  assert.deepEqual(result.design.alignmentGroups, []);
+  const { dividers } = readDesign(result.design).geometry;
+  assert.deepEqual(dividers.map(item => [item.id, item.coordinateTicks, item.endTicks]), [
+    ['row-start', 20_000_000, 140_000_000], ['bottom-divider', 70_000_000, 140_000_000],
+  ]);
+  assert.equal(recordDesign(history, result).snapshots.length, 2);
+  assert.equal(design.alignmentGroups.length, 1);
+});
+
+test('removal extends two empty neighbors and rejects an incompatible retained lock', () => {
+  const plain = emptyDesign();
+  plain.root = flatSplit([3_000_000, 4_000_000, 3_000_000]);
+  const merged = removeDivider(plain, { dividerId: 'cut-0' });
+  assert.equal(merged.kind, 'applied');
+  assert.deepEqual(merged.design.root.children.map(item => item.id), ['cell-0', 'cell-2']);
+  assert.equal(merged.design.root.dividers[0].offsetTicks, 7_000_000);
+
+  const locked = emptyDesign();
+  locked.root = flatSplit([3_000_000, 4_000_000, 3_000_000], [0]);
+  const command = { dividerId: 'cut-0', keepSectionId: 'cell-0' };
+  const plan = removeDivider(locked, command);
+  assert.equal(plan.kind, 'confirmationRequired');
+  const rejected = removeDivider(locked, { ...command, planId: plan.planId });
+  assert.equal(rejected.kind, 'rejected');
+  assert.equal(rejected.error.code, 'CONSTRAINT_CONFLICT');
+  assert.equal(locked.root.children[0].fixedSpan.x, 3_000_000);
 });
