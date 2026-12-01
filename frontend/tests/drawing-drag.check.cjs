@@ -1,17 +1,20 @@
-// الهدف: فحص تحويل إحداثيات السحب والقيود والمعاينة والاعتماد أو الإلغاء.
-// Purpose: Verify drag coordinate conversion, constraints, previews, and commit or cancellation.
+// الهدف: فحص السحب والالتقاط المؤقت والقيود واعتماد المعاينة أو إلغائها.
+// Purpose: Verify divider dragging, temporary snapping, constraints, and committing or cancelling a preview.
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const sample = require('../../tests/fixtures/drawing-engine/v2-partial-divider.json');
 const { deriveLayout } = require('../dist/drawing-viewer/drawing-engine/geometry/derive-layout.js');
+const { moveDivider } = require('../dist/drawing-viewer/drawing-engine/operations/move-divider.js');
 const { readLayout } = require('../dist/drawing-viewer/drawing-engine/serialization/layout-codec.js');
 const {
-  changeDrawingDrag, createDrawingEditSession, displayedDrawing,
+  changeDrawingDrag, createDrawingEditSession, displayedDrawing, displayedSnapGuide,
 } = require('../dist/drawing-viewer/app/drawing-editor/drawing-edit-session.js');
 const {
-  createDividerDragAnchor, dividerDragPosition, exceedsDividerDragThreshold,
+  createDividerDragAnchor, dividerDragPosition, dividerSnapTolerance, exceedsDividerDragThreshold,
 } = require('../dist/drawing-viewer/app/drawing-editor/drawing-drag-pointer.js');
+const { collectDrawingSnapGuides, projectDrawingSnapGuide } =
+  require('../dist/drawing-viewer/app/drawing-editor/drawing-snap-guides.js');
 
 const change = (session, kind, payload = {}) => changeDrawingDrag(session, { kind, ...payload });
 const at = (session, atTicks) => change(session, 'preview', { atTicks });
@@ -102,4 +105,91 @@ test('cancelling a changed preview and finishing a no-op preserve the original s
   const same = change(at(pending, 40_000_000), 'finish');
   assert.equal(same.history, start.history);
   assert.equal(displayedDrawing(same), design);
+});
+
+function snapDesign(top, lower, fixedRight = null) {
+  const row = (id, dividers, lock = null) => ({
+    id, kind: 'split', axis: 'x', dividers,
+    children: Array.from({ length: dividers.length + 1 }, (_, index) => ({
+      id: id + '-pane-' + index, kind: 'leaf', assembly: null,
+      ...(lock !== null && index === dividers.length ? { fixedSpan: { x: lock } } : {}),
+    })),
+  });
+  return {
+    schemaVersion: 2, kind: 'window', unit: 'mm', extent: { widthTicks: 180_000_000, heightTicks: 140_000_000 },
+    root: {
+      id: 'frame', kind: 'split', axis: 'y', dividers: [{ id: 'rows', offsetTicks: 70_000_000 }],
+      children: [row('top', top, fixedRight), row('lower', lower)],
+    },
+    alignmentGroups: [],
+  };
+}
+
+const cut = (id, offsetTicks) => ({ id, offsetTicks });
+const snapAt = (session, atTicks, toleranceTicks) =>
+  change(session, 'preview', { atTicks, toleranceTicks });
+
+test('8 CSS pixels convert on the movement axis and the guide follows the physical frame orientation', () => {
+  const projection = {
+    frame: { x: 20, y: 15, width: 180, height: 140 },
+    extent: { widthTicks: 180_000_000, heightTicks: 140_000_000 },
+  };
+  assert.equal(dividerSnapTolerance('x', { scaleX: .5, scaleY: 2 }, projection), 16_000_000);
+  assert.equal(dividerSnapTolerance('y', { scaleX: .5, scaleY: 2 }, projection), 4_000_000);
+  assert.deepEqual(projectDrawingSnapGuide({ id: 'guide-x', axis: 'x', atTicks: 70_000_000 }, projection),
+    { id: 'guide-x', x1: 90, y1: 15, x2: 90, y2: 155 });
+  assert.deepEqual(projectDrawingSnapGuide({ id: 'guide-y', axis: 'y', atTicks: 40_000_000 }, projection),
+    { id: 'guide-y', x1: 20, y1: 55, x2: 200, y2: 55 });
+});
+
+test('the preview snaps within range, drops the guide outside range, and commits without adding a link', () => {
+  const design = snapDesign([cut('upper', 80_000_000)], [cut('lower-guide', 110_000_000)]);
+  const base = createDrawingEditSession(design);
+  const started = change(base, 'begin', { dividerId: 'upper' });
+  const preview = snapAt(started, 108_000_000, 2_000_000);
+  assert.deepEqual(displayedSnapGuide(preview), { id: 'lower-guide', axis: 'x', atTicks: 110_000_000 });
+  assert.equal(coordinate(displayedDrawing(preview), 'upper'), 110_000_000);
+  const movedOut = snapAt(preview, 108_000_000, 1_999_999);
+  assert.equal(displayedSnapGuide(movedOut), null);
+  assert.equal(coordinate(displayedDrawing(movedOut), 'upper'), 108_000_000);
+
+  const committed = change(snapAt(movedOut, 111_000_000, 2_000_000), 'finish');
+  assert.equal(displayedSnapGuide(committed), null);
+  assert.equal(committed.history.snapshots.length, 2);
+  const result = displayedDrawing(committed);
+  assert.equal(result.alignmentGroups, design.alignmentGroups);
+  assert.equal(coordinate(result, 'upper'), 110_000_000);
+  const movingGuide = moveDivider(result, { dividerId: 'lower-guide', atTicks: 125_000_000 });
+  assert.equal(movingGuide.kind, 'applied');
+  assert.equal(coordinate(movingGuide.design, 'upper'), 110_000_000);
+
+  const rejected = snapAt(preview, 181_000_000, 2_000_000);
+  assert.equal(displayedSnapGuide(rejected), null);
+  assert.equal(displayedDrawing(rejected), displayedDrawing(preview));
+  assert.equal(displayedDrawing(change(rejected, 'finish')), design);
+  assert.equal(displayedSnapGuide(change(preview, 'cancel')), null);
+});
+
+test('guide collection excludes every member of the moving group and other axes', () => {
+  const design = snapDesign([cut('top-member', 80_000_000)], [
+    cut('bottom-member', 80_000_000), cut('other-cut', 130_000_000),
+  ]);
+  design.alignmentGroups = [{ id: 'linked', axis: 'x', source: 'manual', dividerIds: ['top-member', 'bottom-member'] }];
+  assert.deepEqual(collectDrawingSnapGuides(design, 'top-member'), {
+    axis: 'x', targets: [{ id: 'other-cut', kind: 'guide', atTicks: 130_000_000 }],
+  });
+});
+
+test('when the closest guide violates a fixed dimension, the engine tries a feasible guide or the raw position', () => {
+  const design = snapDesign([cut('moving', 40_000_000), cut('fixed-edge', 70_000_000)], [
+    cut('viable', 68_000_000), cut('too-far', 71_000_000),
+  ], 110_000_000);
+  const started = change(createDrawingEditSession(design), 'begin', { dividerId: 'moving' });
+  const fallback = snapAt(started, 70_600_000, 3_000_000);
+  assert.equal(displayedSnapGuide(fallback).id, 'viable');
+  assert.equal(coordinate(displayedDrawing(fallback), 'moving'), 68_000_000);
+  assert.equal(coordinate(displayedDrawing(fallback), 'fixed-edge'), 70_000_000);
+  const raw = snapAt(fallback, 69_500_000, 1_000_000);
+  assert.equal(displayedSnapGuide(raw), null);
+  assert.equal(coordinate(displayedDrawing(raw), 'moving'), 69_500_000);
 });

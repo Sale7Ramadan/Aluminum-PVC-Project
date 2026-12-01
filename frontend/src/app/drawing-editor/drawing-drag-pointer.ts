@@ -1,9 +1,11 @@
-// الهدف: تحويل حركة المؤشر إلى موضع قاطع مادي مع الحفاظ على نقطة الإمساك.
-// Purpose: Turn pointer motion into a physical divider coordinate without shifting the grab point.
+// الهدف: تحويل حركة المؤشر وعتبة الالتقاط إلى إحداثيات مادية للقاطع.
+// Purpose: Convert pointer motion and the snap threshold to physical divider coordinates.
 
 import type { Axis, Ticks } from '../../drawing-engine/model/design-v2';
 
 type Position = { readonly x: number; readonly y: number };
+type ScreenScale = { readonly scaleX: number; readonly scaleY: number };
+const SNAP_RADIUS_CSS_PX = 8;
 export interface DragProjection {
   readonly frame: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
   readonly extent: { readonly widthTicks: Ticks; readonly heightTicks: Ticks };
@@ -34,4 +36,14 @@ export function exceedsDividerDragThreshold(anchor: DividerDragAnchor, clientPoi
 
 export function dividerDragPosition(anchor: DividerDragAnchor, point: Position, projection: DragProjection): Ticks {
   return Math.round(projectedTicks(anchor.axis, point, projection) - anchor.offsetTicks);
+}
+
+/** A screen-pixel radius stays consistent as the SVG grows or shrinks. */
+export function dividerSnapTolerance(
+  axis: Axis, screen: ScreenScale, { frame, extent }: DragProjection,
+): Ticks {
+  const ticksPerScreenPixel = axis === 'x'
+    ? extent.widthTicks / (frame.width * screen.scaleX)
+    : extent.heightTicks / (frame.height * screen.scaleY);
+  return Math.floor(SNAP_RADIUS_CSS_PX * ticksPerScreenPixel);
 }
