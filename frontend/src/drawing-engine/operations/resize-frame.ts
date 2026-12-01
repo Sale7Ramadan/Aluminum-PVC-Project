@@ -1,4 +1,5 @@
 import { solveDividerPosition } from '../constraints/solve-divider-position';
+import { isFlatSplit, solveFlatSplit } from '../constraints/solve-flat-split';
 import { validateDesign } from '../constraints/validate-design';
 import { spanOn } from '../geometry/derive-layout';
 import { findUnscalableSection, scaleSection } from '../geometry/scale-section';
@@ -11,7 +12,7 @@ export type ResizeFrameResult =
   | { readonly kind: 'unchanged' }
   | { readonly kind: 'rejected'; readonly error: DesignError };
 
-/** Resizes a frame, solving fixed spans in a single split or two directly aligned splits. */
+/** Resizes a frame, solving fixed spans in flat splits or two directly aligned pairs. */
 export function resizeFrame(design: DesignV2, { widthTicks, heightTicks }: Extent): ResizeFrameResult {
   try {
     validateDesign(design);
@@ -49,6 +50,13 @@ function isLeafPair(section: Section): section is LeafPair {
 }
 
 function resizeIndependentRoot(root: Section, previous: Extent, next: Extent): Section {
+  if (isFlatSplit(root)) {
+    requireFrameSpan(next, root.axis, [root]);
+    requireFrameSpan(next, root.axis === 'x' ? 'y' : 'x', [root, ...root.children]);
+    if (root.children.some(child => child.fixedSpan?.[root.axis] !== undefined)) {
+      return solveFlatSplit(root, spanOn(previous, root.axis), spanOn(next, root.axis));
+    }
+  }
   if (!isLeafPair(root)) return scaleSection(root, previous, next);
 
   const [near, far] = root.children;
