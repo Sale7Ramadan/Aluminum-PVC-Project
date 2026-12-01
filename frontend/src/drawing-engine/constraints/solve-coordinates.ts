@@ -172,6 +172,10 @@ function precedes(left: readonly number[], right: readonly number[]): boolean {
 }
 
 function minimize(box: Box, guess: readonly number[], edges: readonly CoordinateDifference[], terms: readonly Term[]): number[] {
+  // An independently optimal integer point is globally optimal if all spacing constraints allow it.
+  const direct = independentMinimum(box, terms);
+  if (direct && edges.every(({ from, to, distance }) => direct[to] - direct[from] >= distance)) return direct;
+
   let best = [...box.low];
   let bestScore = score(terms, best);
   const projected = { low: guess.map((value, index) => Math.min(box.high[index], Math.max(box.low[index], value))), high: [...box.high] };
@@ -218,6 +222,46 @@ function minimize(box: Box, guess: readonly number[], edges: readonly Coordinate
       bestScore = value;
     }
   }
+}
+
+function independentMinimum(box: Box, terms: readonly Term[]): number[] | undefined {
+  const byIndex = new Map<number, Term[]>();
+  for (const term of terms) {
+    if (term.coefficients.length > 1) return undefined;
+    const index = term.coefficients[0]?.index;
+    if (index === undefined) continue;
+    const entries = byIndex.get(index);
+    if (entries) entries.push(term);
+    else byIndex.set(index, [term]);
+  }
+  const point = [...box.low];
+  for (const [index, entries] of byIndex) {
+    let lower = box.low[index];
+    let upper = box.high[index];
+    if (entries.length === 1) {
+      const { constant, coefficients } = entries[0];
+      const value = coefficients[0].value;
+      const magnitude = value < 0n ? -value : value;
+      const target = value < 0n ? constant : -constant;
+      const nearest = floorRatio(2n * target + magnitude - 1n, 2n * magnitude);
+      point[index] = Math.min(upper, Math.max(lower, Number(nearest)));
+      continue;
+    }
+    while (lower < upper) {
+      const middle = lower + Math.floor((upper - lower) / 2);
+      const start = score(entries, pointAt(middle));
+      const next = score(entries, pointAt(middle + 1));
+      if (next < start) lower = middle + 1;
+      else upper = middle;
+    }
+    point[index] = lower;
+
+    function pointAt(value: number): number[] {
+      point[index] = value;
+      return point;
+    }
+  }
+  return point;
 }
 
 interface TermRange {

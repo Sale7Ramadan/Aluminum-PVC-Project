@@ -71,6 +71,21 @@ function solveAxis(
   const span = spanOn(request.extent, axis);
   const oldSpan = spanOn(design.extent, axis);
   const original = new Map(geometry.dividers.filter(item => item.axis === axis).map(item => [item.id, item.coordinateTicks]));
+  const unchangedGroups = groups === design.alignmentGroups ||
+    (groups.filter(group => group.axis === axis).every(group => design.alignmentGroups.includes(group)) &&
+     design.alignmentGroups.filter(group => group.axis === axis).every(group => groups.includes(group)));
+  if (span === oldSpan && unchangedGroups &&
+      ![...(request.dividerPositions?.keys() ?? [])].some(id => original.has(id)) &&
+      !request.sectionEdges?.some(pin => pin.axis === axis)) {
+    return {
+      dividers: original,
+      sections: new Map(geometry.sections.map(({ id, bounds }) => {
+        const start = axis === 'x' ? bounds.leftTicks : bounds.topTicks;
+        return [id, [start, start + spanOn(bounds, axis)]];
+      })),
+    };
+  }
+
   const nodes = new Map<Id, number>();
   const sections = new Map<Id, Edges>();
   const equalities: CoordinateDifference[] = [{ from: 0, to: 1, distance: span }];

@@ -1,10 +1,10 @@
 import { isFlatSplit, solveFlatSplit } from '../constraints/solve-flat-split';
+import { solveLayout } from '../constraints/solve-layout';
 import { validateDesign } from '../constraints/validate-design';
 import { spanOn } from '../geometry/derive-layout';
 import { DesignError } from '../model/design-error';
 import type { Axis, DesignV2, Id, Ticks } from '../model/design-v2';
 import { findSection, replaceSection } from '../model/section-tree';
-import { moveDivider } from './move-divider';
 
 export interface ResizeSectionCommand {
   readonly sectionId: Id;
@@ -17,7 +17,7 @@ export type ResizeSectionResult =
   | { readonly kind: 'unchanged' }
   | { readonly kind: 'rejected'; readonly error: DesignError };
 
-/** Changes a section span, redistributing independently divided leaves in a flat parent. */
+/** Changes a section span, keeping one physical boundary of the section stable. */
 export function resizeSection(design: DesignV2, command: ResizeSectionCommand): ResizeSectionResult {
   try {
     const { sectionId, axis, spanTicks } = command;
@@ -32,17 +32,15 @@ export function resizeSection(design: DesignV2, command: ResizeSectionCommand): 
     if (spanTicks === oldSpan) return { kind: 'unchanged' };
     if (location.section.fixedSpan?.[axis] !== undefined) throw new DesignError('INVALID_FIXED_SPAN', sectionId);
 
-    const parent = location.parent;
-    if (!parent || parent.split.axis !== axis) throw new DesignError('INVALID_RESIZE_TARGET', sectionId);
+    let parent = location.parent;
+    while (parent && parent.split.axis !== axis) parent = findSection(design.root, parent.split.id)?.parent;
+    if (!parent) throw new DesignError('INVALID_RESIZE_TARGET', sectionId);
 
-    // Keep the near edge when the far edge is a divider; otherwise keep the parent boundary.
+    // Perpendicular splits inherit the same two boundaries along the requested axis.
     const { split, childIndex } = parent;
     const farDivider = split.dividers[childIndex];
     const nearDivider = split.dividers[childIndex - 1];
     const divider = farDivider ?? nearDivider;
-    if (!divider || design.alignmentGroups.some(group => group.dividerIds.includes(divider.id))) {
-      throw new DesignError('INVALID_RESIZE_TARGET', sectionId);
-    }
 
     if (isFlatSplit(split) &&
         !design.alignmentGroups.some(group => split.dividers.some(item => group.dividerIds.includes(item.id)))) {
@@ -59,8 +57,21 @@ export function resizeSection(design: DesignV2, command: ResizeSectionCommand): 
     }
 
     const start = axis === 'x' ? bounds.leftTicks : bounds.topTicks;
-    const atTicks = farDivider ? start + spanTicks : start + oldSpan - spanTicks;
-    return moveDivider(design, { dividerId: divider.id, atTicks });
+    const parentBounds = geometry.sections.find(item => item.id === split.id)!.bounds;
+    const parentStart = axis === 'x' ? parentBounds.leftTicks : parentBounds.topTicks;
+    const keepEdge = farDivider ? 'near' : 'far';
+    const keptPosition = farDivider ? start : start + oldSpan;
+    const atTicks = farDivider ? keptPosition + spanTicks : keptPosition - spanTicks;
+    const result = solveLayout(design, {
+      extent: design.extent, subjectId: sectionId,
+      dividerPositions: new Map([[divider.id, atTicks]]),
+      sectionEdges: [
+        { sectionId, axis, edge: keepEdge, atTicks: keptPosition },
+        { sectionId: split.id, axis, edge: 'near', atTicks: parentStart },
+        { sectionId: split.id, axis, edge: 'far', atTicks: parentStart + spanOn(parentBounds, axis) },
+      ],
+    }, geometry);
+    return { kind: 'applied', design: result };
   } catch (error) {
     if (error instanceof DesignError) return { kind: 'rejected', error };
     throw error;

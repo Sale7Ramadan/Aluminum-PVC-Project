@@ -35,9 +35,7 @@ export function setFixedSpan(design: DesignV2, command: SetFixedSpanCommand): Se
     if (spanTicks !== null) {
       const { bounds } = geometry.sections.find(item => item.id === sectionId)!;
       if (spanTicks !== spanOn(bounds, axis)) {
-        if (previousLock === null) throw new DesignError('INVALID_FIXED_SPAN', sectionId);
-
-        const unlocked = withFixedSpan(design, section, axis, null);
+        const unlocked = previousLock === null ? design : withFixedSpan(design, section, axis, null);
         const resized = resizeSection(unlocked, { sectionId, axis, spanTicks });
         if (resized.kind !== 'applied') return resized;
 
