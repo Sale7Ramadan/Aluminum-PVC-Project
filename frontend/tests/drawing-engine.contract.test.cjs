@@ -408,7 +408,7 @@ test('resize rejects a zero-width section caused by rounding', () => {
   assert.equal(JSON.stringify(design), snapshot);
 });
 
-test('resize rejects unsupported alignment shapes and configured leaves at any depth', () => {
+test('resize handles singleton groups, nested alignments and configured leaves', () => {
   const grouped = emptyDesign(100_000_000, 100_000_000);
   grouped.root = partition('frame', 'x', 'vertical', 40_000_000, [leaf('left'), leaf('right')]);
   grouped.alignmentGroups = [{ id: 'aligned', axis: 'x', source: 'fullSpan', dividerIds: ['vertical'] }];
@@ -418,12 +418,11 @@ test('resize rejects unsupported alignment shapes and configured leaves at any d
   const configured = emptyDesign();
   configured.root.assembly = { kind: 'fixed', id: 'assembly', panel: { kind: 'fixed', id: 'pane' } };
 
-  for (const [design, elementId] of [[grouped, 'aligned'], [linkedDividerDesign(), 'aligned'], [nested, 'top-left'], [configured, 'frame']]) {
+  for (const design of [grouped, linkedDividerDesign(), nested, configured]) {
     const snapshot = JSON.stringify(design);
     const resized = resizeFrame(design, { widthTicks: 120_000_000, heightTicks: design.extent.heightTicks });
-    assert.equal(resized.kind, 'rejected');
-    assert.equal(resized.error.code, 'INVALID_RESIZE_TARGET');
-    assert.equal(resized.error.elementId, elementId);
+    assert.equal(resized.kind, 'applied');
+    assert.equal(readDesign(resized.design).design.extent.widthTicks, 120_000_000);
     assert.equal(JSON.stringify(design), snapshot);
   }
 });
