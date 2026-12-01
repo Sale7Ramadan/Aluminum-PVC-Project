@@ -221,19 +221,123 @@ test('resize rounds half a tick up and preserves exact products near the frame l
   }
 });
 
-test('resize rejects a changed fixed span and an invalid frame size without editing the design', () => {
+test('resize preserves a fixed near span and rejects an invalid frame size without editing the design', () => {
   const design = emptyDesign(100_000_000, 90_000_000);
   const left = { ...leaf('left'), fixedSpan: { x: 40_000_000 } };
   design.root = partition('frame', 'x', 'vertical', 40_000_000, [left, leaf('right')]);
   const snapshot = JSON.stringify(design);
 
   const fixed = resizeFrame(design, { widthTicks: 120_000_000, heightTicks: 90_000_000 });
-  assert.equal(fixed.kind, 'rejected');
-  assert.equal(fixed.error.code, 'INVALID_FIXED_SPAN');
-  assert.equal(fixed.error.elementId, 'left');
+  assert.equal(fixed.kind, 'applied');
+  assert.equal(fixed.design.root.dividers[0].offsetTicks, 40_000_000);
+  assert.equal(fixed.design.root.children[0], left);
+  const right = readDesign(fixed.design).geometry.sections.find(section => section.id === 'right');
+  assert.equal(right.bounds.widthTicks, 80_000_000);
   const invalid = resizeFrame(design, { widthTicks: 10001, heightTicks: 90_000_000 });
   assert.equal(invalid.kind, 'rejected');
   assert.equal(invalid.error.code, 'INVALID_FRAME');
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
+test('resize preserves a fixed far span on the vertical axis', () => {
+  const design = emptyDesign(100_000_000, 100_000_000);
+  const bottom = { ...leaf('bottom'), fixedSpan: { y: 60_000_000 } };
+  design.root = partition('frame', 'y', 'horizontal', 40_000_000, [leaf('top'), bottom]);
+  const snapshot = JSON.stringify(design);
+
+  const resized = resizeFrame(design, { widthTicks: 100_000_000, heightTicks: 120_000_000 });
+  assert.equal(resized.kind, 'applied');
+  assert.equal(resized.design.root.dividers[0].offsetTicks, 60_000_000);
+  const { sections } = readDesign(resized.design).geometry;
+  assert.equal(sections.find(section => section.id === 'bottom').bounds.heightTicks, 60_000_000);
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
+test('resize reports conflicting fixed spans and rejects a span with no room for the other leaf', () => {
+  const design = emptyDesign(100_000_000, 100_000_000);
+  const left = { ...leaf('left'), fixedSpan: { x: 40_000_000 } };
+  const right = { ...leaf('right'), fixedSpan: { x: 60_000_000 } };
+  design.root = partition('frame', 'x', 'vertical', 40_000_000, [left, right]);
+  const snapshot = JSON.stringify(design);
+
+  const conflicting = resizeFrame(design, { widthTicks: 120_000_000, heightTicks: 100_000_000 });
+  assert.equal(conflicting.kind, 'rejected');
+  assert.equal(conflicting.error.code, 'CONSTRAINT_CONFLICT');
+  assert.equal(conflicting.error.elementId, 'frame');
+  assert.deepEqual(conflicting.error.relatedElementIds, ['vertical', 'left', 'right']);
+  assert.equal(JSON.stringify(design), snapshot);
+
+  const unlocked = { ...design, root: { ...design.root, children: [left, leaf('right')] } };
+  const tooSmall = resizeFrame(unlocked, { widthTicks: 40_000_000, heightTicks: 100_000_000 });
+  assert.equal(tooSmall.kind, 'rejected');
+  assert.equal(tooSmall.error.code, 'CONSTRAINT_CONFLICT');
+  assert.deepEqual(tooSmall.error.relatedElementIds, ['vertical', 'left']);
+});
+
+test('resize rejects a fixed perpendicular span that follows the whole frame', () => {
+  const design = emptyDesign(100_000_000, 100_000_000);
+  const left = { ...leaf('left'), fixedSpan: { y: 100_000_000 } };
+  design.root = partition('frame', 'x', 'vertical', 40_000_000, [left, leaf('right')]);
+  const snapshot = JSON.stringify(design);
+
+  const blocked = resizeFrame(design, { widthTicks: 100_000_000, heightTicks: 120_000_000 });
+  assert.equal(blocked.kind, 'rejected');
+  assert.equal(blocked.error.code, 'CONSTRAINT_CONFLICT');
+  assert.equal(blocked.error.elementId, 'left');
+  assert.deepEqual(blocked.error.relatedElementIds, ['left']);
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
+function alignedPairFrame(axis = 'x') {
+  const design = emptyDesign(100_000_000, 100_000_000);
+  const first = partition('first', axis, 'first-divider', 40_000_000, [leaf('first-near'), leaf('first-far')]);
+  const second = partition('second', axis, 'second-divider', 40_000_000, [leaf('second-near'), leaf('second-far')]);
+  design.root = partition('frame', axis === 'x' ? 'y' : 'x', 'outer-divider', 50_000_000, [first, second]);
+  design.alignmentGroups = [{ id: 'aligned', axis, source: 'manual', dividerIds: ['first-divider', 'second-divider'] }];
+  return design;
+}
+
+test('resize preserves a shared fixed coordinate and the orthogonal fixed row span', () => {
+  const design = alignedPairFrame();
+  design.root.children[0].children[0].fixedSpan = { x: 40_000_000, y: 50_000_000 };
+  design.root.children[1].children[0].fixedSpan = { x: 40_000_000 };
+  const snapshot = JSON.stringify(design);
+
+  const resized = resizeFrame(design, { widthTicks: 120_000_000, heightTicks: 140_000_000 });
+  assert.equal(resized.kind, 'applied');
+  const { dividers, sections } = readDesign(resized.design).geometry;
+  assert.deepEqual(dividers.map(divider => [divider.id, divider.coordinateTicks]), [
+    ['outer-divider', 50_000_000], ['first-divider', 40_000_000], ['second-divider', 40_000_000],
+  ]);
+  assert.equal(sections.find(section => section.id === 'first-far').bounds.widthTicks, 80_000_000);
+  assert.equal(sections.find(section => section.id === 'second').bounds.heightTicks, 90_000_000);
+  assert.equal(resized.design.alignmentGroups, design.alignmentGroups);
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
+test('resize keeps aligned dividers proportional on the vertical axis without fixed spans', () => {
+  const design = alignedPairFrame('y');
+
+  const resized = resizeFrame(design, { widthTicks: 100_000_000, heightTicks: 120_000_000 });
+  assert.equal(resized.kind, 'applied');
+  const { dividers } = readDesign(resized.design).geometry;
+  assert.deepEqual(dividers.map(divider => [divider.id, divider.coordinateTicks]), [
+    ['outer-divider', 50_000_000], ['first-divider', 48_000_000], ['second-divider', 48_000_000],
+  ]);
+});
+
+test('resize reports both aligned dividers and their conflicting fixed spans atomically', () => {
+  const design = alignedPairFrame();
+  design.root.children[0].children[0].fixedSpan = { x: 40_000_000 };
+  design.root.children[1].children[1].fixedSpan = { x: 60_000_000 };
+  design.alignmentGroups[0].dividerIds.reverse();
+  const snapshot = JSON.stringify(design);
+
+  const blocked = resizeFrame(design, { widthTicks: 120_000_000, heightTicks: 100_000_000 });
+  assert.equal(blocked.kind, 'rejected');
+  assert.equal(blocked.error.code, 'CONSTRAINT_CONFLICT');
+  assert.equal(blocked.error.elementId, 'aligned');
+  assert.deepEqual(blocked.error.relatedElementIds, ['first-divider', 'second-divider', 'first-near', 'second-far']);
   assert.equal(JSON.stringify(design), snapshot);
 });
 
@@ -250,7 +354,7 @@ test('resize rejects a zero-width section caused by rounding', () => {
   assert.equal(JSON.stringify(design), snapshot);
 });
 
-test('resize rejects alignment groups and configured leaves at any depth', () => {
+test('resize rejects unsupported alignment shapes and configured leaves at any depth', () => {
   const grouped = emptyDesign(100_000_000, 100_000_000);
   grouped.root = partition('frame', 'x', 'vertical', 40_000_000, [leaf('left'), leaf('right')]);
   grouped.alignmentGroups = [{ id: 'aligned', axis: 'x', source: 'fullSpan', dividerIds: ['vertical'] }];
@@ -260,7 +364,7 @@ test('resize rejects alignment groups and configured leaves at any depth', () =>
   const configured = emptyDesign();
   configured.root.assembly = { kind: 'fixed', id: 'assembly', panel: { kind: 'fixed', id: 'pane' } };
 
-  for (const [design, elementId] of [[grouped, 'aligned'], [nested, 'top-left'], [configured, 'frame']]) {
+  for (const [design, elementId] of [[grouped, 'aligned'], [linkedDividerDesign(), 'aligned'], [nested, 'top-left'], [configured, 'frame']]) {
     const snapshot = JSON.stringify(design);
     const resized = resizeFrame(design, { widthTicks: 120_000_000, heightTicks: design.extent.heightTicks });
     assert.equal(resized.kind, 'rejected');
