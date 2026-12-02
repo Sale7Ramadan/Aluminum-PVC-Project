@@ -5,6 +5,10 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const sample = require('../../tests/fixtures/drawing-engine/v2-partial-divider.json');
 const { deriveLayout } = require('../dist/drawing-viewer/drawing-engine/geometry/derive-layout.js');
+const { DesignError } = require('../dist/drawing-viewer/drawing-engine/model/design-error.js');
+const { findSection } = require('../dist/drawing-viewer/drawing-engine/model/section-tree.js');
+const { findSectionResizeParent } = require('../dist/drawing-viewer/drawing-engine/operations/resize-section.js');
+const { drawingConstraintFeedback } = require('../dist/drawing-viewer/app/drawing-editor/drawing-constraint-feedback.js');
 const { readLayout } = require('../dist/drawing-viewer/drawing-engine/serialization/layout-codec.js');
 const { centimetres, isUnchangedDrawingMeasurement, parseDrawingMeasurement } = require('../dist/drawing-viewer/app/drawing-editor/drawing-measure-input.js');
 const { applyDrawingDimension } = require('../dist/drawing-viewer/app/drawing-editor/drawing-dimension-edit.js');
@@ -135,4 +139,42 @@ test('equivalent compact submissions preserve the committed ticks and an exact-m
   const changed = changeDrawingDimension(precise, edit('divider', 'h1', 'position', '63.45'));
   assert.equal(cut(displayedDrawing(changed), 'h1'), 63_450_000);
   assert.equal(changed.history.snapshots.length, 3);
+});
+
+test('section resize boundary detects frame-dependent axes independently and finds nested boundaries', () => {
+  const design = reference();
+  const left = findSection(design.root, 'left');
+  const upperRight = findSection(design.root, 'right-top');
+  assert.equal(findSectionResizeParent(design.root, left, 'x').split.id, 'frame');
+  assert.equal(findSectionResizeParent(design.root, left, 'y'), undefined);
+  assert.equal(findSectionResizeParent(design.root, upperRight, 'y').split.id, 'right');
+  assert.equal(findSectionResizeParent(design.root, upperRight, 'x').split.id, 'frame');
+  const root = findSection(design.root, design.root.id);
+  assert.equal(findSectionResizeParent(design.root, root, 'x'), undefined);
+  assert.equal(findSectionResizeParent(design.root, root, 'y'), undefined);
+});
+
+test('constraint feedback identifies reported fixed spans on the relevant axis without guessing', () => {
+  const design = reference();
+  const direct = applyDrawingDimension(design, edit('section', 'left', 'width', '71'));
+  assert.equal(direct.kind, 'rejected');
+  assert.match(direct.message, /عرض الخانة 1 مثبّت على 70 سم/);
+
+  const constrained = drawingConstraintFeedback(
+    new DesignError('CONSTRAINT_CONFLICT', 'v1', ['left', 'left', 'v1']), design, 'x', 'position',
+  );
+  assert.match(constrained, /من القيود عرض الخانة 1 مثبّت على 70 سم/);
+  assert.match(constrained, /جرّب موضعاً آخر/);
+  assert.equal((constrained.match(/الخانة 1/g) ?? []).length, 1);
+
+  const wrongAxis = drawingConstraintFeedback(
+    new DesignError('CONSTRAINT_CONFLICT', 'h1', ['left']), design, 'y', 'dimension',
+  );
+  const noEvidence = drawingConstraintFeedback(
+    new DesignError('CONSTRAINT_CONFLICT', 'left', ['right-top', 'missing']), design, 'x', 'dimension',
+  );
+  for (const fallback of [wrongAxis, noEvidence]) {
+    assert.match(fallback, /قيود المخطّط/);
+    assert.doesNotMatch(fallback, /مثبّت|70|الخانة/);
+  }
 });

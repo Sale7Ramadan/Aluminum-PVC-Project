@@ -5,10 +5,10 @@ import { createHistory, currentDesign, recordDesign } from '../../drawing-engine
 import type { DesignHistory } from '../../drawing-engine/history/design-history';
 import { beginDividerDrag, finishDividerDrag, previewDividerDrag } from '../../drawing-engine/history/divider-drag';
 import type { DividerDrag } from '../../drawing-engine/history/divider-drag';
-import type { DesignErrorCode } from '../../drawing-engine/model/design-error';
 import type { DesignV2, Id, Ticks } from '../../drawing-engine/model/design-v2';
 import { collectDrawingSnapGuides } from './drawing-snap-guides';
 import type { DrawingSnapGuide } from './drawing-snap-guides';
+import { drawingConstraintFeedback } from './drawing-constraint-feedback';
 import { applyDrawingDimension } from './drawing-dimension-edit';
 import type { DrawingDimensionEdit } from './drawing-dimension-edit';
 
@@ -39,15 +39,6 @@ export interface DrawingEditSession {
   readonly message?: { readonly kind: 'notice' | 'error'; readonly text: string };
   readonly dimensionFeedback?: DrawingDimensionFeedback;
 }
-
-const errors: Partial<Record<DesignErrorCode, string>> = {
-  INVALID_DIVIDER: 'الموضع خارج المجال المتاح للقاطع.',
-  INVALID_MOVE_TARGET: 'تعذّر تحديد قاطع قابل للتحريك.',
-  INVALID_FIXED_SPAN: 'يتعارض الموضع مع قياس مثبّت.',
-  CONSTRAINT_CONFLICT: 'يتعارض الموضع مع قياس مثبّت أو قيد هندسي.',
-  INVALID_ALIGNMENT: 'يتعارض الموضع مع محاذاة القواطع.',
-  INVALID_ASSEMBLY: 'الموضع غير مناسب لأبعاد التجميعة.',
-};
 
 export function createDrawingEditSession(design: DesignV2): DrawingEditSession {
   return { history: createHistory(design) };
@@ -85,7 +76,7 @@ export function changeDrawingDrag(session: DrawingEditSession, action: DrawingDr
       : undefined;
     const engine = previewDividerDrag(drag.engine, action.atTicks, snapping);
     const message = engine.last?.kind === 'rejected'
-      ? feedback('error', errors[engine.last.error.code] ?? 'لا يمكن تحريك القاطع إلى هذا الموضع.')
+      ? feedback('error', drawingConstraintFeedback(engine.last.error, currentDesign(session.history), drag.guides?.axis, 'drag'))
       : undefined;
     return { history: session.history, drag: { ...drag, engine, lastRequest: action }, message };
   }

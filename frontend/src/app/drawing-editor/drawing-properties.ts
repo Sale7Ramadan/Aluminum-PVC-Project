@@ -1,22 +1,26 @@
 // الهدف: عرض خصائص العنصر المحدد وتحرير قياساته بالسنتيمتر من لوحة عربية.
 // Purpose: Display selected drawing properties in Arabic and edit measurements in centimetres.
 
-import { ChangeDetectionStrategy, Component, computed, input, linkedSignal, output } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, ElementRef, inject, Injector, input, linkedSignal, output } from '@angular/core';
 import type { LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
-import type { DesignV2, Section, Ticks } from '../../drawing-engine/model/design-v2';
+import type { Axis, DesignV2, Section, Ticks } from '../../drawing-engine/model/design-v2';
 import { findSection } from '../../drawing-engine/model/section-tree';
+import { findSectionResizeParent } from '../../drawing-engine/operations/resize-section';
 import { sameDrawingSelection } from './drawing-selection';
 import type { DrawingSelection } from './drawing-selection';
 import type { DrawingDimensionEdit, DrawingDimensionField } from './drawing-dimension-edit';
 import type { DrawingDimensionFeedback } from './drawing-edit-session';
 import { centimetres, isUnchangedDrawingMeasurement } from './drawing-measure-input';
 
-type PropertyRow =
-  | { readonly label: string; readonly value: string; readonly ticks?: never; readonly field?: never }
-  | { readonly label: string; readonly ticks: Ticks; readonly field?: DrawingDimensionField };
+type SpanField = Exclude<DrawingDimensionField, 'position'>;
+type MeasurementRestriction = { readonly kind: 'locked' | 'frame'; readonly field: SpanField };
 
-function measurementRow(label: string, field: DrawingDimensionField, ticks: Ticks, locked = false): PropertyRow {
-  return { label, ticks, field: locked ? undefined : field };
+type PropertyRow =
+  | { readonly label: string; readonly value: string; readonly ticks?: never; readonly field?: never; readonly restriction?: never }
+  | { readonly label: string; readonly ticks: Ticks; readonly field?: DrawingDimensionField; readonly restriction?: MeasurementRestriction };
+
+function measurementRow(label: string, field: DrawingDimensionField, ticks: Ticks, restriction?: MeasurementRestriction): PropertyRow {
+  return { label, ticks, field: restriction ? undefined : field, restriction };
 }
 const lockStatus = (ticks: number | undefined) => ticks === undefined ? 'غير مثبّت' : 'مثبّت';
 const swingNames = { hinged: 'تجميعة مفصلية', tilt: 'تجميعة قلّابة', tiltTurn: 'تجميعة فتح وميل' };
@@ -74,14 +78,14 @@ function assemblyName(section: Section): string {
                 <div class="editable-row" data-drawing-edit>
                   <dt><label [for]="fieldId(field)">{{ row.label }} (سم)</label></dt>
                   <dd>
-                    <form class="measure-form" (submit)="apply($event, field, measurement.value)">
+                    <form class="measure-form" (submit)="apply($event, field, measurement)">
                       <input #measurement class="input" type="text" inputmode="decimal" dir="ltr"
                         autocomplete="off" spellcheck="false" maxlength="64" [id]="fieldId(field)"
                         [value]="drafts()[field] ?? format(row.ticks, exact())" [disabled]="editingBlocked()"
                         [attr.aria-invalid]="error ? 'true' : null"
                         [attr.aria-describedby]="error ? fieldId(field) + '-error' : null"
-                        (input)="writeDraft(field, measurement.value)" (keydown.enter)="apply($event, field, measurement.value)"
-                        (keydown.escape)="cancelDraft($event, field)"/>
+                        (input)="writeDraft(field, measurement.value)" (keydown.enter)="apply($event, field, measurement)"
+                        (keydown.escape)="cancelDraft($event, field, measurement, format(row.ticks, exact()))"/>
                       <button class="btn btn-sm" type="submit" [disabled]="editingBlocked()"
                         [attr.aria-label]="'تطبيق ' + row.label">تطبيق</button>
                     </form>
@@ -91,13 +95,35 @@ function assemblyName(section: Section): string {
                   </dd>
                 </div>
               } @else {
-                <div>
-                  <dt>{{ row.label }}</dt>
+                <div [class.restricted-row]="row.restriction"
+                  [attr.id]="row.restriction ? fieldId(row.restriction.field) + '-readonly' : null"
+                  [attr.tabindex]="row.restriction ? '-1' : null">
+                  <dt>
+                    {{ row.label }}
+                    @if (row.restriction?.kind === 'locked') {
+                      <svg class="measure-lock" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                        <rect x="4" y="9" width="12" height="8" rx="2"/>
+                        <path d="M7 9V6a3 3 0 0 1 6 0v3m-3 3v2"/>
+                      </svg>
+                    }
+                  </dt>
                   <dd>
                     @if (row.ticks !== undefined) {
                       <bdi dir="ltr">{{ format(row.ticks, exact()) }}</bdi> سم
                     } @else {
                       {{ row.value }}
+                    }
+                    @if (row.restriction; as blocked) {
+                      @if (blocked.kind === 'locked') {
+                        <p class="measure-hint">هالقياس مثبّت وبيضل على قيمته.</p>
+                      } @else {
+                        @let dimension = blocked.field === 'width' ? 'عرض' : 'ارتفاع';
+                        <p class="measure-hint">{{ dimension }} هالخانة بيتغيّر مع {{ dimension }} الإطار.</p>
+                        <button class="btn btn-ghost btn-sm frame-dimension-link" data-drawing-edit type="button"
+                          [disabled]="editingBlocked()" (click)="openFrameDimension($event, blocked.field)">
+                          تعديل {{ dimension }} الإطار
+                        </button>
+                      }
                     }
                   </dd>
                 </div>
@@ -134,6 +160,11 @@ function assemblyName(section: Section): string {
     dd { margin: 0; text-align: end; font-weight: 650; }
     dl .editable-row { display: block; }
     .editable-row dd { text-align: start; }
+    dl .restricted-row { display: block; }
+    .restricted-row dd { text-align: start; }
+    .measure-lock { display: inline-block; vertical-align: middle; stroke: #8d520a; stroke-width: 1.6; }
+    .measure-hint { margin-block-start: .25rem; font-size: .82rem; font-weight: 400; }
+    .frame-dimension-link { color: #24565d; min-block-size: 44px; padding-inline: 0; }
     .measure-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45rem; align-items: center; }
     .measure-form :is(input, button) { min-block-size: 44px; }
     .measure-form input { min-inline-size: 0; width: 100%; font-variant-numeric: tabular-nums; }
@@ -156,6 +187,8 @@ export class DrawingProperties {
     return false;
   });
   protected readonly format = centimetres;
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   protected readonly drafts = linkedSignal<Partial<Record<DrawingDimensionField, string>>>(() => {
     this.design();
     this.selection();
@@ -210,16 +243,32 @@ export class DrawingProperties {
     }
 
     const { bounds } = geometry.sections.find(item => item.id === option.id)!;
-    const section = option.kind === 'frame' ? design.root : findSection(design.root, option.id)!.section;
+    const location = option.kind === 'section' ? findSection(design.root, option.id) : undefined;
+    if (option.kind === 'section' && !location) return null;
+    const section = location?.section ?? design.root;
+    const restriction = (axis: Axis, field: SpanField): MeasurementRestriction | undefined => {
+      if (section.fixedSpan?.[axis] !== undefined) return { kind: 'locked', field };
+      if (location && !findSectionResizeParent(design.root, location, axis)) return { kind: 'frame', field };
+      return undefined;
+    };
     const rows: PropertyRow[] = [
-      measurementRow('العرض', 'width', bounds.widthTicks, section.fixedSpan?.x !== undefined),
-      measurementRow('الارتفاع', 'height', bounds.heightTicks, section.fixedSpan?.y !== undefined),
+      measurementRow('العرض', 'width', bounds.widthTicks, restriction('x', 'width')),
+      measurementRow('الارتفاع', 'height', bounds.heightTicks, restriction('y', 'height')),
       { label: 'تثبيت العرض', value: lockStatus(section.fixedSpan?.x) },
       { label: 'تثبيت الارتفاع', value: lockStatus(section.fixedSpan?.y) },
     ];
     if (option.kind === 'section') rows.push({ label: 'التجميعة', value: assemblyName(section) });
     return { title: option.label, rows };
   });
+
+  protected openFrameDimension(event: MouseEvent, field: SpanField): void {
+    event.stopPropagation();
+    this.selectionChange.emit({ kind: 'frame', id: this.design().root.id });
+    afterNextRender(() => {
+      const id = this.fieldId(field);
+      this.host.nativeElement.querySelector<HTMLElement>(`#${id}, #${id}-readonly`)?.focus();
+    }, { injector: this.injector });
+  }
 
   protected togglePrecision(): void {
     const exact = this.exact();
@@ -250,27 +299,29 @@ export class DrawingProperties {
     this.drafts.update(drafts => ({ ...drafts, [field]: value }));
   }
 
-  protected apply(event: Event, field: DrawingDimensionField, text: string): void {
+  protected apply(event: Event, field: DrawingDimensionField, measurement: HTMLInputElement): void {
     event.preventDefault();
     const target = this.selection();
     if (!target || this.editingBlocked()) return;
     const row = this.details()?.rows.find(row => row.field === field);
     if (!row || row.ticks === undefined) return;
+    const text = measurement.value;
     if (isUnchangedDrawingMeasurement(text, row.ticks, this.exact())) {
-      this.clearDraft(field);
+      this.clearDraft(field, measurement, centimetres(row.ticks, this.exact()));
       return;
     }
     this.writeDraft(field, text);
     this.dimensionChange.emit({ target, field, text });
   }
 
-  protected cancelDraft(event: Event, field: DrawingDimensionField): void {
+  protected cancelDraft(event: Event, field: DrawingDimensionField, measurement: HTMLInputElement, shown: string): void {
     event.preventDefault();
     event.stopPropagation();
-    this.clearDraft(field);
+    this.clearDraft(field, measurement, shown);
   }
 
-  private clearDraft(field: DrawingDimensionField): void {
+  private clearDraft(field: DrawingDimensionField, measurement: HTMLInputElement, shown: string): void {
+    measurement.value = shown;
     this.drafts.update(drafts => {
       const next = { ...drafts };
       delete next[field];
