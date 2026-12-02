@@ -87,7 +87,10 @@ test('a rejected release restores the base after a valid preview and adds no his
 
   const locked = at(change(start, 'begin', { dividerId: 'v1' }), 80_000_000);
   assert.equal(displayedDrawing(locked), design);
-  assert.match(locked.message.text, /مثبّت/);
+  assert.match(locked.message.text, /عرض الخانة 1 مثبّت على 70 سم/);
+  const lockedRelease = change(locked, 'finish');
+  assert.equal(lockedRelease.history, start.history);
+  assert.equal(lockedRelease.message.text, locked.message.text);
 });
 
 test('cancelling a changed preview and finishing a no-op preserve the original snapshot and history', () => {

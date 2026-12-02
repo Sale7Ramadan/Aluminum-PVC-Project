@@ -1,5 +1,5 @@
-// الهدف: ربط عينات المحرّر بالسحب والالتقاط والخصائص وإظهار نتيجة المعاينة.
-// Purpose: Connect editor samples to drag, alignment guides, properties, and feedback.
+// الهدف: ربط عينات المحرّر بالسحب والالتقاط وتعديل القياسات من لوحة الخصائص.
+// Purpose: Connect editor samples to dragging, snapping, and dimension editing from the inspector.
 
 import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, linkedSignal, signal, viewChild } from '@angular/core';
 import reference from '../../../../tests/fixtures/drawing-engine/v2-partial-divider.json';
@@ -9,10 +9,12 @@ import { deriveOpeningLayout } from '../../drawing-engine/geometry/derive-openin
 import type { SwingPanel } from '../../drawing-engine/model/assemblies';
 import type { DesignV2, LeafSection } from '../../drawing-engine/model/design-v2';
 import { readLayout } from '../../drawing-engine/serialization/layout-codec';
-import { changeDrawingDrag, createDrawingEditSession, displayedDrawing, displayedSnapGuide } from './drawing-edit-session';
+import { changeDrawingDimension, changeDrawingDrag, createDrawingEditSession, displayedDrawing, displayedSnapGuide } from './drawing-edit-session';
 import type { DrawingDragAction } from './drawing-edit-session';
 import { DrawingProperties } from './drawing-properties';
+import { sameDrawingSelection } from './drawing-selection';
 import type { DrawingSelection } from './drawing-selection';
+import type { DrawingDimensionEdit } from './drawing-dimension-edit';
 import { DrawingSvg } from './drawing-svg';
 
 const leaf = (id: string): LeafSection => ({ id, kind: 'leaf', assembly: null });
@@ -188,9 +190,10 @@ type SampleId = keyof typeof samples;
     </div>
     @let sample = drawing();
     <workshop-drawing-svg class="with-properties" [geometry]="sample.geometry" [openings]="sample.openings"
-      [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="selection.set($event)" (dragAction)="updateDrag($event)">
+      [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="changeSelection($event)" (dragAction)="updateDrag($event)">
       <workshop-drawing-properties drawingProperties class="surface" [design]="sample.design" [geometry]="sample.geometry"
-        [selection]="selection()" (selectionChange)="selection.set($event)"/>
+        [selection]="selection()" [editingBlocked]="editingBlocked()" [dimensionFeedback]="dimensionFeedback()"
+        (selectionChange)="changeSelection($event)" (dimensionChange)="editDimension($event)"/>
     </workshop-drawing-svg>
   `,
   styles: `
@@ -214,9 +217,23 @@ export class DrawingPreview {
   });
   protected readonly feedback = computed(() => this.session().message);
   protected readonly snapGuide = computed(() => displayedSnapGuide(this.session()));
+  protected readonly editingBlocked = computed(() => Boolean(this.session().drag));
+  protected readonly dimensionFeedback = computed(() => this.session().dimensionFeedback);
   private readonly svg = viewChild(DrawingSvg);
   protected readonly selection = signal<DrawingSelection | null>(null);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  protected changeSelection(selection: DrawingSelection | null): void {
+    if (sameDrawingSelection(this.selection(), selection)) return;
+    this.selection.set(selection);
+    this.session.update(session => session.dimensionFeedback ? { ...session, dimensionFeedback: undefined } : session);
+  }
+
+  protected editDimension(edit: DrawingDimensionEdit): void {
+    if (sameDrawingSelection(this.selection(), edit.target)) {
+      this.session.update(session => changeDrawingDimension(session, edit));
+    }
+  }
 
   protected updateDrag(action: DrawingDragAction): void {
     this.session.update(session => changeDrawingDrag(session, action));
@@ -227,14 +244,14 @@ export class DrawingPreview {
   }
 
   private clearSelection(): void {
-    this.selection.set(null);
+    this.changeSelection(null);
   }
 
   protected clearOutside(event: MouseEvent): void {
     if (!this.selection() || this.session().drag) return;
     const target = event.target;
     const inSelectionSurface = target instanceof Element && this.host.nativeElement.contains(target) &&
-      target.closest('[data-drawing-surface], [data-drawing-picker]');
+      target.closest('[data-drawing-surface], [data-drawing-picker], [data-drawing-edit]');
     if (!inSelectionSurface) this.clearSelection();
   }
 

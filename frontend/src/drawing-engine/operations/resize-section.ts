@@ -3,8 +3,17 @@ import { solveLayout } from '../constraints/solve-layout';
 import { validateDesign } from '../constraints/validate-design';
 import { spanOn } from '../geometry/derive-layout';
 import { DesignError } from '../model/design-error';
-import type { Axis, DesignV2, Id, Ticks } from '../model/design-v2';
+import type { Axis, DesignV2, Id, Section, Ticks } from '../model/design-v2';
 import { findSection, replaceSection } from '../model/section-tree';
+
+type LocatedSection = NonNullable<ReturnType<typeof findSection>>;
+
+/** Finds the nearest split that controls this section's span on the requested axis. */
+export function findSectionResizeParent(root: Section, location: LocatedSection, axis: Axis): LocatedSection['parent'] {
+  let parent = location.parent;
+  while (parent && parent.split.axis !== axis) parent = findSection(root, parent.split.id)?.parent;
+  return parent;
+}
 
 export interface ResizeSectionCommand {
   readonly sectionId: Id;
@@ -32,8 +41,7 @@ export function resizeSection(design: DesignV2, command: ResizeSectionCommand): 
     if (spanTicks === oldSpan) return { kind: 'unchanged' };
     if (location.section.fixedSpan?.[axis] !== undefined) throw new DesignError('INVALID_FIXED_SPAN', sectionId);
 
-    let parent = location.parent;
-    while (parent && parent.split.axis !== axis) parent = findSection(design.root, parent.split.id)?.parent;
+    const parent = findSectionResizeParent(design.root, location, axis);
     if (!parent) throw new DesignError('INVALID_RESIZE_TARGET', sectionId);
 
     // Perpendicular splits inherit the same two boundaries along the requested axis.
