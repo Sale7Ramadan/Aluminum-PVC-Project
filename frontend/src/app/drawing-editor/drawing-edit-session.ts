@@ -1,7 +1,7 @@
-// الهدف: ربط السحب والالتقاط وتعديل القياسات بسجل المحرّك وإظهار النتائج بالعربية.
-// Purpose: Connect drag, snapping, and dimension edits to engine history and expose Arabic feedback.
+// الهدف: إدارة جلسة التحرير وربط السحب والقياسات والتراجع والإعادة بسجل المحرّك.
+// Purpose: Connect editor gestures, dimension edits, and undo/redo to engine history.
 
-import { createHistory, currentDesign, recordDesign } from '../../drawing-engine/history/design-history';
+import { createHistory, currentDesign, recordDesign, redo, undo } from '../../drawing-engine/history/design-history';
 import type { DesignHistory } from '../../drawing-engine/history/design-history';
 import { beginDividerDrag, finishDividerDrag, previewDividerDrag } from '../../drawing-engine/history/divider-drag';
 import type { DividerDrag } from '../../drawing-engine/history/divider-drag';
@@ -22,6 +22,8 @@ export type DrawingDragAction =
   | { readonly kind: 'begin'; readonly dividerId: Id }
   | DrawingDragPreview
   | { readonly kind: 'finish' | 'cancel' };
+
+export type DrawingHistoryDirection = 'undo' | 'redo';
 
 export interface DrawingDimensionFeedback {
   readonly edit: DrawingDimensionEdit;
@@ -46,6 +48,23 @@ export function createDrawingEditSession(design: DesignV2): DrawingEditSession {
 
 export function displayedDrawing(session: DrawingEditSession): DesignV2 {
   return session.drag?.engine.preview ?? currentDesign(session.history);
+}
+
+export function drawingHistoryAvailability({ history, drag }: DrawingEditSession) {
+  return {
+    undo: !drag && history.cursor > 0,
+    redo: !drag && history.cursor < history.snapshots.length - 1,
+  };
+}
+
+export function changeDrawingHistory(session: DrawingEditSession, direction: DrawingHistoryDirection): DrawingEditSession {
+  if (session.drag) return session;
+  const history = direction === 'undo' ? undo(session.history) : redo(session.history);
+  if (history === session.history) return session;
+  return {
+    history,
+    message: feedback('notice', direction === 'undo' ? 'تم التراجع عن التعديل.' : 'تمت إعادة التعديل.'),
+  };
 }
 
 export function displayedSnapGuide(session: DrawingEditSession): DrawingSnapGuide | null {
