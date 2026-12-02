@@ -1,5 +1,5 @@
-// الهدف: إدارة جلسة التحرير وربط السحب والقياسات والتراجع والإعادة بسجل المحرّك.
-// Purpose: Connect editor gestures, dimension edits, and undo/redo to engine history.
+// الهدف: تسجيل العمليات المعتمدة وإدارة معاينة السحب والتراجع والإعادة في جلسة المحرّر.
+// Purpose: Record confirmed edits and manage drag previews, undo, and redo in the editor session.
 
 import { createHistory, currentDesign, recordDesign, redo, undo } from '../../drawing-engine/history/design-history';
 import type { DesignHistory } from '../../drawing-engine/history/design-history';
@@ -11,6 +11,7 @@ import type { DrawingSnapGuide } from './drawing-snap-guides';
 import { drawingConstraintFeedback } from './drawing-constraint-feedback';
 import { applyDrawingDimension } from './drawing-dimension-edit';
 import type { DrawingDimensionEdit } from './drawing-dimension-edit';
+import type { DrawingSplitPreview } from './drawing-split';
 
 export interface DrawingDragPreview {
   readonly kind: 'preview';
@@ -64,6 +65,17 @@ export function changeDrawingHistory(session: DrawingEditSession, direction: Dra
   return {
     history,
     message: feedback('notice', direction === 'undo' ? 'تم التراجع عن التعديل.' : 'تمت إعادة التعديل.'),
+  };
+}
+
+export function applyDrawingSplit(session: DrawingEditSession, preview: DrawingSplitPreview): DrawingEditSession {
+  if (session.drag) return session;
+  if (currentDesign(session.history) !== preview.base) {
+    return { ...session, message: feedback('error', 'اتغيّر المخطّط. افتح التقسيم من جديد وشوف القياسات المحدّثة.') };
+  }
+  return {
+    history: recordDesign(session.history, { kind: 'applied', design: preview.design }),
+    message: feedback('notice', 'تم تقسيم الخانة.'),
   };
 }
 
