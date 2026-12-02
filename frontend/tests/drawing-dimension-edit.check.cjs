@@ -6,7 +6,7 @@ const { test } = require('node:test');
 const sample = require('../../tests/fixtures/drawing-engine/v2-partial-divider.json');
 const { deriveLayout } = require('../dist/drawing-viewer/drawing-engine/geometry/derive-layout.js');
 const { readLayout } = require('../dist/drawing-viewer/drawing-engine/serialization/layout-codec.js');
-const { parseDrawingMeasurement } = require('../dist/drawing-viewer/app/drawing-editor/drawing-measure-input.js');
+const { centimetres, isUnchangedDrawingMeasurement, parseDrawingMeasurement } = require('../dist/drawing-viewer/app/drawing-editor/drawing-measure-input.js');
 const { applyDrawingDimension } = require('../dist/drawing-viewer/app/drawing-editor/drawing-dimension-edit.js');
 const {
   changeDrawingDimension, changeDrawingDrag, createDrawingEditSession, displayedDrawing,
@@ -107,4 +107,32 @@ test('only accepted changed dimensions consume history and an active drag owns i
   const active = changeDrawingDrag(changed, { kind: 'begin', dividerId: 'h1' });
   assert.equal(changeDrawingDimension(active, edit('frame', 'frame', 'width', '200')), active);
   assert.equal(active.dimensionFeedback, undefined);
+});
+
+test('compact formatting uses two decimals, drops trailing zeros, and leaves exact precision accessible', () => {
+  assert.equal(centimetres(70_000_000), '70');
+  assert.equal(centimetres(63_400_000), '63.4');
+  assert.equal(centimetres(63_450_001), '63.45');
+  assert.equal(centimetres(63_455_000), '63.46');
+  assert.equal(centimetres(63_450_001, true), '63.450001');
+  assert.equal(centimetres(1), '<0.01');
+  assert.equal(centimetres(1, true), '0.000001');
+  assert.equal(centimetres(1_500_000_000), '1500');
+});
+
+test('equivalent compact submissions preserve the committed ticks and an exact-mode change can reduce precision by a tick', () => {
+  const original = reference();
+  const initial = createDrawingEditSession(original);
+  const precise = changeDrawingDimension(initial, edit('divider', 'h1', 'position', '63.450001'));
+  const current = cut(displayedDrawing(precise), 'h1');
+  assert.equal(current, 63_450_001);
+  for (const text of ['63.45', '63.4500', '٦٣٫٤٥']) {
+    assert.equal(isUnchangedDrawingMeasurement(text, current), true);
+  }
+  assert.equal(isUnchangedDrawingMeasurement('<0.01', 1), true);
+  assert.equal(isUnchangedDrawingMeasurement('63.45', current, true), false);
+  assert.equal(isUnchangedDrawingMeasurement('63.450001', current, true), true);
+  const changed = changeDrawingDimension(precise, edit('divider', 'h1', 'position', '63.45'));
+  assert.equal(cut(displayedDrawing(changed), 'h1'), 63_450_000);
+  assert.equal(changed.history.snapshots.length, 3);
 });

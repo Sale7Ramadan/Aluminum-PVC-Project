@@ -3,21 +3,13 @@
 
 import type { Bounds, DividerGeometry, LayoutGeometry, SectionGeometry } from '../../drawing-engine/geometry/derive-layout';
 import type { OpeningGeometry } from '../../drawing-engine/geometry/derive-opening-layout';
-import { TICKS_PER_CM } from '../../drawing-engine/geometry/units';
+import { centimetres } from './drawing-measure-input';
 import { projectOpening } from './drawing-opening-view-model';
 import { createDrawingTargets } from './drawing-selection';
 
 export const DRAWING_WIDTH = 720;
 export const DRAWING_HEIGHT = 464;
 const FRAME_AREA = { x: 50, y: 36, width: 570, height: 320 };
-
-const compact = new Intl.NumberFormat('ar-SY-u-nu-arab', { maximumFractionDigits: 2, useGrouping: false });
-const precise = new Intl.NumberFormat('ar-SY-u-nu-arab', { maximumFractionDigits: 6, useGrouping: false });
-
-export function centimetres(ticks: number, exact = false): string {
-  const formatter = exact || (ticks > 0 && ticks < TICKS_PER_CM / 200) ? precise : compact;
-  return formatter.format(ticks / TICKS_PER_CM);
-}
 
 export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonly OpeningGeometry[] = []) {
   const { id, bounds: outer } = geometry.sections[0];
@@ -58,14 +50,14 @@ export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonl
     const opening = bySection.get(id);
     return {
       id,
-      number: compact.format(index + 1),
+      number: String(index + 1),
       ...box,
       opening: opening ? projectOpening(opening, projectBounds) : null,
       centerX: box.x + box.width / 2,
       centerY: box.y + box.height / 2,
       label: `${centimetres(bounds.widthTicks)} × ${centimetres(bounds.heightTicks)}`,
-      widthCm: centimetres(bounds.widthTicks, true),
-      heightCm: centimetres(bounds.heightTicks, true),
+      widthCm: centimetres(bounds.widthTicks),
+      heightCm: centimetres(bounds.heightTicks),
     };
   });
 

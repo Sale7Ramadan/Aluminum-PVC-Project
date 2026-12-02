@@ -32,13 +32,13 @@ test('full and partial cuts retain their physical direction and endpoints', () =
   assert.deepEqual(geometry, original);
 });
 
-test('Arabic measurement labels come from tick values and remain available for narrow sections', () => {
+test('compact measurement labels use Latin digits with a readable lower bound for tiny sections', () => {
   const geometry = input();
   const { widthDimension, heightDimension, sections } = createDrawingSvgView(geometry);
-  assert.equal(widthDimension.text, '١٨٠');
-  assert.equal(heightDimension.text, '١٤٠');
+  assert.equal(widthDimension.text, '180');
+  assert.equal(heightDimension.text, '140');
   assert.deepEqual(sections.map(({ widthCm, heightCm }) => [widthCm, heightCm]), [
-    ['٧٠', '١٤٠'], ['١١٠', '٤٠'], ['١١٠', '١٠٠'],
+    ['70', '140'], ['110', '40'], ['110', '100'],
   ]);
   assert.equal(fitsDrawingLabel(sections[0], 16), true);
   assert.equal(fitsDrawingLabel(sections[0], 42), false);
@@ -49,9 +49,8 @@ test('Arabic measurement labels come from tick values and remain available for n
   design.root.dividers[0].offsetTicks = 1;
   design.root.children[1].children[1].assembly = null;
   const tiny = createDrawingSvgView(readLayout(JSON.stringify(design)).geometry).sections[0];
-  const oneTick = '٠٫٠٠٠٠٠١';
-  assert.equal(tiny.widthCm, oneTick);
-  assert.ok(tiny.label.startsWith(oneTick));
+  assert.equal(tiny.widthCm, '<0.01');
+  assert.ok(tiny.label.startsWith('<0.01'));
   assert.equal(fitsDrawingLabel(tiny, 16), false);
 });
 
@@ -130,7 +129,7 @@ test('narrow sections retain positive glass and dimensions while decoration and 
   const scene = createDrawingSvgView(layout.geometry, deriveOpeningLayout(layout.design.root, layout.geometry));
   const narrow = scene.sections[0];
   const pane = narrow.opening.panels[0];
-  assert.equal(narrow.widthCm, '٤٫١');
+  assert.equal(narrow.widthCm, '4.1');
   assert.ok(scene.dividers[0].profile < narrow.width / 2);
   assert.ok(pane.glass.width > 0 && pane.glass.height > 0);
   assert.equal(pane.reflection, '');

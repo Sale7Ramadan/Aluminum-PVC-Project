@@ -9,19 +9,14 @@ import { sameDrawingSelection } from './drawing-selection';
 import type { DrawingSelection } from './drawing-selection';
 import type { DrawingDimensionEdit, DrawingDimensionField } from './drawing-dimension-edit';
 import type { DrawingDimensionFeedback } from './drawing-edit-session';
-import { centimetres } from './drawing-svg-view-model';
+import { centimetres, isUnchangedDrawingMeasurement } from './drawing-measure-input';
 
-const number = new Intl.NumberFormat('ar-SY-u-nu-arab', { useGrouping: false });
-const measure = (ticks: Ticks) => centimetres(ticks, true) + ' سم';
-
-interface PropertyRow {
-  readonly label: string;
-  readonly value: string;
-  readonly field?: DrawingDimensionField;
-}
+type PropertyRow =
+  | { readonly label: string; readonly value: string; readonly ticks?: never; readonly field?: never }
+  | { readonly label: string; readonly ticks: Ticks; readonly field?: DrawingDimensionField };
 
 function measurementRow(label: string, field: DrawingDimensionField, ticks: Ticks, locked = false): PropertyRow {
-  return locked ? { label, value: measure(ticks) } : { label, value: centimetres(ticks, true), field };
+  return { label, ticks, field: locked ? undefined : field };
 }
 const lockStatus = (ticks: number | undefined) => ticks === undefined ? 'غير مثبّت' : 'مثبّت';
 const swingNames = { hinged: 'تجميعة مفصلية', tilt: 'تجميعة قلّابة', tiltTurn: 'تجميعة فتح وميل' };
@@ -65,7 +60,13 @@ function assemblyName(section: Section): string {
       </select>
       <div class="property-content" aria-live="polite">
         @if (details(); as item) {
-          <h3>{{ item.title }}</h3>
+          <div class="property-heading" data-drawing-edit>
+            <h3>{{ item.title }}</h3>
+            <button class="btn btn-sm btn-ghost precision-toggle" type="button"
+              [attr.aria-pressed]="exact()" [disabled]="editingBlocked()" (click)="togglePrecision()">
+              {{ exact() ? 'عرض مختصر' : 'إظهار الدقة الكاملة' }}
+            </button>
+          </div>
           <dl>
             @for (row of item.rows; track row.label) {
               @if (row.field; as field) {
@@ -76,7 +77,7 @@ function assemblyName(section: Section): string {
                     <form class="measure-form" (submit)="apply($event, field, measurement.value)">
                       <input #measurement class="input" type="text" inputmode="decimal" dir="ltr"
                         autocomplete="off" spellcheck="false" maxlength="64" [id]="fieldId(field)"
-                        [value]="drafts()[field] ?? row.value" [disabled]="editingBlocked()"
+                        [value]="drafts()[field] ?? format(row.ticks, exact())" [disabled]="editingBlocked()"
                         [attr.aria-invalid]="error ? 'true' : null"
                         [attr.aria-describedby]="error ? fieldId(field) + '-error' : null"
                         (input)="writeDraft(field, measurement.value)" (keydown.enter)="apply($event, field, measurement.value)"
@@ -90,7 +91,16 @@ function assemblyName(section: Section): string {
                   </dd>
                 </div>
               } @else {
-                <div><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
+                <div>
+                  <dt>{{ row.label }}</dt>
+                  <dd>
+                    @if (row.ticks !== undefined) {
+                      <bdi dir="ltr">{{ format(row.ticks, exact()) }}</bdi> سم
+                    } @else {
+                      {{ row.value }}
+                    }
+                  </dd>
+                </div>
               }
             }
           </dl>
@@ -109,7 +119,9 @@ function assemblyName(section: Section): string {
     :host { display: block; min-inline-size: 0; }
     .properties { padding: 1rem; min-inline-size: 0; }
     h2 { margin-block-end: 1rem; font-size: 1.15rem; font-weight: 750; }
-    h3 { color: #17374b; font-weight: 750; margin-block: 1.1rem .4rem; }
+    h3 { color: #17374b; font-weight: 750; margin: 0; }
+    .property-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .15rem .4rem; margin-block: .75rem .4rem; }
+    .precision-toggle { color: #24565d; min-block-size: 44px; }
     label { display: block; margin-block-end: .35rem; color: var(--muted); font-size: .88rem; font-weight: 650; }
     select { inline-size: 100%; min-block-size: 44px; }
     p { margin-block-start: 1rem; color: var(--muted); font-size: .92rem; }
@@ -139,6 +151,11 @@ export class DrawingProperties {
   readonly dimensionChange = output<DrawingDimensionEdit>();
   readonly dimensionFeedback = input<DrawingDimensionFeedback>();
   readonly editingBlocked = input(false);
+  protected readonly exact = linkedSignal(() => {
+    this.selection();
+    return false;
+  });
+  protected readonly format = centimetres;
   protected readonly drafts = linkedSignal<Partial<Record<DrawingDimensionField, string>>>(() => {
     this.design();
     this.selection();
@@ -157,12 +174,12 @@ export class DrawingProperties {
 
   protected readonly sections = computed(() => this.geometry().sections.filter(item => item.kind === 'leaf')
     .map(({ id }, index) => ({
-      key: 'section-' + index, kind: 'section' as const, id, label: 'الخانة ' + number.format(index + 1),
+      key: 'section-' + index, kind: 'section' as const, id, label: 'الخانة ' + String(index + 1),
     })));
 
   protected readonly dividers = computed(() => this.geometry().dividers.map(({ id, axis }, index) => ({
     key: 'divider-' + index, kind: 'divider' as const, id,
-    label: `القاطع ${axis === 'x' ? 'العمودي' : 'الأفقي'} ${number.format(index + 1)}`,
+    label: `القاطع ${axis === 'x' ? 'العمودي' : 'الأفقي'} ${String(index + 1)}`,
   })));
 
   private readonly options = computed(() => [this.frameOption(), ...this.sections(), ...this.dividers()]);
@@ -184,11 +201,11 @@ export class DrawingProperties {
       const vertical = divider.axis === 'x';
       const rows: PropertyRow[] = [
         { label: 'الاتجاه', value: vertical ? 'عمودي' : 'أفقي' },
-        { label: 'طول القاطع', value: measure(divider.endTicks - divider.startTicks) },
+        { label: 'طول القاطع', ticks: divider.endTicks - divider.startTicks },
         measurementRow(vertical ? 'الموضع من اليسار' : 'الموضع من الأعلى', 'position', divider.coordinateTicks),
         { label: 'حالة الارتباط', value: group ? (group.source === 'manual' ? 'مرتبط يدوياً' : 'فاصل كامل المدى') : 'مستقل' },
       ];
-      if (group) rows.push({ label: 'فواصل المجموعة', value: number.format(group.dividerIds.length) });
+      if (group) rows.push({ label: 'فواصل المجموعة', value: String(group.dividerIds.length) });
       return { title: option.label, rows };
     }
 
@@ -203,6 +220,21 @@ export class DrawingProperties {
     if (option.kind === 'section') rows.push({ label: 'التجميعة', value: assemblyName(section) });
     return { title: option.label, rows };
   });
+
+  protected togglePrecision(): void {
+    const exact = this.exact();
+    const rows = this.details()?.rows ?? [];
+    this.drafts.update(drafts => {
+      const next = { ...drafts };
+      for (const row of rows) {
+        if (!row.field) continue;
+        const draft = next[row.field];
+        if (draft !== undefined && isUnchangedDrawingMeasurement(draft, row.ticks, exact)) delete next[row.field];
+      }
+      return next;
+    });
+    this.exact.set(!exact);
+  }
 
   protected fieldId(field: DrawingDimensionField): string {
     return 'drawing-measurement-' + field;
@@ -222,6 +254,12 @@ export class DrawingProperties {
     event.preventDefault();
     const target = this.selection();
     if (!target || this.editingBlocked()) return;
+    const row = this.details()?.rows.find(row => row.field === field);
+    if (!row || row.ticks === undefined) return;
+    if (isUnchangedDrawingMeasurement(text, row.ticks, this.exact())) {
+      this.clearDraft(field);
+      return;
+    }
     this.writeDraft(field, text);
     this.dimensionChange.emit({ target, field, text });
   }
@@ -229,6 +267,10 @@ export class DrawingProperties {
   protected cancelDraft(event: Event, field: DrawingDimensionField): void {
     event.preventDefault();
     event.stopPropagation();
+    this.clearDraft(field);
+  }
+
+  private clearDraft(field: DrawingDimensionField): void {
     this.drafts.update(drafts => {
       const next = { ...drafts };
       delete next[field];
