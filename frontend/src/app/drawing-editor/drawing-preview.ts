@@ -1,16 +1,19 @@
-// الهدف: عرض عينات المحرّر وربط أدوات الرسم والخصائص والتراجع والإعادة بجلسة التحرير.
-// Purpose: Display editor samples and wire drawing, properties, and history controls to the edit session.
+// الهدف: عرض عينات المحرّر وربط الرسم والخصائص والتقسيم والتاريخ بجلسة التحرير.
+// Purpose: Display editor samples and connect drawing, property, split, and history controls to the edit session.
 
-import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, linkedSignal, signal, viewChild } from '@angular/core';
+import {
+  afterNextRender, ChangeDetectionStrategy, Component, computed, ElementRef, inject, Injector, linkedSignal, signal, viewChild,
+} from '@angular/core';
 import reference from '../../../../tests/fixtures/drawing-engine/v2-partial-divider.json';
 import { validateDesign } from '../../drawing-engine/constraints/validate-design';
 import { deriveLayout } from '../../drawing-engine/geometry/derive-layout';
 import { deriveOpeningLayout } from '../../drawing-engine/geometry/derive-opening-layout';
 import type { SwingPanel } from '../../drawing-engine/model/assemblies';
 import type { DesignV2, LeafSection } from '../../drawing-engine/model/design-v2';
+import { findSection } from '../../drawing-engine/model/section-tree';
 import { readLayout } from '../../drawing-engine/serialization/layout-codec';
 import {
-  changeDrawingDimension, changeDrawingDrag, changeDrawingHistory, createDrawingEditSession,
+  applyDrawingSplit, changeDrawingDimension, changeDrawingDrag, changeDrawingHistory, createDrawingEditSession,
   displayedDrawing, displayedSnapGuide, drawingHistoryAvailability,
 } from './drawing-edit-session';
 import type { DrawingDragAction, DrawingHistoryDirection } from './drawing-edit-session';
@@ -18,6 +21,8 @@ import { DrawingProperties } from './drawing-properties';
 import { sameDrawingSelection } from './drawing-selection';
 import type { DrawingSelection } from './drawing-selection';
 import type { DrawingDimensionEdit } from './drawing-dimension-edit';
+import type { DrawingSplitPreview } from './drawing-split';
+import { DrawingSplitControls } from './drawing-split-controls';
 import { DrawingSvg } from './drawing-svg';
 
 const leaf = (id: string): LeafSection => ({ id, kind: 'leaf', assembly: null });
@@ -170,7 +175,7 @@ const samples = {
 type SampleId = keyof typeof samples;
 
 @Component({
-  imports: [DrawingSvg, DrawingProperties],
+  imports: [DrawingSvg, DrawingProperties, DrawingSplitControls],
   host: {
     '(document:click)': 'clearOutside($event)',
     '(document:keydown.escape)': 'escape()',
@@ -192,7 +197,9 @@ type SampleId = keyof typeof samples;
         </select>
       </div>
     </header>
-    <div class="history-actions" role="group" aria-label="سجل التعديلات" data-drawing-edit>
+    <div class="drawing-actions" role="group" aria-label="أدوات المخطّط" data-drawing-edit>
+      <button #splitButton type="button" class="btn btn-sm btn-primary" [disabled]="!splitTarget() || editingBlocked()"
+        (click)="openSplit()">تقسيم الخانة</button>
       <button type="button" class="btn btn-sm" [disabled]="!historyAvailability().undo"
         aria-keyshortcuts="Control+Z Meta+Z" (click)="changeHistory('undo')">تراجع</button>
       <button type="button" class="btn btn-sm" [disabled]="!historyAvailability().redo"
@@ -202,6 +209,12 @@ type SampleId = keyof typeof samples;
       {{ feedback()?.text ?? (snapGuide() ? 'التقاط محاذاة مؤقت.' : '') }}
     </div>
     @let sample = drawing();
+    @if (splitOpen()) {
+      @if (splitTarget(); as target) {
+        <workshop-drawing-split-controls data-drawing-edit [design]="sample.design" [target]="target"
+          (confirmed)="confirmSplit($event)" (cancelled)="closeSplit()"/>
+      }
+    }
     <workshop-drawing-svg class="with-properties" [geometry]="sample.geometry" [openings]="sample.openings"
       [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="changeSelection($event)" (dragAction)="updateDrag($event)">
       <workshop-drawing-properties drawingProperties class="surface" [design]="sample.design" [geometry]="sample.geometry"
@@ -213,7 +226,7 @@ type SampleId = keyof typeof samples;
     .sample-choice { display: grid; gap: .25rem; max-inline-size: 100%; }
     label { font-size: .85rem; font-weight: 700; }
     select { inline-size: 100%; }
-    .history-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-end: .45rem; }
+    .drawing-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-end: .45rem; }
     .drawing-feedback { block-size: 2.3rem; color: #24565d; font-size: .9rem; font-weight: 650; line-height: 1.3; }
     .drawing-feedback.feedback-error { color: #a12f25; }
   `,
@@ -235,8 +248,17 @@ export class DrawingPreview {
   protected readonly historyAvailability = computed(() => drawingHistoryAvailability(this.session()));
   protected readonly dimensionFeedback = computed(() => this.session().dimensionFeedback);
   private readonly svg = viewChild(DrawingSvg);
+  private readonly splitButton = viewChild<ElementRef<HTMLButtonElement>>('splitButton');
   protected readonly selection = signal<DrawingSelection | null>(null);
+  protected readonly splitOpen = signal(false);
+  protected readonly splitTarget = computed(() => {
+    const selected = this.selection();
+    if (selected?.kind !== 'section') return undefined;
+    const section = findSection(this.shownDesign().root, selected.id)?.section;
+    return section?.kind === 'leaf' ? section : undefined;
+  });
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   protected changeSelection(selection: DrawingSelection | null): void {
     if (sameDrawingSelection(this.selection(), selection)) return;
@@ -254,12 +276,42 @@ export class DrawingPreview {
     this.session.update(session => changeDrawingDrag(session, action));
   }
 
+  protected openSplit(): void {
+    if (this.splitTarget() && !this.editingBlocked()) this.splitOpen.set(true);
+  }
+
+  protected confirmSplit(preview: DrawingSplitPreview): void {
+    const before = this.session();
+    const after = applyDrawingSplit(before, preview);
+    this.session.set(after);
+    if (after.history !== before.history) {
+      this.changeSelection({ kind: 'section', id: preview.keepAssemblyIn ?? preview.panes[0].id });
+    }
+    this.closeSplit();
+  }
+
+  protected closeSplit(): void {
+    this.splitOpen.set(false);
+    afterNextRender(() => this.splitButton()?.nativeElement.focus(), { injector: this.injector });
+  }
+
   protected changeHistory(direction: DrawingHistoryDirection): void {
-    this.session.update(session => changeDrawingHistory(session, direction));
+    const before = this.session();
+    const after = changeDrawingHistory(before, direction);
+    if (after === before) return;
+    this.session.set(after);
+
+    const selected = this.selection();
+    if (!selected) return;
+    const { design, geometry } = this.drawing();
+    const exists = selected.kind === 'frame' ? design.root.id === selected.id
+      : selected.kind === 'section' ? geometry.sections.some(section => section.kind === 'leaf' && section.id === selected.id)
+      : geometry.dividers.some(divider => divider.id === selected.id);
+    if (!exists) this.clearSelection();
   }
 
   protected historyShortcut(event: KeyboardEvent): void {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey === event.metaKey) return;
+    if (this.splitOpen() || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey === event.metaKey) return;
     const target = event.target;
     if (target instanceof Element && (target.closest('input, textarea, select') ||
       (target instanceof HTMLElement && target.isContentEditable))) return;
@@ -277,7 +329,7 @@ export class DrawingPreview {
   }
 
   protected escape(): void {
-    if (!this.svg()?.cancelActiveDrag()) this.clearSelection();
+    if (!this.splitOpen() && !this.svg()?.cancelActiveDrag()) this.clearSelection();
   }
 
   private clearSelection(): void {
@@ -285,7 +337,7 @@ export class DrawingPreview {
   }
 
   protected clearOutside(event: MouseEvent): void {
-    if (!this.selection() || this.session().drag) return;
+    if (this.splitOpen() || !this.selection() || this.session().drag) return;
     const target = event.target;
     const inSelectionSurface = target instanceof Element && this.host.nativeElement.contains(target) &&
       target.closest('[data-drawing-surface], [data-drawing-picker], [data-drawing-edit]');
@@ -296,6 +348,7 @@ export class DrawingPreview {
     const id = (event.target as HTMLSelectElement).value;
     if (Object.hasOwn(samples, id)) {
       this.svg()?.cancelActiveDrag();
+      this.splitOpen.set(false);
       this.clearSelection();
       this.selected.set(id as SampleId);
     }
