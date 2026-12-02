@@ -1,5 +1,5 @@
-// الهدف: ربط عينات المحرّر بالسحب والالتقاط وتعديل القياسات من لوحة الخصائص.
-// Purpose: Connect editor samples to dragging, snapping, and dimension editing from the inspector.
+// الهدف: عرض عينات المحرّر وربط أدوات الرسم والخصائص والتراجع والإعادة بجلسة التحرير.
+// Purpose: Display editor samples and wire drawing, properties, and history controls to the edit session.
 
 import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, linkedSignal, signal, viewChild } from '@angular/core';
 import reference from '../../../../tests/fixtures/drawing-engine/v2-partial-divider.json';
@@ -9,8 +9,11 @@ import { deriveOpeningLayout } from '../../drawing-engine/geometry/derive-openin
 import type { SwingPanel } from '../../drawing-engine/model/assemblies';
 import type { DesignV2, LeafSection } from '../../drawing-engine/model/design-v2';
 import { readLayout } from '../../drawing-engine/serialization/layout-codec';
-import { changeDrawingDimension, changeDrawingDrag, createDrawingEditSession, displayedDrawing, displayedSnapGuide } from './drawing-edit-session';
-import type { DrawingDragAction } from './drawing-edit-session';
+import {
+  changeDrawingDimension, changeDrawingDrag, changeDrawingHistory, createDrawingEditSession,
+  displayedDrawing, displayedSnapGuide, drawingHistoryAvailability,
+} from './drawing-edit-session';
+import type { DrawingDragAction, DrawingHistoryDirection } from './drawing-edit-session';
 import { DrawingProperties } from './drawing-properties';
 import { sameDrawingSelection } from './drawing-selection';
 import type { DrawingSelection } from './drawing-selection';
@@ -168,7 +171,11 @@ type SampleId = keyof typeof samples;
 
 @Component({
   imports: [DrawingSvg, DrawingProperties],
-  host: { '(document:click)': 'clearOutside($event)', '(document:keydown.escape)': 'escape()' },
+  host: {
+    '(document:click)': 'clearOutside($event)',
+    '(document:keydown.escape)': 'escape()',
+    '(document:keydown)': 'historyShortcut($event)',
+  },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="page-heading">
@@ -185,6 +192,12 @@ type SampleId = keyof typeof samples;
         </select>
       </div>
     </header>
+    <div class="history-actions" role="group" aria-label="سجل التعديلات" data-drawing-edit>
+      <button type="button" class="btn btn-sm" [disabled]="!historyAvailability().undo"
+        aria-keyshortcuts="Control+Z Meta+Z" (click)="changeHistory('undo')">تراجع</button>
+      <button type="button" class="btn btn-sm" [disabled]="!historyAvailability().redo"
+        aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y Meta+Y" (click)="changeHistory('redo')">إعادة</button>
+    </div>
     <div class="drawing-feedback" role="status" [class.feedback-error]="feedback()?.kind === 'error'">
       {{ feedback()?.text ?? (snapGuide() ? 'التقاط محاذاة مؤقت.' : '') }}
     </div>
@@ -200,6 +213,7 @@ type SampleId = keyof typeof samples;
     .sample-choice { display: grid; gap: .25rem; max-inline-size: 100%; }
     label { font-size: .85rem; font-weight: 700; }
     select { inline-size: 100%; }
+    .history-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-end: .45rem; }
     .drawing-feedback { block-size: 2.3rem; color: #24565d; font-size: .9rem; font-weight: 650; line-height: 1.3; }
     .drawing-feedback.feedback-error { color: #a12f25; }
   `,
@@ -218,6 +232,7 @@ export class DrawingPreview {
   protected readonly feedback = computed(() => this.session().message);
   protected readonly snapGuide = computed(() => displayedSnapGuide(this.session()));
   protected readonly editingBlocked = computed(() => Boolean(this.session().drag));
+  protected readonly historyAvailability = computed(() => drawingHistoryAvailability(this.session()));
   protected readonly dimensionFeedback = computed(() => this.session().dimensionFeedback);
   private readonly svg = viewChild(DrawingSvg);
   protected readonly selection = signal<DrawingSelection | null>(null);
@@ -237,6 +252,28 @@ export class DrawingPreview {
 
   protected updateDrag(action: DrawingDragAction): void {
     this.session.update(session => changeDrawingDrag(session, action));
+  }
+
+  protected changeHistory(direction: DrawingHistoryDirection): void {
+    this.session.update(session => changeDrawingHistory(session, direction));
+  }
+
+  protected historyShortcut(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey === event.metaKey) return;
+    const target = event.target;
+    if (target instanceof Element && (target.closest('input, textarea, select') ||
+      (target instanceof HTMLElement && target.isContentEditable))) return;
+
+    const key = event.key.toLowerCase();
+    const arabicKey = /[\u0600-\u06ff]/.test(key);
+    const usesZ = key === 'z' || (arabicKey && event.code === 'KeyZ');
+    const usesY = key === 'y' || (arabicKey && event.code === 'KeyY');
+    if (!usesZ && !(usesY && !event.shiftKey)) return;
+
+    const direction = usesZ && !event.shiftKey ? 'undo' : 'redo';
+    if (!this.historyAvailability()[direction]) return;
+    event.preventDefault();
+    this.changeHistory(direction);
   }
 
   protected escape(): void {
