@@ -13,7 +13,7 @@ import type { DesignV2, LeafSection } from '../../drawing-engine/model/design-v2
 import { findSection } from '../../drawing-engine/model/section-tree';
 import { readLayout } from '../../drawing-engine/serialization/layout-codec';
 import {
-  applyDrawingSplit, changeDrawingDimension, changeDrawingDrag, changeDrawingHistory, createDrawingEditSession,
+  applyDrawingFullSpan, applyDrawingSplit, changeDrawingDimension, changeDrawingDrag, changeDrawingHistory, createDrawingEditSession,
   displayedDrawing, displayedSnapGuide, drawingHistoryAvailability,
 } from './drawing-edit-session';
 import type { DrawingDragAction, DrawingHistoryDirection } from './drawing-edit-session';
@@ -21,6 +21,8 @@ import { DrawingProperties } from './drawing-properties';
 import { sameDrawingSelection } from './drawing-selection';
 import type { DrawingSelection } from './drawing-selection';
 import type { DrawingDimensionEdit } from './drawing-dimension-edit';
+import type { DrawingFullSpanCommit } from './drawing-full-span';
+import { DrawingFullSpanControls } from './drawing-full-span-controls';
 import type { DrawingSplitPreview } from './drawing-split';
 import { DrawingSplitControls } from './drawing-split-controls';
 import { DrawingSvg } from './drawing-svg';
@@ -175,7 +177,7 @@ const samples = {
 type SampleId = keyof typeof samples;
 
 @Component({
-  imports: [DrawingSvg, DrawingProperties, DrawingSplitControls],
+  imports: [DrawingSvg, DrawingProperties, DrawingSplitControls, DrawingFullSpanControls],
   host: {
     '(document:click)': 'clearOutside($event)',
     '(document:keydown.escape)': 'escape()',
@@ -200,6 +202,8 @@ type SampleId = keyof typeof samples;
     <div class="drawing-actions" role="group" aria-label="أدوات المخطّط" data-drawing-edit>
       <button #splitButton type="button" class="btn btn-sm btn-primary" [disabled]="!splitTarget() || editingBlocked()"
         (click)="openSplit()">تقسيم الخانة</button>
+      <button #fullSpanButton type="button" class="btn btn-sm btn-outline" [disabled]="editingBlocked()"
+        (click)="openFullSpan()">قاطع كامل المدى</button>
       <button type="button" class="btn btn-sm" [disabled]="!historyAvailability().undo"
         aria-keyshortcuts="Control+Z Meta+Z" (click)="changeHistory('undo')">تراجع</button>
       <button type="button" class="btn btn-sm" [disabled]="!historyAvailability().redo"
@@ -209,11 +213,15 @@ type SampleId = keyof typeof samples;
       {{ feedback()?.text ?? (snapGuide() ? 'التقاط محاذاة مؤقت.' : '') }}
     </div>
     @let sample = drawing();
-    @if (splitOpen()) {
+    @if (activeTool() === 'split') {
       @if (splitTarget(); as target) {
         <workshop-drawing-split-controls data-drawing-edit [design]="sample.design" [target]="target"
-          (confirmed)="confirmSplit($event)" (cancelled)="closeSplit()"/>
+          (confirmed)="confirmSplit($event)" (cancelled)="closeTool()"/>
       }
+    }
+    @if (activeTool() === 'fullSpan') {
+      <workshop-drawing-full-span-controls data-drawing-edit [design]="sample.design" [geometry]="sample.geometry"
+        [initialScope]="splitTarget()?.id" (confirmed)="confirmFullSpan($event)" (cancelled)="closeTool()"/>
     }
     <workshop-drawing-svg class="with-properties" [geometry]="sample.geometry" [openings]="sample.openings"
       [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="changeSelection($event)" (dragAction)="updateDrag($event)">
@@ -249,8 +257,9 @@ export class DrawingPreview {
   protected readonly dimensionFeedback = computed(() => this.session().dimensionFeedback);
   private readonly svg = viewChild(DrawingSvg);
   private readonly splitButton = viewChild<ElementRef<HTMLButtonElement>>('splitButton');
+  private readonly fullSpanButton = viewChild<ElementRef<HTMLButtonElement>>('fullSpanButton');
   protected readonly selection = signal<DrawingSelection | null>(null);
-  protected readonly splitOpen = signal(false);
+  protected readonly activeTool = signal<'split' | 'fullSpan' | null>(null);
   protected readonly splitTarget = computed(() => {
     const selected = this.selection();
     if (selected?.kind !== 'section') return undefined;
@@ -277,7 +286,11 @@ export class DrawingPreview {
   }
 
   protected openSplit(): void {
-    if (this.splitTarget() && !this.editingBlocked()) this.splitOpen.set(true);
+    if (this.splitTarget() && !this.editingBlocked()) this.activeTool.set('split');
+  }
+
+  protected openFullSpan(): void {
+    if (!this.editingBlocked()) this.activeTool.set('fullSpan');
   }
 
   protected confirmSplit(preview: DrawingSplitPreview): void {
@@ -287,12 +300,22 @@ export class DrawingPreview {
     if (after.history !== before.history) {
       this.changeSelection({ kind: 'section', id: preview.keepAssemblyIn ?? preview.panes[0].id });
     }
-    this.closeSplit();
+    this.closeTool();
   }
 
-  protected closeSplit(): void {
-    this.splitOpen.set(false);
-    afterNextRender(() => this.splitButton()?.nativeElement.focus(), { injector: this.injector });
+  protected confirmFullSpan(preview: DrawingFullSpanCommit): void {
+    const before = this.session();
+    const after = applyDrawingFullSpan(before, preview);
+    this.session.set(after);
+    if (after.history !== before.history) this.changeSelection({ kind: 'divider', id: preview.dividerId });
+    this.closeTool();
+  }
+
+  protected closeTool(): void {
+    const tool = this.activeTool();
+    this.activeTool.set(null);
+    const button = tool === 'fullSpan' ? this.fullSpanButton : this.splitButton;
+    afterNextRender(() => button()?.nativeElement.focus(), { injector: this.injector });
   }
 
   protected changeHistory(direction: DrawingHistoryDirection): void {
@@ -311,7 +334,7 @@ export class DrawingPreview {
   }
 
   protected historyShortcut(event: KeyboardEvent): void {
-    if (this.splitOpen() || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey === event.metaKey) return;
+    if (this.activeTool() || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey === event.metaKey) return;
     const target = event.target;
     if (target instanceof Element && (target.closest('input, textarea, select') ||
       (target instanceof HTMLElement && target.isContentEditable))) return;
@@ -329,7 +352,7 @@ export class DrawingPreview {
   }
 
   protected escape(): void {
-    if (!this.splitOpen() && !this.svg()?.cancelActiveDrag()) this.clearSelection();
+    if (!this.activeTool() && !this.svg()?.cancelActiveDrag()) this.clearSelection();
   }
 
   private clearSelection(): void {
@@ -337,7 +360,7 @@ export class DrawingPreview {
   }
 
   protected clearOutside(event: MouseEvent): void {
-    if (this.splitOpen() || !this.selection() || this.session().drag) return;
+    if (this.activeTool() || !this.selection() || this.session().drag) return;
     const target = event.target;
     const inSelectionSurface = target instanceof Element && this.host.nativeElement.contains(target) &&
       target.closest('[data-drawing-surface], [data-drawing-picker], [data-drawing-edit]');
@@ -348,7 +371,7 @@ export class DrawingPreview {
     const id = (event.target as HTMLSelectElement).value;
     if (Object.hasOwn(samples, id)) {
       this.svg()?.cancelActiveDrag();
-      this.splitOpen.set(false);
+      this.activeTool.set(null);
       this.clearSelection();
       this.selected.set(id as SampleId);
     }
