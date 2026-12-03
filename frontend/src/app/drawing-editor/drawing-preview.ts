@@ -13,7 +13,8 @@ import type { DesignV2, Id, LeafSection } from '../../drawing-engine/model/desig
 import { findSection } from '../../drawing-engine/model/section-tree';
 import { readLayout } from '../../drawing-engine/serialization/layout-codec';
 import {
-  applyDrawingAlignment, applyDrawingFullSpan, applyDrawingSplit, changeDrawingDimension, changeDrawingDrag, changeDrawingHistory, createDrawingEditSession,
+  applyDrawingAlignment, applyDrawingFullSpan, applyDrawingRemoval, applyDrawingSplit,
+  changeDrawingDimension, changeDrawingDrag, changeDrawingHistory, createDrawingEditSession,
   displayedDrawing, displayedSnapGuide, drawingHistoryAvailability,
 } from './drawing-edit-session';
 import type { DrawingDragAction, DrawingHistoryDirection } from './drawing-edit-session';
@@ -23,6 +24,8 @@ import type { DrawingSelection } from './drawing-selection';
 import type { DrawingDimensionEdit } from './drawing-dimension-edit';
 import { DrawingAlignmentControls } from './drawing-alignment-controls';
 import type { DrawingAlignmentCommit } from './drawing-alignment';
+import { DrawingDividerRemovalControls } from './drawing-divider-removal-controls';
+import type { DrawingRemovalCommit } from './drawing-divider-removal';
 import type { DrawingFullSpanCommit } from './drawing-full-span';
 import { DrawingFullSpanControls } from './drawing-full-span-controls';
 import type { DrawingSplitPreview } from './drawing-split';
@@ -179,7 +182,10 @@ const samples = {
 type SampleId = keyof typeof samples;
 
 @Component({
-  imports: [DrawingSvg, DrawingProperties, DrawingSplitControls, DrawingFullSpanControls, DrawingAlignmentControls],
+  imports: [
+    DrawingSvg, DrawingProperties, DrawingSplitControls, DrawingFullSpanControls,
+    DrawingAlignmentControls, DrawingDividerRemovalControls,
+  ],
   host: {
     '(document:click)': 'clearOutside($event)',
     '(document:keydown.escape)': 'escape()',
@@ -231,12 +237,18 @@ type SampleId = keyof typeof samples;
           [dividerId]="target.id" (confirmed)="confirmAlignment($event)" (cancelled)="closeTool()"/>
       }
     }
+    @if (activeTool() === 'removal') {
+      @if (selection(); as target) {
+        <workshop-drawing-divider-removal-controls data-drawing-edit [design]="sample.design" [geometry]="sample.geometry"
+          [dividerId]="target.id" (confirmed)="confirmRemoval($event)" (cancelled)="closeTool()"/>
+      }
+    }
     <workshop-drawing-svg class="with-properties" [geometry]="sample.geometry" [openings]="sample.openings"
       [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="changeSelection($event)" (dragAction)="updateDrag($event)">
       <workshop-drawing-properties drawingProperties class="surface" [design]="sample.design" [geometry]="sample.geometry"
         [selection]="selection()" [editingBlocked]="editingBlocked()" [dimensionFeedback]="dimensionFeedback()"
         (selectionChange)="changeSelection($event)" (dimensionChange)="editDimension($event)"
-        (alignmentRequested)="openAlignment($event)"/>
+        (alignmentRequested)="openAlignment($event)" (removalRequested)="openRemoval($event)"/>
     </workshop-drawing-svg>
   `,
   styles: `
@@ -269,7 +281,7 @@ export class DrawingPreview {
   private readonly splitButton = viewChild<ElementRef<HTMLButtonElement>>('splitButton');
   private readonly fullSpanButton = viewChild<ElementRef<HTMLButtonElement>>('fullSpanButton');
   protected readonly selection = signal<DrawingSelection | null>(null);
-  protected readonly activeTool = signal<'split' | 'fullSpan' | 'alignment' | null>(null);
+  protected readonly activeTool = signal<'split' | 'fullSpan' | 'alignment' | 'removal' | null>(null);
   protected readonly splitTarget = computed(() => {
     const selected = this.selection();
     if (selected?.kind !== 'section') return undefined;
@@ -309,6 +321,12 @@ export class DrawingPreview {
     }
   }
 
+  protected openRemoval(dividerId: Id): void {
+    if (!this.editingBlocked() && sameDrawingSelection(this.selection(), { kind: 'divider', id: dividerId })) {
+      this.activeTool.set('removal');
+    }
+  }
+
   protected confirmSplit(preview: DrawingSplitPreview): void {
     const before = this.session();
     const after = applyDrawingSplit(before, preview);
@@ -332,11 +350,20 @@ export class DrawingPreview {
     this.closeTool();
   }
 
+  protected confirmRemoval(preview: DrawingRemovalCommit): void {
+    const before = this.session();
+    const after = applyDrawingRemoval(before, preview);
+    this.session.set(after);
+    if (after.history !== before.history) this.changeSelection({ kind: 'section', id: preview.selectionId });
+    this.closeTool();
+  }
+
   protected closeTool(): void {
     const tool = this.activeTool();
     this.activeTool.set(null);
     afterNextRender(() => {
       if (tool === 'alignment') this.properties()?.focusAlignmentAction();
+      else if (tool === 'removal') this.properties()?.focusRemovalAction();
       else if (tool === 'fullSpan') this.fullSpanButton()?.nativeElement.focus();
       else if (tool === 'split') this.splitButton()?.nativeElement.focus();
     }, { injector: this.injector });

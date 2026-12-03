@@ -12,6 +12,7 @@ import { drawingConstraintFeedback } from './drawing-constraint-feedback';
 import { applyDrawingDimension } from './drawing-dimension-edit';
 import type { DrawingDimensionEdit } from './drawing-dimension-edit';
 import type { DrawingAlignmentCommit } from './drawing-alignment';
+import type { DrawingRemovalCommit } from './drawing-divider-removal';
 import type { DrawingFullSpanCommit } from './drawing-full-span';
 import type { DrawingSplitPreview } from './drawing-split';
 
@@ -83,6 +84,11 @@ export function applyDrawingFullSpan(session: DrawingEditSession, preview: Drawi
 export function applyDrawingAlignment(session: DrawingEditSession, preview: DrawingAlignmentCommit): DrawingEditSession {
   const message = preview.operation === 'link' ? 'تم ربط القواطع.' : 'تم فكّ ارتباط القاطع.';
   return applyPreparedDrawing(session, preview, message, 'اتغيّر المخطّط. افتح أداة الربط من جديد وراجع المعاينة.');
+}
+
+export function applyDrawingRemoval(session: DrawingEditSession, preview: DrawingRemovalCommit): DrawingEditSession {
+  return applyPreparedDrawing(session, preview, 'تمت إزالة القاطع ودمج الجهتين.',
+    'اتغيّر المخطّط. افتح أداة الإزالة من جديد وراجع المعاينة.');
 }
 
 function applyPreparedDrawing(
