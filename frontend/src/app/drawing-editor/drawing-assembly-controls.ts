@@ -9,6 +9,8 @@ import type { DesignV2, LeafSection } from '../../drawing-engine/model/design-v2
 import { drawingAssemblyName, editableDrawingAssembly, reviewDrawingAssembly } from './drawing-assembly-edit';
 import type { DrawingAssemblyCommit, DrawingAssemblyConfiguration, OpeningDirection, OpeningEdge } from './drawing-assembly-edit';
 import { projectOpening } from './drawing-opening-view-model';
+import { DrawingSlidingControls } from './drawing-sliding-controls';
+import { startSlidingDraft } from './drawing-sliding-edit';
 
 type AssemblyKind = DrawingAssemblyConfiguration['kind'];
 interface OpeningForm {
@@ -21,6 +23,7 @@ interface OpeningForm {
 
 const openingTypes = [
   { kind: 'fixed', label: 'لوح ثابت' },
+  { kind: 'sliding', label: 'تجميعة سحّابة' },
   { kind: 'hinged', label: 'ضلفة مفصلية' },
   { kind: 'tilt', label: 'ضلفة قلّابة' },
   { kind: 'tiltTurn', label: 'ضلفة فتح وميل' },
@@ -34,10 +37,11 @@ const actionLabels = { add: 'اعتمد التجميعة', update: 'اعتمد �
 
 @Component({
   selector: 'workshop-drawing-assembly-controls',
-  imports: [Modal],
+  imports: [Modal, DrawingSlidingControls],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <workshop-modal [title]="target().assembly ? 'تعديل التجميعة' : 'تكوين الخانة'" (closed)="cancelled.emit()">
+    <workshop-modal [title]="target().assembly ? 'تعديل التجميعة' : 'تكوين الخانة'"
+      [wide]="form().kind === 'sliding'" (closed)="cancelled.emit()">
       <form class="form-stack" (submit)="apply($event)">
         @if (target().assembly) {
           <p class="current-assembly">التجميعة الحالية <strong>{{ currentName() }}</strong></p>
@@ -91,10 +95,25 @@ const actionLabels = { add: 'اعتمد التجميعة', update: 'اعتمد �
           </div>
         }
 
-        @if (thumbnail(); as drawing) {
+        @let plan = review();
+        <div [class.sliding-layout]="values.kind === 'sliding'">
+          @if (values.kind === 'sliding') {
+            @if (bounds(); as sectionBounds) {
+              <workshop-drawing-sliding-controls [bounds]="sectionBounds"
+                [draft]="slidingDraft()" (draftChange)="slidingDraft.set($event)"/>
+            }
+          }
+          @if (thumbnail(); as drawing) {
           <figure class="assembly-preview">
-            <figcaption>المعاينة من الداخل
-              <span>{{ drawing.opening?.descriptions?.join('، ') ?? 'خانة غير مكوّنة' }}</span>
+            <figcaption>
+              {{ values.kind === 'sliding' && plan?.kind === 'rejected' ? 'الخانة الحالية من الداخل' : 'المعاينة من الداخل' }}
+              <span>
+                @if (values.kind === 'sliding' && drawing.opening) {
+                  عدد الألواح {{ drawing.opening.panels.length }}
+                } @else {
+                  {{ drawing.opening?.descriptions?.join('، ') ?? 'خانة غير مكوّنة' }}
+                }
+              </span>
             </figcaption>
             <svg dir="ltr" [attr.viewBox]="drawing.viewBox" aria-hidden="true">
               <rect class="frame" x="0" y="0" [attr.width]="drawing.width" [attr.height]="drawing.height"/>
@@ -120,21 +139,23 @@ const actionLabels = { add: 'اعتمد التجميعة', update: 'اعتمد �
               }
             </svg>
           </figure>
-        }
-        @let plan = review();
-        @if (plan && plan.kind === 'rejected') {
-          <p class="assembly-error" role="status">{{ plan.message }}</p>
-        }
-        @if (needsConfirmation()) {
-          <label class="check-label assembly-warning">
-            <input #confirm id="assembly-confirm" type="checkbox" class="checkbox checkbox-sm"
-              [checked]="accepted()" (change)="accepted.set(confirm.checked)"/>
-            <span>{{ commit()?.intent === 'remove' ? 'أوافق على إزالة محتوى الخانة الحالي' : 'أوافق على استبدال محتوى الخانة الحالي' }}</span>
-          </label>
-        }
-        <div class="modal-action">
-          <button type="button" class="btn" (click)="cancelled.emit()">إلغاء</button>
-          <button type="submit" class="btn btn-primary" [disabled]="!readyToApply()">{{ submitLabel() }}</button>
+          }
+        </div>
+        <div class="assembly-actions" [class.sliding-actions]="values.kind === 'sliding'">
+          @if (plan && plan.kind === 'rejected') {
+            <p class="assembly-error" role="status">{{ plan.message }}</p>
+          }
+          @if (needsConfirmation()) {
+            <label class="check-label assembly-warning">
+              <input #confirm id="assembly-confirm" type="checkbox" class="checkbox checkbox-sm"
+                [checked]="accepted()" (change)="accepted.set(confirm.checked)"/>
+              <span>{{ commit()?.intent === 'remove' ? 'أوافق على إزالة محتوى الخانة الحالي' : 'أوافق على استبدال محتوى الخانة الحالي' }}</span>
+            </label>
+          }
+          <div class="modal-action">
+            <button type="button" class="btn" (click)="cancelled.emit()">إلغاء</button>
+            <button type="submit" class="btn btn-primary" [disabled]="!readyToApply()">{{ submitLabel() }}</button>
+          </div>
         </div>
       </form>
     </workshop-modal>
@@ -145,6 +166,7 @@ const actionLabels = { add: 'اعتمد التجميعة', update: 'اعتمد �
       padding: .55rem .75rem; color: #17374b; background: #edf5fa; border-inline-start: 3px solid #1e5878;
     }
     .form-grid { align-items: end; }
+    .sliding-layout { display: grid; gap: .85rem; align-items: start; }
     .assembly-preview { margin: 0; border: 1px solid #d4e0eb; border-radius: .65rem; overflow: hidden; }
     figcaption { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .25rem .75rem; padding: .55rem .75rem; font-weight: 750; }
     figcaption span { color: #24565d; font-size: .86rem; }
@@ -160,7 +182,17 @@ const actionLabels = { add: 'اعتمد التجميعة', update: 'اعتمد �
     .assembly-warning, .assembly-error { padding: .55rem .75rem; border-radius: .45rem; font-size: .88rem; }
     .assembly-warning { color: #813d20; background: #fff3e3; }
     .assembly-error { color: #8e2d24; background: #fff1ee; }
+    .assembly-actions { display: grid; gap: .6rem; }
+    .sliding-actions {
+      position: sticky; inset-block-end: 0; z-index: 1;
+      padding-block: .55rem; background: var(--color-base-100); border-block-start: 1px solid #d4e0eb;
+    }
     .modal-action { flex-wrap: wrap; margin-block-start: 0; }
+    @media (min-width: 740px) {
+      .sliding-layout { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+      .sliding-layout .assembly-preview { position: sticky; inset-block-start: .25rem; }
+      .sliding-layout svg { block-size: 16rem; }
+    }
     @media (max-width: 480px) { .assembly-preview svg { block-size: 8rem; } }
   `,
 })
@@ -176,9 +208,16 @@ export class DrawingAssemblyControls {
   protected readonly directions = directions;
   protected readonly currentName = computed(() => drawingAssemblyName(this.target().assembly));
   protected readonly form = linkedSignal(() => initialForm(editableDrawingAssembly(this.target().assembly)));
+  protected readonly bounds = computed(() => this.geometry().sections.find(item => item.id === this.target().id)?.bounds);
+  protected readonly slidingDraft = linkedSignal(() => {
+    const current = editableDrawingAssembly(this.target().assembly);
+    return current?.kind === 'sliding' ? current.draft : startSlidingDraft(this.bounds()?.widthTicks ?? 1);
+  });
 
   protected readonly review = computed(() => {
-    const configuration = configurationFrom(this.form());
+    const form = this.form();
+    const configuration: DrawingAssemblyConfiguration | undefined = form.kind === 'sliding'
+      ? { kind: 'sliding', draft: this.slidingDraft() } : configurationFrom(form);
     return configuration && reviewDrawingAssembly(this.design(), this.geometry(), this.target().id, configuration);
   });
   protected readonly commit = computed(() => {
@@ -202,7 +241,7 @@ export class DrawingAssemblyControls {
   protected readonly thumbnail = computed(() => {
     const geometry = this.geometry();
     const id = this.target().id;
-    const bounds = geometry.sections.find(item => item.id === id)?.bounds;
+    const bounds = this.bounds();
     if (!bounds) return undefined;
     const { leftTicks, topTicks, widthTicks, heightTicks } = bounds;
     const scale = 230 / Math.max(widthTicks, heightTicks);
@@ -251,6 +290,7 @@ function initialForm(current: DrawingAssemblyConfiguration | undefined): Opening
   if (!current || current.kind === 'empty') return defaults;
   switch (current.kind) {
     case 'fixed': return { ...defaults, kind: current.kind };
+    case 'sliding': return { ...defaults, kind: current.kind };
     case 'hinged': return { ...defaults, ...current };
     case 'tilt': return { ...defaults, kind: current.kind, pivotEdge: current.pivotEdge, tiltSwing: current.swing };
     case 'tiltTurn': return { kind: current.kind, hingeEdge: current.hingeEdge, pivotEdge: current.tiltPivotEdge,
@@ -266,6 +306,7 @@ function configurationFrom(form: OpeningForm): DrawingAssemblyConfiguration | un
     case 'hinged': return { kind, hingeEdge, swing };
     case 'tilt': return { kind, pivotEdge, swing: tiltSwing };
     case 'tiltTurn': return { kind, hingeEdge, tiltPivotEdge: pivotEdge, turnSwing: swing, tiltSwing };
+    case 'sliding':
     case '': return undefined;
   }
 }
