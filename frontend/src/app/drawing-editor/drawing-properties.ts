@@ -21,7 +21,8 @@ type SpanLock = { readonly field: DrawingSpanField; readonly locked: boolean };
 type PropertyRow =
   | { readonly label: string; readonly value: string; readonly ticks?: never; readonly field?: never }
   | { readonly label: string; readonly ticks: Ticks; readonly field?: DrawingDimensionField;
-    readonly restriction?: MeasurementRestriction; readonly lock?: SpanLock; readonly frameField?: DrawingSpanField };
+    readonly restriction?: MeasurementRestriction; readonly lock?: SpanLock;
+    readonly frameShortcut?: { readonly field: DrawingSpanField; readonly inherited: boolean } };
 
 const swingNames = { hinged: 'تجميعة مفصلية', tilt: 'تجميعة قلّابة', tiltTurn: 'تجميعة فتح وميل' };
 
@@ -122,15 +123,17 @@ function assemblyName(section: Section): string {
                         <p class="measure-hint">قياس القسم ككل.</p>
                       }
                     }
-                    @if (row.frameField; as field) {
-                      @let dimension = field === 'width' ? 'عرض' : 'ارتفاع';
-                      @if (row.lock?.locked) {
-                        <p class="measure-hint">لتغيير {{ dimension }} الإطار، فكّ تثبيت هالقياس أولاً.</p>
-                      } @else {
-                        <p class="measure-hint">{{ dimension }} هالخانة بيتغيّر مع {{ dimension }} الإطار.</p>
+                    @if (row.frameShortcut; as shortcut) {
+                      @let dimension = shortcut.field === 'width' ? 'عرض' : 'ارتفاع';
+                      @if (shortcut.inherited) {
+                        @if (row.lock?.locked) {
+                          <p class="measure-hint">لتغيير {{ dimension }} الإطار، فكّ تثبيت هالقياس أولاً.</p>
+                        } @else {
+                          <p class="measure-hint">{{ dimension }} هالخانة بيتغيّر مع {{ dimension }} الإطار.</p>
+                        }
                       }
                       <button class="btn btn-ghost btn-sm frame-dimension-link" type="button"
-                        [disabled]="editingBlocked()" (click)="openFrameDimension($event, field)">
+                        [disabled]="editingBlocked()" (click)="openFrameDimension($event, shortcut.field)">
                         تعديل {{ dimension }} الإطار
                       </button>
                     }
@@ -338,10 +341,12 @@ export class DrawingProperties {
 
     function spanRow(label: string, axis: Axis, field: DrawingSpanField, ticks: Ticks): PropertyRow {
       const locked = section.fixedSpan?.[axis] !== undefined;
-      const frameField = location && !compound && !findSectionResizeParent(design.root, location, axis) ? field : undefined;
-      const kind = locked ? 'locked' : compound ? 'scope' : frameField ? 'frame' : undefined;
+      const frameShortcut = location && !compound
+        ? { field, inherited: !findSectionResizeParent(design.root, location, axis) }
+        : undefined;
+      const kind = locked ? 'locked' : compound ? 'scope' : frameShortcut?.inherited ? 'frame' : undefined;
       return {
-        label, ticks, frameField, field: kind ? undefined : field,
+        label, ticks, frameShortcut, field: kind ? undefined : field,
         restriction: kind ? { kind, field } : undefined,
         lock: { field, locked },
       };
