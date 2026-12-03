@@ -21,7 +21,7 @@ type SpanLock = { readonly field: DrawingSpanField; readonly locked: boolean };
 type PropertyRow =
   | { readonly label: string; readonly value: string; readonly ticks?: never; readonly field?: never }
   | { readonly label: string; readonly ticks: Ticks; readonly field?: DrawingDimensionField;
-    readonly restriction?: MeasurementRestriction; readonly lock?: SpanLock };
+    readonly restriction?: MeasurementRestriction; readonly lock?: SpanLock; readonly frameField?: DrawingSpanField };
 
 const swingNames = { hinged: 'تجميعة مفصلية', tilt: 'تجميعة قلّابة', tiltTurn: 'تجميعة فتح وميل' };
 
@@ -118,16 +118,21 @@ function assemblyName(section: Section): string {
                     @if (row.restriction; as blocked) {
                       @if (blocked.kind === 'locked') {
                         <p class="measure-hint">هالقياس مثبّت وبيضل على قيمته.</p>
-                      } @else if (blocked.kind === 'frame') {
-                        @let dimension = blocked.field === 'width' ? 'عرض' : 'ارتفاع';
-                        <p class="measure-hint">{{ dimension }} هالخانة بيتغيّر مع {{ dimension }} الإطار.</p>
-                        <button class="btn btn-ghost btn-sm frame-dimension-link" type="button"
-                          [disabled]="editingBlocked()" (click)="openFrameDimension($event, blocked.field)">
-                          تعديل {{ dimension }} الإطار
-                        </button>
-                      } @else {
+                      } @else if (blocked.kind === 'scope') {
                         <p class="measure-hint">قياس القسم ككل.</p>
                       }
+                    }
+                    @if (row.frameField; as field) {
+                      @let dimension = field === 'width' ? 'عرض' : 'ارتفاع';
+                      @if (row.lock?.locked) {
+                        <p class="measure-hint">لتغيير {{ dimension }} الإطار، فكّ تثبيت هالقياس أولاً.</p>
+                      } @else {
+                        <p class="measure-hint">{{ dimension }} هالخانة بيتغيّر مع {{ dimension }} الإطار.</p>
+                      }
+                      <button class="btn btn-ghost btn-sm frame-dimension-link" type="button"
+                        [disabled]="editingBlocked()" (click)="openFrameDimension($event, field)">
+                        تعديل {{ dimension }} الإطار
+                      </button>
                     }
                     @if (row.lock; as lock) {
                       <button type="button" class="btn btn-ghost btn-sm span-lock-action"
@@ -323,12 +328,7 @@ export class DrawingProperties {
     const location = option.kind === 'section' ? findSection(design.root, option.id) : undefined;
     if (option.kind === 'section' && !location) return null;
     const section = location?.section ?? design.root;
-    const restriction = (axis: Axis, field: DrawingSpanField): MeasurementRestriction | undefined => {
-      if (section.fixedSpan?.[axis] !== undefined) return { kind: 'locked', field };
-      if (option.kind === 'section' && section.kind === 'split') return { kind: 'scope', field };
-      if (location && !findSectionResizeParent(design.root, location, axis)) return { kind: 'frame', field };
-      return undefined;
-    };
+    const compound = option.kind === 'section' && section.kind === 'split';
     const rows: PropertyRow[] = [
       spanRow('العرض', 'x', 'width', bounds.widthTicks),
       spanRow('الارتفاع', 'y', 'height', bounds.heightTicks),
@@ -337,8 +337,14 @@ export class DrawingProperties {
     return { title: option.label, rows };
 
     function spanRow(label: string, axis: Axis, field: DrawingSpanField, ticks: Ticks): PropertyRow {
-      const blocked = restriction(axis, field);
-      return { label, ticks, field: blocked ? undefined : field, restriction: blocked, lock: { field, locked: blocked?.kind === 'locked' } };
+      const locked = section.fixedSpan?.[axis] !== undefined;
+      const frameField = location && !compound && !findSectionResizeParent(design.root, location, axis) ? field : undefined;
+      const kind = locked ? 'locked' : compound ? 'scope' : frameField ? 'frame' : undefined;
+      return {
+        label, ticks, frameField, field: kind ? undefined : field,
+        restriction: kind ? { kind, field } : undefined,
+        lock: { field, locked },
+      };
     }
   });
 
