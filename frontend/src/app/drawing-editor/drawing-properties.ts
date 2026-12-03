@@ -3,10 +3,11 @@
 
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, ElementRef, inject, Injector, input, linkedSignal, output, viewChild } from '@angular/core';
 import type { LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
-import type { Axis, DesignV2, Id, Section, Ticks } from '../../drawing-engine/model/design-v2';
+import type { Axis, DesignV2, Id, LeafSection, Ticks } from '../../drawing-engine/model/design-v2';
 import { findSection } from '../../drawing-engine/model/section-tree';
 import { findSectionResizeParent } from '../../drawing-engine/operations/resize-section';
 import { drawingDividerLabel } from './drawing-alignment';
+import { drawingAssemblyName } from './drawing-assembly-edit';
 import { drawingFullSpanScopes } from './drawing-full-span';
 import { sameDrawingSelection } from './drawing-selection';
 import type { DrawingSelection } from './drawing-selection';
@@ -23,19 +24,6 @@ type PropertyRow =
   | { readonly label: string; readonly ticks: Ticks; readonly field?: DrawingDimensionField;
     readonly restriction?: MeasurementRestriction; readonly lock?: SpanLock;
     readonly frameShortcut?: { readonly field: DrawingSpanField; readonly inherited: boolean } };
-
-const swingNames = { hinged: 'تجميعة مفصلية', tilt: 'تجميعة قلّابة', tiltTurn: 'تجميعة فتح وميل' };
-
-function assemblyName(section: Section): string {
-  const assembly = section.kind === 'leaf' ? section.assembly : null;
-  if (!assembly) return 'غير مكوّنة';
-  if (assembly.kind === 'fixed') return 'لوح ثابت';
-  if (assembly.kind === 'sliding') return 'تجميعة سحّابة';
-
-  const mechanisms = new Set(assembly.panels.map(({ panel }) => panel.kind).filter(kind => kind !== 'fixed'));
-  const [kind] = mechanisms;
-  return mechanisms.size === 1 ? swingNames[kind] : 'تجميعة بأنواع فتح متعددة';
-}
 
 @Component({
   selector: 'workshop-drawing-properties',
@@ -158,6 +146,12 @@ function assemblyName(section: Section): string {
               }
             }
           </dl>
+          @if (item.assemblyTarget; as section) {
+            <button #assemblyButton type="button" class="btn btn-outline btn-sm assembly-action" data-drawing-edit
+              aria-haspopup="dialog" [disabled]="editingBlocked()" (click)="assemblyRequested.emit(section.id)">
+              {{ section.assembly ? 'تعديل التجميعة' : 'تكوين الخانة' }}
+            </button>
+          }
           @if (alignmentDivider(); as divider) {
             <div class="divider-actions" data-drawing-edit>
               <button #alignmentButton type="button" class="btn btn-outline btn-sm alignment-action"
@@ -205,6 +199,7 @@ function assemblyName(section: Section): string {
     .frame-dimension-link, .span-lock-action { color: #24565d; min-block-size: 44px; padding-inline: 0; }
     .span-lock-action { display: block; }
     .divider-actions { display: flex; flex-wrap: wrap; gap: .35rem; margin-block-start: .45rem; }
+    .assembly-action { margin-block-start: .45rem; }
     .removal-action { color: #8e3324; }
     .measure-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45rem; align-items: center; }
     .measure-form :is(input, button) { min-block-size: 44px; }
@@ -224,6 +219,7 @@ export class DrawingProperties {
   readonly spanLockChange = output<DrawingSpanLockEdit>();
   readonly alignmentRequested = output<Id>();
   readonly removalRequested = output<Id>();
+  readonly assemblyRequested = output<Id>();
   readonly dimensionFeedback = input<DrawingDimensionFeedback>();
   readonly spanLockFeedback = input<DrawingSpanLockFeedback>();
   readonly editingBlocked = input(false);
@@ -236,6 +232,7 @@ export class DrawingProperties {
   private readonly injector = inject(Injector);
   private readonly alignmentButton = viewChild<ElementRef<HTMLButtonElement>>('alignmentButton');
   private readonly removalButton = viewChild<ElementRef<HTMLButtonElement>>('removalButton');
+  private readonly assemblyButton = viewChild<ElementRef<HTMLButtonElement>>('assemblyButton');
   private readonly picker = viewChild<ElementRef<HTMLSelectElement>>('picker');
   protected readonly drafts = linkedSignal({
     source: () => ({ selection: this.selection(), blocked: this.editingBlocked(), rows: this.details()?.rows ?? [] }),
@@ -307,7 +304,12 @@ export class DrawingProperties {
     (this.removalButton() ?? this.picker())?.nativeElement.focus();
   }
 
-  protected readonly details = computed(() => {
+  focusAssemblyAction(): void {
+    this.assemblyButton()?.nativeElement.focus();
+  }
+
+  protected readonly details = computed<{ readonly title: string; readonly rows: readonly PropertyRow[];
+    readonly assemblyTarget?: LeafSection } | null>(() => {
     const option = this.selectedOption();
     if (!option) return null;
     const geometry = this.geometry();
@@ -336,8 +338,9 @@ export class DrawingProperties {
       spanRow('العرض', 'x', 'width', bounds.widthTicks),
       spanRow('الارتفاع', 'y', 'height', bounds.heightTicks),
     ];
-    if (option.kind === 'section' && section.kind === 'leaf') rows.push({ label: 'التجميعة', value: assemblyName(section) });
-    return { title: option.label, rows };
+    const assemblyTarget = option.kind === 'section' && section.kind === 'leaf' ? section : undefined;
+    if (assemblyTarget) rows.push({ label: 'التجميعة', value: drawingAssemblyName(assemblyTarget.assembly) });
+    return { title: option.label, rows, assemblyTarget };
 
     function spanRow(label: string, axis: Axis, field: DrawingSpanField, ticks: Ticks): PropertyRow {
       const locked = section.fixedSpan?.[axis] !== undefined;

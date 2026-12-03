@@ -12,6 +12,7 @@ import { drawingConstraintFeedback } from './drawing-constraint-feedback';
 import { applyDrawingDimension } from './drawing-dimension-edit';
 import type { DrawingDimensionEdit } from './drawing-dimension-edit';
 import type { DrawingAlignmentCommit } from './drawing-alignment';
+import type { DrawingAssemblyCommit } from './drawing-assembly-edit';
 import type { DrawingRemovalCommit } from './drawing-divider-removal';
 import { applyDrawingSpanLock } from './drawing-span-lock';
 import type { DrawingSpanLockEdit } from './drawing-span-lock';
@@ -98,6 +99,17 @@ export function applyDrawingAlignment(session: DrawingEditSession, preview: Draw
 export function applyDrawingRemoval(session: DrawingEditSession, preview: DrawingRemovalCommit): DrawingEditSession {
   return applyPreparedDrawing(session, preview, 'تمت إزالة القاطع ودمج الجهتين.',
     'اتغيّر المخطّط. افتح أداة الإزالة من جديد وراجع المعاينة.');
+}
+
+export function applyDrawingAssembly(session: DrawingEditSession, preview: DrawingAssemblyCommit): DrawingEditSession {
+  const messages = {
+    add: 'تم تكوين الخانة.',
+    update: 'تم تعديل التجميعة.',
+    replace: 'تم استبدال التجميعة.',
+    remove: 'تمت إزالة التجميعة.',
+  };
+  return applyPreparedDrawing(session, preview, messages[preview.intent],
+    'اتغيّر المخطّط. افتح نافذة التجميعة من جديد وراجع المعاينة.');
 }
 
 function applyPreparedDrawing(
