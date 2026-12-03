@@ -1,5 +1,5 @@
-// الهدف: تجهيز تجميعة مفردة ومعرّفاتها والتحقق من الإضافة والتعديل والاستبدال والإزالة.
-// Purpose: Prepare single-panel assemblies and validate adding, editing, replacing, or removing them.
+// الهدف: تجهيز التجميعات ومعرّفاتها وفحص إضافتها أو تعديلها أو استبدالها أو إزالتها.
+// Purpose: Prepare assemblies and validate adding, editing, replacing, or removing them.
 
 import type { Bounds, LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
 import type { Assembly, HingedSash, SwingPanel } from '../../drawing-engine/model/assemblies';
@@ -7,6 +7,8 @@ import type { DesignV2, Id } from '../../drawing-engine/model/design-v2';
 import { findSection, sectionElementIds } from '../../drawing-engine/model/section-tree';
 import { snapshotKey } from '../../drawing-engine/model/snapshot';
 import { setAssembly } from '../../drawing-engine/operations/set-assembly';
+import { prepareSlidingAssembly, readSlidingDraft, slidingAssemblyRejection } from './drawing-sliding-edit';
+import type { SlidingDraft } from './drawing-sliding-edit';
 
 export type OpeningEdge = HingedSash['hingeEdge'];
 export type OpeningDirection = HingedSash['swing'];
@@ -14,6 +16,7 @@ export type OpeningDirection = HingedSash['swing'];
 export type DrawingAssemblyConfiguration =
   | { readonly kind: 'empty' }
   | { readonly kind: 'fixed' }
+  | { readonly kind: 'sliding'; readonly draft: SlidingDraft }
   | { readonly kind: 'hinged'; readonly hingeEdge: OpeningEdge; readonly swing: OpeningDirection }
   | { readonly kind: 'tilt'; readonly pivotEdge: OpeningEdge; readonly swing: OpeningDirection }
   | { readonly kind: 'tiltTurn'; readonly hingeEdge: OpeningEdge; readonly tiltPivotEdge: OpeningEdge;
@@ -44,6 +47,7 @@ export function drawingAssemblyName(assembly: Assembly | null): string {
 export function editableDrawingAssembly(assembly: Assembly | null): DrawingAssemblyConfiguration | undefined {
   if (!assembly) return { kind: 'empty' };
   if (assembly.kind === 'fixed') return { kind: 'fixed' };
+  if (assembly.kind === 'sliding') return { kind: 'sliding', draft: readSlidingDraft(assembly) };
   if (assembly.kind !== 'swing' || assembly.panels.length !== 1) return undefined;
   const { id: _id, ...configuration } = assembly.panels[0].panel;
   return configuration.kind === 'fixed' ? undefined : configuration;
@@ -61,29 +65,42 @@ export function reviewDrawingAssembly(
 
   const sameKind = existing?.kind === configuration.kind;
   const current = section.assembly;
+  const allocate = assemblyIdAllocator(design);
+  const sliding = configuration.kind === 'sliding'
+    ? prepareSlidingAssembly(configuration.draft, current?.kind === 'sliding' ? current.id : allocate(), allocate)
+    : undefined;
+  if (sliding?.kind === 'rejected') return sliding;
   const assembly = configuration.kind === 'empty' ? null
-    : buildAssembly(design, bounds, configuration, sameKind ? current : null);
+    : configuration.kind === 'sliding' ? sliding!.assembly
+      : buildSinglePanelAssembly(bounds, configuration, sameKind ? current : null, allocate);
+  if (current && assembly && snapshotKey(current) === snapshotKey(assembly)) return { kind: 'unchanged' };
   const checked = setAssembly(design, { sectionId, assembly });
   if (checked.kind === 'unchanged') return checked;
   if (checked.kind === 'rejected') {
-    return { kind: 'rejected', message: 'تعذّر اعتماد هالتجميعة. راجع نوع الفتح واتجاهاته.' };
+    const message = sliding && checked.error.code === 'INVALID_ASSEMBLY'
+      ? slidingAssemblyRejection(checked.error.elementId, sliding.panelNumbers)
+      : 'تعذّر اعتماد هالتجميعة. راجع نوع الفتح واتجاهاته.';
+    return { kind: 'rejected', message };
   }
   const intent = assembly === null ? 'remove' : !current ? 'add' : sameKind ? 'update' : 'replace';
   return { kind: 'ready', commit: { base: design, design: checked.design, intent } };
 }
 
-function buildAssembly(
-  design: DesignV2, bounds: Bounds, configuration: Exclude<DrawingAssemblyConfiguration, { kind: 'empty' }>, current: Assembly | null,
-): Assembly {
+function assemblyIdAllocator(design: DesignV2): () => Id {
   const used = new Set([...sectionElementIds(design.root), ...design.alignmentGroups.map(group => group.id)]);
   let serial = 0;
-  function allocate(): Id {
+  return () => {
     let id: Id;
     do { id = 'assembly-edit-' + ++serial; } while (used.has(id));
     used.add(id);
     return id;
-  }
+  };
+}
 
+function buildSinglePanelAssembly(
+  bounds: Bounds, configuration: Exclude<DrawingAssemblyConfiguration, { kind: 'empty' | 'sliding' }>,
+  current: Assembly | null, allocate: () => Id,
+): Assembly {
   const id = current?.id ?? allocate();
   if (configuration.kind === 'fixed') {
     const panelId = current?.kind === 'fixed' ? current.panel.id : allocate();

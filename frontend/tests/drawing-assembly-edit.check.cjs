@@ -1,5 +1,5 @@
-// الهدف: فحص التكوين المفرد واتجاهات الفتح والمعرّفات والتراجع عن الاستبدال أو الإزالة.
-// Purpose: Verify single-panel configurations, physical opening directions, IDs, and history.
+// الهدف: فحص التجميعات واتجاهات الفتح ومسارات السحّاب ودقة المواضع والتاريخ.
+// Purpose: Verify assembly configurations, opening directions, sliding tracks, precision, and history.
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
@@ -7,6 +7,8 @@ const reference = require('../../tests/fixtures/drawing-engine/v2-partial-divide
 const { deriveLayout } = require('../dist/drawing-viewer/drawing-engine/geometry/derive-layout.js');
 const { deriveOpeningLayout } = require('../dist/drawing-viewer/drawing-engine/geometry/derive-opening-layout.js');
 const { findSection, sectionElementIds } = require('../dist/drawing-viewer/drawing-engine/model/section-tree.js');
+const { parseDrawingMeasurement } = require('../dist/drawing-viewer/app/drawing-editor/drawing-measure-input.js');
+const { readSlidingDraft, startSlidingDraft } = require('../dist/drawing-viewer/app/drawing-editor/drawing-sliding-edit.js');
 const {
   drawingAssemblyName, editableDrawingAssembly, reviewDrawingAssembly,
 } = require('../dist/drawing-viewer/app/drawing-editor/drawing-assembly-edit.js');
@@ -69,7 +71,7 @@ test('replacement and removal are independently reversible, including an existin
   const design = sample();
   const original = section(design, 'right-bottom').assembly;
   assert.equal(drawingAssemblyName(original), 'تجميعة سحّابة');
-  assert.equal(editableDrawingAssembly(original), undefined);
+  assert.equal(editableDrawingAssembly(original).kind, 'sliding');
   const initial = createDrawingEditSession(design);
   const replacement = review(design, 'right-bottom', { kind: 'fixed' });
   assert.equal(replacement.commit.intent, 'replace');
@@ -109,4 +111,72 @@ test('new assemblies allocate independent IDs and a stale or invalid target cann
   const rejected = applyDrawingAssembly(resized, first);
   assert.equal(rejected.history, resized.history);
   assert.match(rejected.message.text, /اتغيّر المخطّط/);
+});
+
+test('sliding edits keep exact positions, track depth, assembly IDs and existing panel IDs', () => {
+  const design = sample();
+  const original = section(design, 'right-bottom').assembly;
+  const existing = readSlidingDraft(original);
+  assert.equal(review(design, 'right-bottom', { kind: 'sliding', draft: existing }).kind, 'unchanged');
+  const normalized = { ...existing, panels: existing.panels.map((panel, index) => ({
+    ...panel, start: index === 0 ? '٠٫٠٠' : '50.000000',
+  })) };
+  assert.equal(review(design, 'right-bottom', { kind: 'sliding', draft: normalized }).kind, 'unchanged');
+
+  const changed = { ...existing, tracks: [...existing.tracks].reverse(),
+    panels: existing.panels.map((panel, index) => index === 0 ? { ...panel, end: '٦٠٫٠٠٠٠٠١' } : panel) };
+  const result = review(design, 'right-bottom', { kind: 'sliding', draft: changed });
+  assert.equal(result.commit.intent, 'update');
+  const edited = section(result.commit.design, 'right-bottom').assembly;
+  assert.equal(edited.id, original.id);
+  assert.deepEqual(edited.tracks, [...original.tracks].reverse());
+  assert.deepEqual(edited.panels.map(item => item.panel), original.panels.map(item => item.panel));
+  assert.equal(edited.panels[0].endTicks, 60_000_001);
+  assert.equal(original.panels[0].endTicks, 60_000_000);
+  assert.deepEqual(deriveLayout(result.commit.design), deriveLayout(design));
+  const applied = applyDrawingAssembly(createDrawingEditSession(design), result.commit);
+  assert.equal(applied.history.snapshots.length, 2);
+  assert.equal(displayedDrawing(changeDrawingHistory(applied, 'undo')), design);
+});
+
+test('a vertical sliding assembly accepts several tracks, an independent fixed pane and separately chosen directions', () => {
+  const design = emptyDoor();
+  const initial = startSlidingDraft(design.extent.heightTicks);
+  const thirdTrack = { key: 'third-track' };
+  const fixed = { key: 'third-panel', kind: 'fixed', direction: 'both', trackKey: null, start: '35.000001', end: '150' };
+  const draft = { ...initial, axis: 'y',
+    tracks: [...initial.tracks, thirdTrack], panels: [initial.panels[1], fixed, initial.panels[0]] };
+  const result = review(design, design.root.id, { kind: 'sliding', draft });
+  assert.equal(result.kind, 'ready');
+  const { assembly } = result.commit.design.root;
+  assert.equal(assembly.kind, 'sliding');
+  assert.equal(assembly.axis, 'y');
+  assert.equal(assembly.tracks.length, 3);
+  assert.deepEqual(assembly.panels.map(item => [item.startTicks, item.endTicks]), [
+    [0, 105_000_000], [35_000_001, 150_000_000], [105_000_000, 210_000_000],
+  ]);
+  assert.deepEqual(assembly.panels.map(item => item.panel.direction), ['positive', undefined, 'negative']);
+  assert.equal(assembly.panels[1].panel.trackId, undefined);
+  const geometry = open(result.commit.design, design.root.id);
+  assert.equal(geometry.panels[1].bounds.topTicks, 35_000_001);
+  assert.equal(geometry.panels[1].bounds.widthTicks, 90_000_000);
+  const ids = sectionElementIds(result.commit.design.root);
+  assert.equal(ids.length, new Set(ids).size);
+});
+
+test('sliding edits reject gaps, overflow, invalid track references, and overlap on the same track', () => {
+  const design = sample();
+  const draft = readSlidingDraft(section(design, 'right-bottom').assembly);
+  const editSecond = change => review(design, 'right-bottom', {
+    kind: 'sliding', draft: { ...draft, panels: [draft.panels[0], { ...draft.panels[1], ...change }] },
+  });
+  assert.match(editSecond({ trackKey: draft.panels[0].trackKey }).message, /نفس المسار/);
+  assert.match(editSecond({ start: '61' }).message, /تغطّي الخانة بالكامل/);
+  assert.match(editSecond({ end: '111' }).message, /ضمن حدودها/);
+  assert.match(editSecond({ trackKey: 'missing' }).message, /مساراً موجوداً للوح 2/);
+  assert.match(editSecond({ kind: 'fixed' }).message, /ضلفة متحرّكة/);
+  assert.match(editSecond({ start: '10.0000001' }).message, /ست منازل عشرية/);
+  assert.equal(parseDrawingMeasurement('٠').kind, 'invalid');
+  assert.deepEqual(parseDrawingMeasurement('٠٫٠', { allowZero: true }), { kind: 'parsed', ticks: 0 });
+  assert.equal(section(design, 'right-bottom').assembly.panels[1].startTicks, 50_000_000);
 });

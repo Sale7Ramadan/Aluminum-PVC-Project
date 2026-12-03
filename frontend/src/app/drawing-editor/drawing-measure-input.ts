@@ -35,7 +35,7 @@ export const measureInputMessages: Readonly<Record<MeasurementError, string>> = 
   range: 'أدخل قياساً أكبر من صفر وحتى 10000 سم.',
 };
 
-export function parseDrawingMeasurement(text: string): MeasureInputResult {
+export function parseDrawingMeasurement(text: string, { allowZero = false }: { readonly allowZero?: boolean } = {}): MeasureInputResult {
   const clean = text.trim();
   if (!clean) return { kind: 'invalid', reason: 'empty' };
   const normalized = clean
@@ -51,5 +51,6 @@ export function parseDrawingMeasurement(text: string): MeasureInputResult {
   if (whole.length > String(MAX_FRAME_TICKS / TICKS_PER_CM).length) return { kind: 'invalid', reason: 'range' };
 
   const ticks = Number(whole) * TICKS_PER_CM + Number(decimal.padEnd(DECIMAL_PLACES, '0'));
-  return ticks > 0 && ticks <= MAX_FRAME_TICKS ? { kind: 'parsed', ticks } : { kind: 'invalid', reason: 'range' };
+  const minimum = allowZero ? 0 : 1;
+  return ticks >= minimum && ticks <= MAX_FRAME_TICKS ? { kind: 'parsed', ticks } : { kind: 'invalid', reason: 'range' };
 }
