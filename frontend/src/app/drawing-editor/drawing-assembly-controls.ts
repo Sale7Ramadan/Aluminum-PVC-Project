@@ -11,6 +11,8 @@ import type { DrawingAssemblyCommit, DrawingAssemblyConfiguration, OpeningDirect
 import { projectOpening } from './drawing-opening-view-model';
 import { DrawingSlidingControls } from './drawing-sliding-controls';
 import { startSlidingDraft } from './drawing-sliding-edit';
+import { DrawingSwingControls } from './drawing-swing-controls';
+import { startSwingDraft } from './drawing-swing-edit';
 
 type AssemblyKind = DrawingAssemblyConfiguration['kind'];
 interface OpeningForm {
@@ -25,6 +27,7 @@ const openingTypes = [
   { kind: 'fixed', label: 'لوح ثابت' },
   { kind: 'sliding', label: 'تجميعة سحّابة' },
   { kind: 'hinged', label: 'ضلفة مفصلية' },
+  { kind: 'swing', label: 'تجميعة مفصلية بعدّة عناصر' },
   { kind: 'tilt', label: 'ضلفة قلّابة' },
   { kind: 'tiltTurn', label: 'ضلفة فتح وميل' },
 ] as const;
@@ -37,16 +40,17 @@ const actionLabels = { add: 'اعتمد التجميعة', update: 'اعتمد �
 
 @Component({
   selector: 'workshop-drawing-assembly-controls',
-  imports: [Modal, DrawingSlidingControls],
+  imports: [Modal, DrawingSlidingControls, DrawingSwingControls],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    @let values = form();
+    @let distributed = values.kind === 'sliding' || values.kind === 'swing';
     <workshop-modal [title]="target().assembly ? 'تعديل التجميعة' : 'تكوين الخانة'"
-      [wide]="form().kind === 'sliding'" (closed)="cancelled.emit()">
+      [wide]="distributed" (closed)="cancelled.emit()">
       <form class="form-stack" (submit)="apply($event)">
         @if (target().assembly) {
           <p class="current-assembly">التجميعة الحالية <strong>{{ currentName() }}</strong></p>
         }
-        @let values = form();
         <label>نوع التجميعة
           <select #kind id="assembly-kind" class="select" autofocus (change)="chooseKind(kind.value)">
             <option value="" [selected]="values.kind === ''" disabled>اختار نوع التجميعة</option>
@@ -96,20 +100,25 @@ const actionLabels = { add: 'اعتمد التجميعة', update: 'اعتمد �
         }
 
         @let plan = review();
-        <div [class.sliding-layout]="values.kind === 'sliding'">
-          @if (values.kind === 'sliding') {
-            @if (bounds(); as sectionBounds) {
+        <div [class.distributed-layout]="distributed">
+          @if (bounds(); as sectionBounds) {
+            @if (values.kind === 'sliding') {
               <workshop-drawing-sliding-controls [bounds]="sectionBounds"
                 [draft]="slidingDraft()" (draftChange)="slidingDraft.set($event)"/>
+            } @else if (values.kind === 'swing') {
+              <workshop-drawing-swing-controls [bounds]="sectionBounds" [edges]="edges" [directions]="directions"
+                [draft]="swingDraft()" (draftChange)="swingDraft.set($event)"/>
             }
           }
           @if (thumbnail(); as drawing) {
           <figure class="assembly-preview">
             <figcaption>
-              {{ values.kind === 'sliding' && plan?.kind === 'rejected' ? 'الخانة الحالية من الداخل' : 'المعاينة من الداخل' }}
+              {{ distributed && plan?.kind === 'rejected' ? 'الخانة الحالية من الداخل' : 'المعاينة من الداخل' }}
               <span>
                 @if (values.kind === 'sliding' && drawing.opening) {
                   عدد الألواح {{ drawing.opening.panels.length }}
+                } @else if (values.kind === 'swing' && drawing.opening) {
+                  عدد الألواح والدرف {{ drawing.opening.panels.length }}
                 } @else {
                   {{ drawing.opening?.descriptions?.join('، ') ?? 'خانة غير مكوّنة' }}
                 }
@@ -141,7 +150,7 @@ const actionLabels = { add: 'اعتمد التجميعة', update: 'اعتمد �
           </figure>
           }
         </div>
-        <div class="assembly-actions" [class.sliding-actions]="values.kind === 'sliding'">
+        <div class="assembly-actions" [class.distributed-actions]="distributed">
           @if (plan && plan.kind === 'rejected') {
             <p class="assembly-error" role="status">{{ plan.message }}</p>
           }
@@ -166,7 +175,7 @@ const actionLabels = { add: 'اعتمد التجميعة', update: 'اعتمد �
       padding: .55rem .75rem; color: #17374b; background: #edf5fa; border-inline-start: 3px solid #1e5878;
     }
     .form-grid { align-items: end; }
-    .sliding-layout { display: grid; gap: .85rem; align-items: start; }
+    .distributed-layout { display: grid; gap: .85rem; align-items: start; }
     .assembly-preview { margin: 0; border: 1px solid #d4e0eb; border-radius: .65rem; overflow: hidden; }
     figcaption { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .25rem .75rem; padding: .55rem .75rem; font-weight: 750; }
     figcaption span { color: #24565d; font-size: .86rem; }
@@ -183,15 +192,15 @@ const actionLabels = { add: 'اعتمد التجميعة', update: 'اعتمد �
     .assembly-warning { color: #813d20; background: #fff3e3; }
     .assembly-error { color: #8e2d24; background: #fff1ee; }
     .assembly-actions { display: grid; gap: .6rem; }
-    .sliding-actions {
+    .distributed-actions {
       position: sticky; inset-block-end: 0; z-index: 1;
       padding-block: .55rem; background: var(--color-base-100); border-block-start: 1px solid #d4e0eb;
     }
     .modal-action { flex-wrap: wrap; margin-block-start: 0; }
     @media (min-width: 740px) {
-      .sliding-layout { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
-      .sliding-layout .assembly-preview { position: sticky; inset-block-start: .25rem; }
-      .sliding-layout svg { block-size: 16rem; }
+      .distributed-layout { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+      .distributed-layout .assembly-preview { position: sticky; inset-block-start: .25rem; }
+      .distributed-layout svg { block-size: 16rem; }
     }
     @media (max-width: 480px) { .assembly-preview svg { block-size: 8rem; } }
   `,
@@ -207,17 +216,23 @@ export class DrawingAssemblyControls {
   protected readonly edges = edges;
   protected readonly directions = directions;
   protected readonly currentName = computed(() => drawingAssemblyName(this.target().assembly));
-  protected readonly form = linkedSignal(() => initialForm(editableDrawingAssembly(this.target().assembly)));
+  private readonly current = computed(() => editableDrawingAssembly(this.target().assembly));
+  protected readonly form = linkedSignal(() => initialForm(this.current()));
   protected readonly bounds = computed(() => this.geometry().sections.find(item => item.id === this.target().id)?.bounds);
   protected readonly slidingDraft = linkedSignal(() => {
-    const current = editableDrawingAssembly(this.target().assembly);
+    const current = this.current();
     return current?.kind === 'sliding' ? current.draft : startSlidingDraft(this.bounds()?.widthTicks ?? 1);
+  });
+  protected readonly swingDraft = linkedSignal(() => {
+    const current = this.current();
+    return current?.kind === 'swing' ? current.draft : startSwingDraft(this.bounds()?.widthTicks ?? 1);
   });
 
   protected readonly review = computed(() => {
     const form = this.form();
     const configuration: DrawingAssemblyConfiguration | undefined = form.kind === 'sliding'
-      ? { kind: 'sliding', draft: this.slidingDraft() } : configurationFrom(form);
+      ? { kind: 'sliding', draft: this.slidingDraft() }
+      : form.kind === 'swing' ? { kind: 'swing', draft: this.swingDraft() } : configurationFrom(form);
     return configuration && reviewDrawingAssembly(this.design(), this.geometry(), this.target().id, configuration);
   });
   protected readonly commit = computed(() => {
@@ -289,7 +304,8 @@ function initialForm(current: DrawingAssemblyConfiguration | undefined): Opening
   const defaults = { kind: '', hingeEdge: 'left', pivotEdge: 'bottom', swing: 'inward', tiltSwing: 'inward' } as const;
   if (!current || current.kind === 'empty') return defaults;
   switch (current.kind) {
-    case 'fixed': return { ...defaults, kind: current.kind };
+    case 'fixed':
+    case 'swing':
     case 'sliding': return { ...defaults, kind: current.kind };
     case 'hinged': return { ...defaults, ...current };
     case 'tilt': return { ...defaults, kind: current.kind, pivotEdge: current.pivotEdge, tiltSwing: current.swing };
@@ -307,6 +323,7 @@ function configurationFrom(form: OpeningForm): DrawingAssemblyConfiguration | un
     case 'tilt': return { kind, pivotEdge, swing: tiltSwing };
     case 'tiltTurn': return { kind, hingeEdge, tiltPivotEdge: pivotEdge, turnSwing: swing, tiltSwing };
     case 'sliding':
+    case 'swing':
     case '': return undefined;
   }
 }
