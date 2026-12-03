@@ -1,11 +1,12 @@
 // الهدف: عرض خصائص العنصر المحدد وتحرير قياساته بالسنتيمتر من لوحة عربية.
 // Purpose: Display selected drawing properties in Arabic and edit measurements in centimetres.
 
-import { afterNextRender, ChangeDetectionStrategy, Component, computed, ElementRef, inject, Injector, input, linkedSignal, output } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, ElementRef, inject, Injector, input, linkedSignal, output, viewChild } from '@angular/core';
 import type { LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
-import type { Axis, DesignV2, Section, Ticks } from '../../drawing-engine/model/design-v2';
+import type { Axis, DesignV2, Id, Section, Ticks } from '../../drawing-engine/model/design-v2';
 import { findSection } from '../../drawing-engine/model/section-tree';
 import { findSectionResizeParent } from '../../drawing-engine/operations/resize-section';
+import { drawingDividerLabel } from './drawing-alignment';
 import { sameDrawingSelection } from './drawing-selection';
 import type { DrawingSelection } from './drawing-selection';
 import type { DrawingDimensionEdit, DrawingDimensionField } from './drawing-dimension-edit';
@@ -130,6 +131,12 @@ function assemblyName(section: Section): string {
               }
             }
           </dl>
+          @if (alignmentDivider(); as divider) {
+            <button #alignmentButton type="button" class="btn btn-outline btn-sm alignment-action" data-drawing-edit
+              aria-haspopup="dialog" [disabled]="editingBlocked()" (click)="alignmentRequested.emit(divider.id)">
+              {{ alignmentGroup() ? 'فكّ الارتباط' : 'ربط قواطع' }}
+            </button>
+          }
           @if (activeFeedback(); as result) {
             @if (result.kind !== 'rejected') {
               <p class="measure-notice">{{ result.text }}</p>
@@ -165,6 +172,7 @@ function assemblyName(section: Section): string {
     .measure-lock { display: inline-block; vertical-align: middle; stroke: #8d520a; stroke-width: 1.6; }
     .measure-hint { margin-block-start: .25rem; font-size: .82rem; font-weight: 400; }
     .frame-dimension-link { color: #24565d; min-block-size: 44px; padding-inline: 0; }
+    .alignment-action { margin-block-start: .45rem; }
     .measure-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45rem; align-items: center; }
     .measure-form :is(input, button) { min-block-size: 44px; }
     .measure-form input { min-inline-size: 0; width: 100%; font-variant-numeric: tabular-nums; }
@@ -180,6 +188,7 @@ export class DrawingProperties {
   readonly selection = input<DrawingSelection | null>(null);
   readonly selectionChange = output<DrawingSelection | null>();
   readonly dimensionChange = output<DrawingDimensionEdit>();
+  readonly alignmentRequested = output<Id>();
   readonly dimensionFeedback = input<DrawingDimensionFeedback>();
   readonly editingBlocked = input(false);
   protected readonly exact = linkedSignal(() => {
@@ -189,6 +198,7 @@ export class DrawingProperties {
   protected readonly format = centimetres;
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
+  private readonly alignmentButton = viewChild<ElementRef<HTMLButtonElement>>('alignmentButton');
   protected readonly drafts = linkedSignal<Partial<Record<DrawingDimensionField, string>>>(() => {
     this.design();
     this.selection();
@@ -212,7 +222,7 @@ export class DrawingProperties {
 
   protected readonly dividers = computed(() => this.geometry().dividers.map(({ id, axis }, index) => ({
     key: 'divider-' + index, kind: 'divider' as const, id,
-    label: `القاطع ${axis === 'x' ? 'العمودي' : 'الأفقي'} ${String(index + 1)}`,
+    label: drawingDividerLabel(axis, index),
   })));
 
   private readonly options = computed(() => [this.frameOption(), ...this.sections(), ...this.dividers()]);
@@ -221,6 +231,18 @@ export class DrawingProperties {
     return selection ? this.options().find(option => option.id === selection.id && option.kind === selection.kind) : undefined;
   });
   protected readonly selectedKey = computed(() => this.selectedOption()?.key ?? '');
+  protected readonly alignmentDivider = computed(() => {
+    const option = this.selectedOption();
+    return option?.kind === 'divider' ? option : undefined;
+  });
+  protected readonly alignmentGroup = computed(() => {
+    const divider = this.alignmentDivider();
+    return divider && this.design().alignmentGroups.find(group => group.dividerIds.includes(divider.id));
+  });
+
+  focusAlignmentAction(): void {
+    this.alignmentButton()?.nativeElement.focus();
+  }
 
   protected readonly details = computed(() => {
     const option = this.selectedOption();
@@ -230,7 +252,7 @@ export class DrawingProperties {
 
     if (option.kind === 'divider') {
       const divider = geometry.dividers.find(item => item.id === option.id)!;
-      const group = design.alignmentGroups.find(item => item.dividerIds.includes(option.id));
+      const group = this.alignmentGroup();
       const vertical = divider.axis === 'x';
       const rows: PropertyRow[] = [
         { label: 'الاتجاه', value: vertical ? 'عمودي' : 'أفقي' },

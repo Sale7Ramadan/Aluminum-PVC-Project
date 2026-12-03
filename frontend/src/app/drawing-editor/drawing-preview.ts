@@ -9,11 +9,11 @@ import { validateDesign } from '../../drawing-engine/constraints/validate-design
 import { deriveLayout } from '../../drawing-engine/geometry/derive-layout';
 import { deriveOpeningLayout } from '../../drawing-engine/geometry/derive-opening-layout';
 import type { SwingPanel } from '../../drawing-engine/model/assemblies';
-import type { DesignV2, LeafSection } from '../../drawing-engine/model/design-v2';
+import type { DesignV2, Id, LeafSection } from '../../drawing-engine/model/design-v2';
 import { findSection } from '../../drawing-engine/model/section-tree';
 import { readLayout } from '../../drawing-engine/serialization/layout-codec';
 import {
-  applyDrawingFullSpan, applyDrawingSplit, changeDrawingDimension, changeDrawingDrag, changeDrawingHistory, createDrawingEditSession,
+  applyDrawingAlignment, applyDrawingFullSpan, applyDrawingSplit, changeDrawingDimension, changeDrawingDrag, changeDrawingHistory, createDrawingEditSession,
   displayedDrawing, displayedSnapGuide, drawingHistoryAvailability,
 } from './drawing-edit-session';
 import type { DrawingDragAction, DrawingHistoryDirection } from './drawing-edit-session';
@@ -21,6 +21,8 @@ import { DrawingProperties } from './drawing-properties';
 import { sameDrawingSelection } from './drawing-selection';
 import type { DrawingSelection } from './drawing-selection';
 import type { DrawingDimensionEdit } from './drawing-dimension-edit';
+import { DrawingAlignmentControls } from './drawing-alignment-controls';
+import type { DrawingAlignmentCommit } from './drawing-alignment';
 import type { DrawingFullSpanCommit } from './drawing-full-span';
 import { DrawingFullSpanControls } from './drawing-full-span-controls';
 import type { DrawingSplitPreview } from './drawing-split';
@@ -177,7 +179,7 @@ const samples = {
 type SampleId = keyof typeof samples;
 
 @Component({
-  imports: [DrawingSvg, DrawingProperties, DrawingSplitControls, DrawingFullSpanControls],
+  imports: [DrawingSvg, DrawingProperties, DrawingSplitControls, DrawingFullSpanControls, DrawingAlignmentControls],
   host: {
     '(document:click)': 'clearOutside($event)',
     '(document:keydown.escape)': 'escape()',
@@ -223,11 +225,18 @@ type SampleId = keyof typeof samples;
       <workshop-drawing-full-span-controls data-drawing-edit [design]="sample.design" [geometry]="sample.geometry"
         [initialScope]="splitTarget()?.id" (confirmed)="confirmFullSpan($event)" (cancelled)="closeTool()"/>
     }
+    @if (activeTool() === 'alignment') {
+      @if (selection(); as target) {
+        <workshop-drawing-alignment-controls data-drawing-edit [design]="sample.design" [geometry]="sample.geometry"
+          [dividerId]="target.id" (confirmed)="confirmAlignment($event)" (cancelled)="closeTool()"/>
+      }
+    }
     <workshop-drawing-svg class="with-properties" [geometry]="sample.geometry" [openings]="sample.openings"
       [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="changeSelection($event)" (dragAction)="updateDrag($event)">
       <workshop-drawing-properties drawingProperties class="surface" [design]="sample.design" [geometry]="sample.geometry"
         [selection]="selection()" [editingBlocked]="editingBlocked()" [dimensionFeedback]="dimensionFeedback()"
-        (selectionChange)="changeSelection($event)" (dimensionChange)="editDimension($event)"/>
+        (selectionChange)="changeSelection($event)" (dimensionChange)="editDimension($event)"
+        (alignmentRequested)="openAlignment($event)"/>
     </workshop-drawing-svg>
   `,
   styles: `
@@ -256,10 +265,11 @@ export class DrawingPreview {
   protected readonly historyAvailability = computed(() => drawingHistoryAvailability(this.session()));
   protected readonly dimensionFeedback = computed(() => this.session().dimensionFeedback);
   private readonly svg = viewChild(DrawingSvg);
+  private readonly properties = viewChild(DrawingProperties);
   private readonly splitButton = viewChild<ElementRef<HTMLButtonElement>>('splitButton');
   private readonly fullSpanButton = viewChild<ElementRef<HTMLButtonElement>>('fullSpanButton');
   protected readonly selection = signal<DrawingSelection | null>(null);
-  protected readonly activeTool = signal<'split' | 'fullSpan' | null>(null);
+  protected readonly activeTool = signal<'split' | 'fullSpan' | 'alignment' | null>(null);
   protected readonly splitTarget = computed(() => {
     const selected = this.selection();
     if (selected?.kind !== 'section') return undefined;
@@ -293,6 +303,12 @@ export class DrawingPreview {
     if (!this.editingBlocked()) this.activeTool.set('fullSpan');
   }
 
+  protected openAlignment(dividerId: Id): void {
+    if (!this.editingBlocked() && sameDrawingSelection(this.selection(), { kind: 'divider', id: dividerId })) {
+      this.activeTool.set('alignment');
+    }
+  }
+
   protected confirmSplit(preview: DrawingSplitPreview): void {
     const before = this.session();
     const after = applyDrawingSplit(before, preview);
@@ -311,11 +327,19 @@ export class DrawingPreview {
     this.closeTool();
   }
 
+  protected confirmAlignment(preview: DrawingAlignmentCommit): void {
+    this.session.update(session => applyDrawingAlignment(session, preview));
+    this.closeTool();
+  }
+
   protected closeTool(): void {
     const tool = this.activeTool();
     this.activeTool.set(null);
-    const button = tool === 'fullSpan' ? this.fullSpanButton : this.splitButton;
-    afterNextRender(() => button()?.nativeElement.focus(), { injector: this.injector });
+    afterNextRender(() => {
+      if (tool === 'alignment') this.properties()?.focusAlignmentAction();
+      else if (tool === 'fullSpan') this.fullSpanButton()?.nativeElement.focus();
+      else if (tool === 'split') this.splitButton()?.nativeElement.focus();
+    }, { injector: this.injector });
   }
 
   protected changeHistory(direction: DrawingHistoryDirection): void {
