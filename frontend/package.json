@@ -7,7 +7,7 @@
     "start": "ng serve",
     "build": "ng build",
     "test:drawing-engine": "node ./node_modules/typescript/bin/tsc --project tsconfig.drawing-engine.json && node --test",
-    "test:drawing-viewer": "tsc --strict --skipLibCheck --target ES2022 --module Node16 --rootDir ./src --outDir ./dist/drawing-viewer ./src/app/drawing-editor/drawing-svg-view-model.ts ./src/app/drawing-editor/drawing-drag-pointer.ts ./src/app/drawing-editor/drawing-edit-session.ts ./src/drawing-engine/serialization/layout-codec.ts && node --test ./tests/drawing-svg-view-model.check.cjs ./tests/drawing-drag.check.cjs ./tests/drawing-dimension-edit.check.cjs ./tests/drawing-history.check.cjs ./tests/drawing-split.check.cjs ./tests/drawing-full-span.check.cjs ./tests/drawing-alignment.check.cjs"
+    "test:drawing-viewer": "tsc --strict --skipLibCheck --target ES2022 --module Node16 --rootDir ./src --outDir ./dist/drawing-viewer ./src/app/drawing-editor/drawing-svg-view-model.ts ./src/app/drawing-editor/drawing-drag-pointer.ts ./src/app/drawing-editor/drawing-edit-session.ts ./src/drawing-engine/serialization/layout-codec.ts && node --test ./tests/drawing-svg-view-model.check.cjs ./tests/drawing-drag.check.cjs ./tests/drawing-dimension-edit.check.cjs ./tests/drawing-history.check.cjs ./tests/drawing-split.check.cjs ./tests/drawing-full-span.check.cjs ./tests/drawing-alignment.check.cjs ./tests/drawing-divider-removal.check.cjs"
   },
   "engines": { "node": "^20.19.0 || ^22.12.0 || ^24.0.0" },
   "dependencies": {

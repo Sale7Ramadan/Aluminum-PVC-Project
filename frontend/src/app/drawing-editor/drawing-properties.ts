@@ -45,20 +45,20 @@ function assemblyName(section: Section): string {
       <h2>الخصائص</h2>
       <label for="drawing-target">العنصر المحدد</label>
       <select #picker id="drawing-target" class="select" data-drawing-picker
-        [value]="selectedKey()" [disabled]="editingBlocked()" (change)="choose(picker.value)" (keydown)="navigate($event, picker)">
-        <option value="">اختر عنصراً</option>
-        <option [value]="frameOption().key">{{ frameOption().label }}</option>
+        [disabled]="editingBlocked()" (change)="choose(picker.value)" (keydown)="navigate($event, picker)">
+        <option value="" [selected]="!selectedKey()">اختر عنصراً</option>
+        <option [value]="frameOption().key" [selected]="selectedKey() === frameOption().key">{{ frameOption().label }}</option>
         @if (sections().length) {
           <optgroup label="الخانات">
-            @for (option of sections(); track option.key) {
-              <option [value]="option.key">{{ option.label }}</option>
+            @for (option of sections(); track option.id) {
+              <option [value]="option.key" [selected]="selectedKey() === option.key">{{ option.label }}</option>
             }
           </optgroup>
         }
         @if (dividers().length) {
           <optgroup label="القواطع">
-            @for (option of dividers(); track option.key) {
-              <option [value]="option.key">{{ option.label }}</option>
+            @for (option of dividers(); track option.id) {
+              <option [value]="option.key" [selected]="selectedKey() === option.key">{{ option.label }}</option>
             }
           </optgroup>
         }
@@ -132,10 +132,14 @@ function assemblyName(section: Section): string {
             }
           </dl>
           @if (alignmentDivider(); as divider) {
-            <button #alignmentButton type="button" class="btn btn-outline btn-sm alignment-action" data-drawing-edit
-              aria-haspopup="dialog" [disabled]="editingBlocked()" (click)="alignmentRequested.emit(divider.id)">
-              {{ alignmentGroup() ? 'فكّ الارتباط' : 'ربط قواطع' }}
-            </button>
+            <div class="divider-actions" data-drawing-edit>
+              <button #alignmentButton type="button" class="btn btn-outline btn-sm alignment-action"
+                aria-haspopup="dialog" [disabled]="editingBlocked()" (click)="alignmentRequested.emit(divider.id)">
+                {{ alignmentGroup() ? 'فكّ الارتباط' : 'ربط قواطع' }}
+              </button>
+              <button #removalButton type="button" class="btn btn-ghost btn-sm removal-action" aria-haspopup="dialog"
+                [disabled]="editingBlocked()" (click)="removalRequested.emit(divider.id)">إزالة القاطع</button>
+            </div>
           }
           @if (activeFeedback(); as result) {
             @if (result.kind !== 'rejected') {
@@ -172,7 +176,8 @@ function assemblyName(section: Section): string {
     .measure-lock { display: inline-block; vertical-align: middle; stroke: #8d520a; stroke-width: 1.6; }
     .measure-hint { margin-block-start: .25rem; font-size: .82rem; font-weight: 400; }
     .frame-dimension-link { color: #24565d; min-block-size: 44px; padding-inline: 0; }
-    .alignment-action { margin-block-start: .45rem; }
+    .divider-actions { display: flex; flex-wrap: wrap; gap: .35rem; margin-block-start: .45rem; }
+    .removal-action { color: #8e3324; }
     .measure-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45rem; align-items: center; }
     .measure-form :is(input, button) { min-block-size: 44px; }
     .measure-form input { min-inline-size: 0; width: 100%; font-variant-numeric: tabular-nums; }
@@ -189,6 +194,7 @@ export class DrawingProperties {
   readonly selectionChange = output<DrawingSelection | null>();
   readonly dimensionChange = output<DrawingDimensionEdit>();
   readonly alignmentRequested = output<Id>();
+  readonly removalRequested = output<Id>();
   readonly dimensionFeedback = input<DrawingDimensionFeedback>();
   readonly editingBlocked = input(false);
   protected readonly exact = linkedSignal(() => {
@@ -199,6 +205,8 @@ export class DrawingProperties {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
   private readonly alignmentButton = viewChild<ElementRef<HTMLButtonElement>>('alignmentButton');
+  private readonly removalButton = viewChild<ElementRef<HTMLButtonElement>>('removalButton');
+  private readonly picker = viewChild<ElementRef<HTMLSelectElement>>('picker');
   protected readonly drafts = linkedSignal<Partial<Record<DrawingDimensionField, string>>>(() => {
     this.design();
     this.selection();
@@ -242,6 +250,10 @@ export class DrawingProperties {
 
   focusAlignmentAction(): void {
     this.alignmentButton()?.nativeElement.focus();
+  }
+
+  focusRemovalAction(): void {
+    (this.removalButton() ?? this.picker())?.nativeElement.focus();
   }
 
   protected readonly details = computed(() => {
