@@ -7,23 +7,22 @@ import type { Axis, DesignV2, Id, Section, Ticks } from '../../drawing-engine/mo
 import { findSection } from '../../drawing-engine/model/section-tree';
 import { findSectionResizeParent } from '../../drawing-engine/operations/resize-section';
 import { drawingDividerLabel } from './drawing-alignment';
+import { drawingFullSpanScopes } from './drawing-full-span';
 import { sameDrawingSelection } from './drawing-selection';
 import type { DrawingSelection } from './drawing-selection';
 import type { DrawingDimensionEdit, DrawingDimensionField } from './drawing-dimension-edit';
-import type { DrawingDimensionFeedback } from './drawing-edit-session';
+import type { DrawingDimensionFeedback, DrawingSpanLockFeedback } from './drawing-edit-session';
+import type { DrawingSpanField, DrawingSpanLockEdit } from './drawing-span-lock';
 import { centimetres, isUnchangedDrawingMeasurement } from './drawing-measure-input';
 
-type SpanField = Exclude<DrawingDimensionField, 'position'>;
-type MeasurementRestriction = { readonly kind: 'locked' | 'frame'; readonly field: SpanField };
+type MeasurementRestriction = { readonly kind: 'locked' | 'frame' | 'scope'; readonly field: DrawingSpanField };
+type SpanLock = { readonly field: DrawingSpanField; readonly locked: boolean };
 
 type PropertyRow =
-  | { readonly label: string; readonly value: string; readonly ticks?: never; readonly field?: never; readonly restriction?: never }
-  | { readonly label: string; readonly ticks: Ticks; readonly field?: DrawingDimensionField; readonly restriction?: MeasurementRestriction };
+  | { readonly label: string; readonly value: string; readonly ticks?: never; readonly field?: never }
+  | { readonly label: string; readonly ticks: Ticks; readonly field?: DrawingDimensionField;
+    readonly restriction?: MeasurementRestriction; readonly lock?: SpanLock };
 
-function measurementRow(label: string, field: DrawingDimensionField, ticks: Ticks, restriction?: MeasurementRestriction): PropertyRow {
-  return { label, ticks, field: restriction ? undefined : field, restriction };
-}
-const lockStatus = (ticks: number | undefined) => ticks === undefined ? 'غير مثبّت' : 'مثبّت';
 const swingNames = { hinged: 'تجميعة مفصلية', tilt: 'تجميعة قلّابة', tiltTurn: 'تجميعة فتح وميل' };
 
 function assemblyName(section: Section): string {
@@ -55,6 +54,13 @@ function assemblyName(section: Section): string {
             }
           </optgroup>
         }
+        @if (compounds().length) {
+          <optgroup label="الأقسام المركّبة">
+            @for (option of compounds(); track option.id) {
+              <option [value]="option.key" [selected]="selectedKey() === option.key">{{ option.label }}</option>
+            }
+          </optgroup>
+        }
         @if (dividers().length) {
           <optgroup label="القواطع">
             @for (option of dividers(); track option.id) {
@@ -74,60 +80,73 @@ function assemblyName(section: Section): string {
           </div>
           <dl>
             @for (row of item.rows; track row.label) {
-              @if (row.field; as field) {
-                @let error = fieldError(field);
-                <div class="editable-row" data-drawing-edit>
-                  <dt><label [for]="fieldId(field)">{{ row.label }} (سم)</label></dt>
-                  <dd>
-                    <form class="measure-form" (submit)="apply($event, field, measurement)">
-                      <input #measurement class="input" type="text" inputmode="decimal" dir="ltr"
-                        autocomplete="off" spellcheck="false" maxlength="64" [id]="fieldId(field)"
-                        [value]="drafts()[field] ?? format(row.ticks, exact())" [disabled]="editingBlocked()"
-                        [attr.aria-invalid]="error ? 'true' : null"
-                        [attr.aria-describedby]="error ? fieldId(field) + '-error' : null"
-                        (input)="writeDraft(field, measurement.value)" (keydown.enter)="apply($event, field, measurement)"
-                        (keydown.escape)="cancelDraft($event, field, measurement, format(row.ticks, exact()))"/>
-                      <button class="btn btn-sm" type="submit" [disabled]="editingBlocked()"
-                        [attr.aria-label]="'تطبيق ' + row.label">تطبيق</button>
-                    </form>
-                    @if (error) {
-                      <p class="measure-error" [id]="fieldId(field) + '-error'">{{ error }}</p>
-                    }
-                  </dd>
-                </div>
-              } @else {
-                <div [class.restricted-row]="row.restriction"
+              @if (row.ticks !== undefined) {
+                <div [class.editable-row]="row.field" [class.restricted-row]="row.restriction"
                   [attr.id]="row.restriction ? fieldId(row.restriction.field) + '-readonly' : null"
-                  [attr.tabindex]="row.restriction ? '-1' : null">
+                  [attr.tabindex]="row.restriction ? '-1' : null" data-drawing-edit>
                   <dt>
-                    {{ row.label }}
-                    @if (row.restriction?.kind === 'locked') {
-                      <svg class="measure-lock" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                        <rect x="4" y="9" width="12" height="8" rx="2"/>
-                        <path d="M7 9V6a3 3 0 0 1 6 0v3m-3 3v2"/>
-                      </svg>
+                    @if (row.field; as field) {
+                      <label [for]="fieldId(field)">{{ row.label }} (سم)</label>
+                    } @else {
+                      {{ row.label }}
+                      @if (row.restriction?.kind === 'locked') {
+                        <svg class="measure-lock" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                          <rect x="4" y="9" width="12" height="8" rx="2"/>
+                          <path d="M7 9V6a3 3 0 0 1 6 0v3m-3 3v2"/>
+                        </svg>
+                      }
                     }
                   </dt>
                   <dd>
-                    @if (row.ticks !== undefined) {
-                      <bdi dir="ltr">{{ format(row.ticks, exact()) }}</bdi> سم
+                    @if (row.field; as field) {
+                      @let error = fieldError(field);
+                      <form class="measure-form" (submit)="apply($event, field, measurement)">
+                        <input #measurement class="input" type="text" inputmode="decimal" dir="ltr"
+                          autocomplete="off" spellcheck="false" maxlength="64" [id]="fieldId(field)"
+                          [value]="drafts()[field] ?? format(row.ticks, exact())" [disabled]="editingBlocked()"
+                          [attr.aria-invalid]="error ? 'true' : null"
+                          [attr.aria-describedby]="error ? fieldId(field) + '-error' : null"
+                          (input)="writeDraft(field, measurement.value)" (keydown.enter)="apply($event, field, measurement)"
+                          (keydown.escape)="cancelDraft($event, field, measurement, format(row.ticks, exact()))"/>
+                        <button class="btn btn-sm" type="submit" [disabled]="editingBlocked()"
+                          [attr.aria-label]="'تطبيق ' + row.label">تطبيق</button>
+                      </form>
+                      @if (error) { <p class="measure-error" [id]="fieldId(field) + '-error'">{{ error }}</p> }
                     } @else {
-                      {{ row.value }}
+                      <bdi dir="ltr">{{ format(row.ticks, exact()) }}</bdi> سم
                     }
                     @if (row.restriction; as blocked) {
                       @if (blocked.kind === 'locked') {
                         <p class="measure-hint">هالقياس مثبّت وبيضل على قيمته.</p>
-                      } @else {
+                      } @else if (blocked.kind === 'frame') {
                         @let dimension = blocked.field === 'width' ? 'عرض' : 'ارتفاع';
                         <p class="measure-hint">{{ dimension }} هالخانة بيتغيّر مع {{ dimension }} الإطار.</p>
-                        <button class="btn btn-ghost btn-sm frame-dimension-link" data-drawing-edit type="button"
+                        <button class="btn btn-ghost btn-sm frame-dimension-link" type="button"
                           [disabled]="editingBlocked()" (click)="openFrameDimension($event, blocked.field)">
                           تعديل {{ dimension }} الإطار
                         </button>
+                      } @else {
+                        <p class="measure-hint">قياس القسم ككل.</p>
+                      }
+                    }
+                    @if (row.lock; as lock) {
+                      <button type="button" class="btn btn-ghost btn-sm span-lock-action"
+                        [attr.data-span-lock]="lock.field" [disabled]="editingBlocked()" (click)="toggleSpanLock(lock)">
+                        {{ lock.locked ? 'فكّ تثبيت ' + row.label : 'ثبّت ' + row.label }}
+                      </button>
+                      @if (!lock.locked && hasUnappliedSpan(lock.field, row.ticks)) {
+                        <p class="measure-hint">التثبيت بيستخدم القياس المعتمد <bdi dir="ltr">{{ format(row.ticks, true) }}</bdi> سم.</p>
+                      }
+                      @if (activeSpanFeedback(); as result) {
+                        @if (result.edit.field === lock.field) {
+                          <p [class.measure-error]="result.kind === 'rejected'" [class.measure-notice]="result.kind !== 'rejected'">{{ result.text }}</p>
+                        }
                       }
                     }
                   </dd>
                 </div>
+              } @else {
+                <div><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
               }
             }
           </dl>
@@ -175,7 +194,8 @@ function assemblyName(section: Section): string {
     .restricted-row dd { text-align: start; }
     .measure-lock { display: inline-block; vertical-align: middle; stroke: #8d520a; stroke-width: 1.6; }
     .measure-hint { margin-block-start: .25rem; font-size: .82rem; font-weight: 400; }
-    .frame-dimension-link { color: #24565d; min-block-size: 44px; padding-inline: 0; }
+    .frame-dimension-link, .span-lock-action { color: #24565d; min-block-size: 44px; padding-inline: 0; }
+    .span-lock-action { display: block; }
     .divider-actions { display: flex; flex-wrap: wrap; gap: .35rem; margin-block-start: .45rem; }
     .removal-action { color: #8e3324; }
     .measure-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45rem; align-items: center; }
@@ -193,9 +213,11 @@ export class DrawingProperties {
   readonly selection = input<DrawingSelection | null>(null);
   readonly selectionChange = output<DrawingSelection | null>();
   readonly dimensionChange = output<DrawingDimensionEdit>();
+  readonly spanLockChange = output<DrawingSpanLockEdit>();
   readonly alignmentRequested = output<Id>();
   readonly removalRequested = output<Id>();
   readonly dimensionFeedback = input<DrawingDimensionFeedback>();
+  readonly spanLockFeedback = input<DrawingSpanLockFeedback>();
   readonly editingBlocked = input(false);
   protected readonly exact = linkedSignal(() => {
     this.selection();
@@ -207,15 +229,28 @@ export class DrawingProperties {
   private readonly alignmentButton = viewChild<ElementRef<HTMLButtonElement>>('alignmentButton');
   private readonly removalButton = viewChild<ElementRef<HTMLButtonElement>>('removalButton');
   private readonly picker = viewChild<ElementRef<HTMLSelectElement>>('picker');
-  protected readonly drafts = linkedSignal<Partial<Record<DrawingDimensionField, string>>>(() => {
-    this.design();
-    this.selection();
-    this.editingBlocked();
-    return {};
+  protected readonly drafts = linkedSignal({
+    source: () => ({ selection: this.selection(), blocked: this.editingBlocked(), rows: this.details()?.rows ?? [] }),
+    computation: (state, previous): Partial<Record<DrawingDimensionField, string>> => {
+      if (!previous || state.blocked || !sameDrawingSelection(previous.source.selection, state.selection)) return {};
+      const saved: Partial<Record<DrawingDimensionField, string>> = {};
+      for (const { field, ticks } of state.rows) {
+        if (!field) continue;
+        const draft = previous.value[field];
+        if (draft !== undefined && previous.source.rows.some(row => row.field === field && row.ticks === ticks)) {
+          saved[field] = draft;
+        }
+      }
+      return saved;
+    },
   });
 
   protected readonly activeFeedback = computed(() => {
     const feedback = this.dimensionFeedback();
+    return feedback && sameDrawingSelection(feedback.edit.target, this.selection()) ? feedback : undefined;
+  });
+  protected readonly activeSpanFeedback = computed(() => {
+    const feedback = this.spanLockFeedback();
     return feedback && sameDrawingSelection(feedback.edit.target, this.selection()) ? feedback : undefined;
   });
 
@@ -228,12 +263,20 @@ export class DrawingProperties {
       key: 'section-' + index, kind: 'section' as const, id, label: 'الخانة ' + String(index + 1),
     })));
 
+  protected readonly compounds = computed(() => {
+    const design = this.design();
+    const geometry = this.geometry();
+    const names = new Map(drawingFullSpanScopes(design, geometry).map(scope => [scope.id, scope.name]));
+    return geometry.sections.filter(section => section.kind === 'split' && section.id !== design.root.id)
+      .map(({ id }, index) => ({ key: 'compound-' + index, kind: 'section' as const, id, label: names.get(id)! }));
+  });
+
   protected readonly dividers = computed(() => this.geometry().dividers.map(({ id, axis }, index) => ({
     key: 'divider-' + index, kind: 'divider' as const, id,
     label: drawingDividerLabel(axis, index),
   })));
 
-  private readonly options = computed(() => [this.frameOption(), ...this.sections(), ...this.dividers()]);
+  private readonly options = computed(() => [this.frameOption(), ...this.sections(), ...this.compounds(), ...this.dividers()]);
   private readonly selectedOption = computed(() => {
     const selection = this.selection();
     return selection ? this.options().find(option => option.id === selection.id && option.kind === selection.kind) : undefined;
@@ -269,7 +312,7 @@ export class DrawingProperties {
       const rows: PropertyRow[] = [
         { label: 'الاتجاه', value: vertical ? 'عمودي' : 'أفقي' },
         { label: 'طول القاطع', ticks: divider.endTicks - divider.startTicks },
-        measurementRow(vertical ? 'الموضع من اليسار' : 'الموضع من الأعلى', 'position', divider.coordinateTicks),
+        { label: vertical ? 'الموضع من اليسار' : 'الموضع من الأعلى', field: 'position', ticks: divider.coordinateTicks },
         { label: 'حالة الارتباط', value: group ? (group.source === 'manual' ? 'مرتبط يدوياً' : 'فاصل كامل المدى') : 'مستقل' },
       ];
       if (group) rows.push({ label: 'فواصل المجموعة', value: String(group.dividerIds.length) });
@@ -280,22 +323,36 @@ export class DrawingProperties {
     const location = option.kind === 'section' ? findSection(design.root, option.id) : undefined;
     if (option.kind === 'section' && !location) return null;
     const section = location?.section ?? design.root;
-    const restriction = (axis: Axis, field: SpanField): MeasurementRestriction | undefined => {
+    const restriction = (axis: Axis, field: DrawingSpanField): MeasurementRestriction | undefined => {
       if (section.fixedSpan?.[axis] !== undefined) return { kind: 'locked', field };
+      if (option.kind === 'section' && section.kind === 'split') return { kind: 'scope', field };
       if (location && !findSectionResizeParent(design.root, location, axis)) return { kind: 'frame', field };
       return undefined;
     };
     const rows: PropertyRow[] = [
-      measurementRow('العرض', 'width', bounds.widthTicks, restriction('x', 'width')),
-      measurementRow('الارتفاع', 'height', bounds.heightTicks, restriction('y', 'height')),
-      { label: 'تثبيت العرض', value: lockStatus(section.fixedSpan?.x) },
-      { label: 'تثبيت الارتفاع', value: lockStatus(section.fixedSpan?.y) },
+      spanRow('العرض', 'x', 'width', bounds.widthTicks),
+      spanRow('الارتفاع', 'y', 'height', bounds.heightTicks),
     ];
-    if (option.kind === 'section') rows.push({ label: 'التجميعة', value: assemblyName(section) });
+    if (option.kind === 'section' && section.kind === 'leaf') rows.push({ label: 'التجميعة', value: assemblyName(section) });
     return { title: option.label, rows };
+
+    function spanRow(label: string, axis: Axis, field: DrawingSpanField, ticks: Ticks): PropertyRow {
+      const blocked = restriction(axis, field);
+      return { label, ticks, field: blocked ? undefined : field, restriction: blocked, lock: { field, locked: blocked?.kind === 'locked' } };
+    }
   });
 
-  protected openFrameDimension(event: MouseEvent, field: SpanField): void {
+  protected toggleSpanLock(lock: SpanLock): void {
+    const target = this.selection();
+    if (target && !this.editingBlocked()) this.spanLockChange.emit({ target, field: lock.field, locked: !lock.locked });
+  }
+
+  protected hasUnappliedSpan(field: DrawingSpanField, ticks: Ticks): boolean {
+    const draft = this.drafts()[field];
+    return draft !== undefined && !isUnchangedDrawingMeasurement(draft, ticks, this.exact());
+  }
+
+  protected openFrameDimension(event: MouseEvent, field: DrawingSpanField): void {
     event.stopPropagation();
     this.selectionChange.emit({ kind: 'frame', id: this.design().root.id });
     afterNextRender(() => {

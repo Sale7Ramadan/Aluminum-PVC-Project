@@ -13,6 +13,8 @@ import { applyDrawingDimension } from './drawing-dimension-edit';
 import type { DrawingDimensionEdit } from './drawing-dimension-edit';
 import type { DrawingAlignmentCommit } from './drawing-alignment';
 import type { DrawingRemovalCommit } from './drawing-divider-removal';
+import { applyDrawingSpanLock } from './drawing-span-lock';
+import type { DrawingSpanLockEdit } from './drawing-span-lock';
 import type { DrawingFullSpanCommit } from './drawing-full-span';
 import type { DrawingSplitPreview } from './drawing-split';
 
@@ -35,6 +37,12 @@ export interface DrawingDimensionFeedback {
   readonly text: string;
 }
 
+export interface DrawingSpanLockFeedback {
+  readonly edit: DrawingSpanLockEdit;
+  readonly kind: 'applied' | 'unchanged' | 'rejected';
+  readonly text: string;
+}
+
 export interface DrawingEditSession {
   readonly history: DesignHistory;
   readonly drag?: {
@@ -44,6 +52,7 @@ export interface DrawingEditSession {
   };
   readonly message?: { readonly kind: 'notice' | 'error'; readonly text: string };
   readonly dimensionFeedback?: DrawingDimensionFeedback;
+  readonly spanLockFeedback?: DrawingSpanLockFeedback;
 }
 
 export function createDrawingEditSession(design: DesignV2): DrawingEditSession {
@@ -155,6 +164,19 @@ export function changeDrawingDimension(session: DrawingEditSession, edit: Drawin
   return {
     history: recordDesign(session.history, result),
     dimensionFeedback: { edit, kind: result.kind, text },
+  };
+}
+
+export function changeDrawingSpanLock(session: DrawingEditSession, edit: DrawingSpanLockEdit): DrawingEditSession {
+  if (session.drag) return session;
+  const result = applyDrawingSpanLock(currentDesign(session.history), edit);
+  const dimension = edit.field === 'width' ? 'العرض' : 'الارتفاع';
+  const text = result.kind === 'rejected' ? result.message
+    : result.kind === 'unchanged' ? (edit.locked ? `${dimension} مثبّت أصلاً.` : `${dimension} غير مثبّت.`)
+    : edit.locked ? `تم تثبيت ${dimension} عند قياسه الحالي.` : `تم فكّ تثبيت ${dimension}.`;
+  return {
+    history: recordDesign(session.history, result),
+    spanLockFeedback: { edit, kind: result.kind, text },
   };
 }
 

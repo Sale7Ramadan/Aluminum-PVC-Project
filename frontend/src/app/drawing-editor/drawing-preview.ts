@@ -14,7 +14,7 @@ import { findSection } from '../../drawing-engine/model/section-tree';
 import { readLayout } from '../../drawing-engine/serialization/layout-codec';
 import {
   applyDrawingAlignment, applyDrawingFullSpan, applyDrawingRemoval, applyDrawingSplit,
-  changeDrawingDimension, changeDrawingDrag, changeDrawingHistory, createDrawingEditSession,
+  changeDrawingDimension, changeDrawingDrag, changeDrawingHistory, changeDrawingSpanLock, createDrawingEditSession,
   displayedDrawing, displayedSnapGuide, drawingHistoryAvailability,
 } from './drawing-edit-session';
 import type { DrawingDragAction, DrawingHistoryDirection } from './drawing-edit-session';
@@ -22,6 +22,7 @@ import { DrawingProperties } from './drawing-properties';
 import { sameDrawingSelection } from './drawing-selection';
 import type { DrawingSelection } from './drawing-selection';
 import type { DrawingDimensionEdit } from './drawing-dimension-edit';
+import type { DrawingSpanLockEdit } from './drawing-span-lock';
 import { DrawingAlignmentControls } from './drawing-alignment-controls';
 import type { DrawingAlignmentCommit } from './drawing-alignment';
 import { DrawingDividerRemovalControls } from './drawing-divider-removal-controls';
@@ -247,6 +248,7 @@ type SampleId = keyof typeof samples;
       [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="changeSelection($event)" (dragAction)="updateDrag($event)">
       <workshop-drawing-properties drawingProperties class="surface" [design]="sample.design" [geometry]="sample.geometry"
         [selection]="selection()" [editingBlocked]="editingBlocked()" [dimensionFeedback]="dimensionFeedback()"
+        [spanLockFeedback]="spanLockFeedback()" (spanLockChange)="editSpanLock($event)"
         (selectionChange)="changeSelection($event)" (dimensionChange)="editDimension($event)"
         (alignmentRequested)="openAlignment($event)" (removalRequested)="openRemoval($event)"/>
     </workshop-drawing-svg>
@@ -276,6 +278,7 @@ export class DrawingPreview {
   protected readonly editingBlocked = computed(() => Boolean(this.session().drag));
   protected readonly historyAvailability = computed(() => drawingHistoryAvailability(this.session()));
   protected readonly dimensionFeedback = computed(() => this.session().dimensionFeedback);
+  protected readonly spanLockFeedback = computed(() => this.session().spanLockFeedback);
   private readonly svg = viewChild(DrawingSvg);
   private readonly properties = viewChild(DrawingProperties);
   private readonly splitButton = viewChild<ElementRef<HTMLButtonElement>>('splitButton');
@@ -294,12 +297,19 @@ export class DrawingPreview {
   protected changeSelection(selection: DrawingSelection | null): void {
     if (sameDrawingSelection(this.selection(), selection)) return;
     this.selection.set(selection);
-    this.session.update(session => session.dimensionFeedback ? { ...session, dimensionFeedback: undefined } : session);
+    this.session.update(session => session.dimensionFeedback || session.spanLockFeedback
+      ? { ...session, dimensionFeedback: undefined, spanLockFeedback: undefined } : session);
   }
 
   protected editDimension(edit: DrawingDimensionEdit): void {
     if (sameDrawingSelection(this.selection(), edit.target)) {
       this.session.update(session => changeDrawingDimension(session, edit));
+    }
+  }
+
+  protected editSpanLock(edit: DrawingSpanLockEdit): void {
+    if (sameDrawingSelection(this.selection(), edit.target)) {
+      this.session.update(session => changeDrawingSpanLock(session, edit));
     }
   }
 
@@ -379,7 +389,7 @@ export class DrawingPreview {
     if (!selected) return;
     const { design, geometry } = this.drawing();
     const exists = selected.kind === 'frame' ? design.root.id === selected.id
-      : selected.kind === 'section' ? geometry.sections.some(section => section.kind === 'leaf' && section.id === selected.id)
+      : selected.kind === 'section' ? geometry.sections.some(section => section.id === selected.id)
       : geometry.dividers.some(divider => divider.id === selected.id);
     if (!exists) this.clearSelection();
   }

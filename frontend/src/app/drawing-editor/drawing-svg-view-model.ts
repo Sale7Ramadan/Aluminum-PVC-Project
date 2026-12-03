@@ -62,9 +62,12 @@ export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonl
   });
 
   const frame = { x, y, width, height, right, bottom, profile: 16 };
+  // Leaves remain the first pointer targets. Compound sections can be selected from the inspector.
+  const compounds = geometry.sections.filter(section => section.kind === 'split' && section.id !== id)
+    .map(section => ({ id: section.id, ...projectBounds(section.bounds) }));
   return {
     frame,
-    targets: createDrawingTargets(id, frame, sections, dividers),
+    targets: createDrawingTargets(id, frame, [...sections, ...compounds], dividers),
     dividers,
     sections,
     widthDimension: { x: x + width / 2, y: bottom + 28, text: centimetres(outer.widthTicks) },
