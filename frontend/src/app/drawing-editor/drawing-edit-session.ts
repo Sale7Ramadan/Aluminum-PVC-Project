@@ -11,6 +11,7 @@ import type { DrawingSnapGuide } from './drawing-snap-guides';
 import { drawingConstraintFeedback } from './drawing-constraint-feedback';
 import { applyDrawingDimension } from './drawing-dimension-edit';
 import type { DrawingDimensionEdit } from './drawing-dimension-edit';
+import type { DrawingFullSpanCommit } from './drawing-full-span';
 import type { DrawingSplitPreview } from './drawing-split';
 
 export interface DrawingDragPreview {
@@ -69,13 +70,26 @@ export function changeDrawingHistory(session: DrawingEditSession, direction: Dra
 }
 
 export function applyDrawingSplit(session: DrawingEditSession, preview: DrawingSplitPreview): DrawingEditSession {
+  return applyPreparedDrawing(session, preview, 'تم تقسيم الخانة.',
+    'اتغيّر المخطّط. افتح التقسيم من جديد وشوف القياسات المحدّثة.');
+}
+
+export function applyDrawingFullSpan(session: DrawingEditSession, preview: DrawingFullSpanCommit): DrawingEditSession {
+  return applyPreparedDrawing(session, preview, 'تمت إضافة القاطع كامل المدى.',
+    'اتغيّر المخطّط. افتح أداة القاطع من جديد وراجع المعاينة.');
+}
+
+function applyPreparedDrawing(
+  session: DrawingEditSession, preview: { readonly base: DesignV2; readonly design: DesignV2 },
+  appliedMessage: string, staleMessage: string,
+): DrawingEditSession {
   if (session.drag) return session;
   if (currentDesign(session.history) !== preview.base) {
-    return { ...session, message: feedback('error', 'اتغيّر المخطّط. افتح التقسيم من جديد وشوف القياسات المحدّثة.') };
+    return { ...session, message: feedback('error', staleMessage) };
   }
   return {
     history: recordDesign(session.history, { kind: 'applied', design: preview.design }),
-    message: feedback('notice', 'تم تقسيم الخانة.'),
+    message: feedback('notice', appliedMessage),
   };
 }
 
