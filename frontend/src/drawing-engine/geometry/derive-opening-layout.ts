@@ -1,7 +1,7 @@
 // الهدف: اشتقاق الحدود الاسمية للألواح والدرف ومساراتها من هندسة الخانات.
 // Purpose: Derive nominal panel and sash bounds and track order from section geometry.
 
-import type { Panel } from '../model/assemblies';
+import type { Assembly, Panel } from '../model/assemblies';
 import { DesignError } from '../model/design-error';
 import type { Axis, Id, Section } from '../model/design-v2';
 import { sectionsIn } from '../model/section-tree';
@@ -27,28 +27,30 @@ export function deriveOpeningLayout(root: Section, geometry: LayoutGeometry): Op
 
   for (const section of sectionsIn(root)) {
     if (section.kind !== 'leaf' || !section.assembly) continue;
-    const { assembly } = section;
     const bounds = byId.get(section.id);
     if (!bounds) throw new DesignError('INVALID_ASSEMBLY', section.id);
-
-    if (assembly.kind === 'fixed') {
-      openings.push({
-        sectionId: section.id, assemblyId: assembly.id, axis: null,
-        panels: [{ panel: assembly.panel, bounds, trackIndex: null }],
-      });
-      continue;
-    }
-
-    const { axis } = assembly;
-    const tracks = assembly.kind === 'sliding' ? new Map(assembly.tracks.map(({ id }, index) => [id, index])) : undefined;
-    const panels = assembly.panels.map(({ panel, startTicks, endTicks }) => ({
-      panel,
-      bounds: axis === 'x'
-        ? { ...bounds, leftTicks: bounds.leftTicks + startTicks, widthTicks: endTicks - startTicks }
-        : { ...bounds, topTicks: bounds.topTicks + startTicks, heightTicks: endTicks - startTicks },
-      trackIndex: 'trackId' in panel && panel.trackId !== undefined ? tracks?.get(panel.trackId) ?? null : null,
-    }));
-    openings.push({ sectionId: section.id, assemblyId: assembly.id, axis, panels });
+    openings.push(deriveAssemblyOpening(section.id, bounds, section.assembly));
   }
   return openings;
+}
+
+/** Projects the supplied placements, including partial layouts for editor previews. */
+export function deriveAssemblyOpening(sectionId: Id, bounds: Bounds, assembly: Assembly): OpeningGeometry {
+  if (assembly.kind === 'fixed') {
+    return {
+      sectionId, assemblyId: assembly.id, axis: null,
+      panels: [{ panel: assembly.panel, bounds, trackIndex: null }],
+    };
+  }
+
+  const { axis } = assembly;
+  const tracks = assembly.kind === 'sliding' ? new Map(assembly.tracks.map(({ id }, index) => [id, index])) : undefined;
+  const panels = assembly.panels.map(({ panel, startTicks, endTicks }) => ({
+    panel,
+    bounds: axis === 'x'
+      ? { ...bounds, leftTicks: bounds.leftTicks + startTicks, widthTicks: endTicks - startTicks }
+      : { ...bounds, topTicks: bounds.topTicks + startTicks, heightTicks: endTicks - startTicks },
+    trackIndex: 'trackId' in panel && panel.trackId !== undefined ? tracks?.get(panel.trackId) ?? null : null,
+  }));
+  return { sectionId, assemblyId: assembly.id, axis, panels };
 }

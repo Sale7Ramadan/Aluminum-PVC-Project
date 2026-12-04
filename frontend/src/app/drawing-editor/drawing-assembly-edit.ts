@@ -9,6 +9,8 @@ import { snapshotKey } from '../../drawing-engine/model/snapshot';
 import { setAssembly } from '../../drawing-engine/operations/set-assembly';
 import { prepareSlidingAssembly, readSlidingDraft, slidingAssemblyRejection } from './drawing-sliding-edit';
 import type { SlidingDraft } from './drawing-sliding-edit';
+import { prepareSwingAssembly, readSwingDraft, swingAssemblyRejection } from './drawing-swing-edit';
+import type { SwingDraft } from './drawing-swing-edit';
 
 export type OpeningEdge = HingedSash['hingeEdge'];
 export type OpeningDirection = HingedSash['swing'];
@@ -17,6 +19,7 @@ export type DrawingAssemblyConfiguration =
   | { readonly kind: 'empty' }
   | { readonly kind: 'fixed' }
   | { readonly kind: 'sliding'; readonly draft: SlidingDraft }
+  | { readonly kind: 'swing'; readonly draft: SwingDraft }
   | { readonly kind: 'hinged'; readonly hingeEdge: OpeningEdge; readonly swing: OpeningDirection }
   | { readonly kind: 'tilt'; readonly pivotEdge: OpeningEdge; readonly swing: OpeningDirection }
   | { readonly kind: 'tiltTurn'; readonly hingeEdge: OpeningEdge; readonly tiltPivotEdge: OpeningEdge;
@@ -41,6 +44,7 @@ export function drawingAssemblyName(assembly: Assembly | null): string {
   if (assembly.kind === 'sliding') return 'تجميعة سحّابة';
   const mechanisms = new Set(assembly.panels.map(({ panel }) => panel.kind).filter(kind => kind !== 'fixed'));
   const [kind] = mechanisms;
+  if (mechanisms.size === 1 && kind === 'hinged' && assembly.panels.length > 1) return 'تجميعة مفصلية بعدّة عناصر';
   return mechanisms.size === 1 ? swingNames[kind] : 'تجميعة بأنواع فتح متعددة';
 }
 
@@ -48,7 +52,10 @@ export function editableDrawingAssembly(assembly: Assembly | null): DrawingAssem
   if (!assembly) return { kind: 'empty' };
   if (assembly.kind === 'fixed') return { kind: 'fixed' };
   if (assembly.kind === 'sliding') return { kind: 'sliding', draft: readSlidingDraft(assembly) };
-  if (assembly.kind !== 'swing' || assembly.panels.length !== 1) return undefined;
+  if (assembly.panels.length !== 1) {
+    const draft = readSwingDraft(assembly);
+    return draft && { kind: 'swing', draft };
+  }
   const { id: _id, ...configuration } = assembly.panels[0].panel;
   return configuration.kind === 'fixed' ? undefined : configuration;
 }
@@ -66,19 +73,27 @@ export function reviewDrawingAssembly(
   const sameKind = existing?.kind === configuration.kind;
   const current = section.assembly;
   const allocate = assemblyIdAllocator(design);
-  const sliding = configuration.kind === 'sliding'
-    ? prepareSlidingAssembly(configuration.draft, current?.kind === 'sliding' ? current.id : allocate(), allocate)
-    : undefined;
-  if (sliding?.kind === 'rejected') return sliding;
-  const assembly = configuration.kind === 'empty' ? null
-    : configuration.kind === 'sliding' ? sliding!.assembly
-      : buildSinglePanelAssembly(bounds, configuration, sameKind ? current : null, allocate);
+  let assembly: Assembly | null = null;
+  let explainRejection: ((elementId: Id | undefined) => string) | undefined;
+  if (configuration.kind === 'sliding') {
+    const candidate = prepareSlidingAssembly(configuration.draft, current?.kind === 'sliding' ? current.id : allocate(), allocate);
+    if (candidate.kind === 'rejected') return candidate;
+    assembly = candidate.assembly;
+    explainRejection = elementId => slidingAssemblyRejection(elementId, candidate.panelNumbers);
+  } else if (configuration.kind === 'swing') {
+    const candidate = prepareSwingAssembly(configuration.draft, sameKind && current ? current.id : allocate(), allocate);
+    if (candidate.kind === 'rejected') return candidate;
+    assembly = candidate.assembly;
+    explainRejection = () => swingAssemblyRejection(candidate.assembly, bounds);
+  } else if (configuration.kind !== 'empty') {
+    assembly = buildSinglePanelAssembly(bounds, configuration, sameKind ? current : null, allocate);
+  }
   if (current && assembly && snapshotKey(current) === snapshotKey(assembly)) return { kind: 'unchanged' };
   const checked = setAssembly(design, { sectionId, assembly });
   if (checked.kind === 'unchanged') return checked;
   if (checked.kind === 'rejected') {
-    const message = sliding && checked.error.code === 'INVALID_ASSEMBLY'
-      ? slidingAssemblyRejection(checked.error.elementId, sliding.panelNumbers)
+    const message = explainRejection && checked.error.code === 'INVALID_ASSEMBLY'
+      ? explainRejection(checked.error.elementId)
       : 'تعذّر اعتماد هالتجميعة. راجع نوع الفتح واتجاهاته.';
     return { kind: 'rejected', message };
   }
@@ -98,7 +113,7 @@ function assemblyIdAllocator(design: DesignV2): () => Id {
 }
 
 function buildSinglePanelAssembly(
-  bounds: Bounds, configuration: Exclude<DrawingAssemblyConfiguration, { kind: 'empty' | 'sliding' }>,
+  bounds: Bounds, configuration: Exclude<DrawingAssemblyConfiguration, { kind: 'empty' | 'sliding' | 'swing' }>,
   current: Assembly | null, allocate: () => Id,
 ): Assembly {
   const id = current?.id ?? allocate();
