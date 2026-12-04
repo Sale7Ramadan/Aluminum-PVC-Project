@@ -23,6 +23,7 @@ type PropertyRow =
   | { readonly label: string; readonly value: string; readonly ticks?: never; readonly field?: never }
   | { readonly label: string; readonly ticks: Ticks; readonly field?: DrawingDimensionField;
     readonly restriction?: MeasurementRestriction; readonly lock?: SpanLock;
+    readonly positionHint?: string;
     readonly frameShortcut?: { readonly field: DrawingSpanField; readonly inherited: boolean } };
 
 @Component({
@@ -105,6 +106,9 @@ type PropertyRow =
                         <button class="btn btn-sm" type="submit" [disabled]="editingBlocked()"
                           [attr.aria-label]="'تطبيق ' + row.label">تطبيق</button>
                       </form>
+                      @if (measurementFields() && row.positionHint) {
+                        <p class="measure-hint">{{ row.positionHint }}</p>
+                      }
                       @if (error) { <p class="measure-error" [id]="fieldId(field) + '-error'">{{ error }}</p> }
                     } @else {
                       <bdi dir="ltr">{{ format(row.ticks, exact()) }}</bdi> سم
@@ -346,7 +350,11 @@ export class DrawingProperties {
       const rows: PropertyRow[] = [
         { label: 'الاتجاه', value: vertical ? 'عمودي' : 'أفقي' },
         { label: 'طول القاطع', ticks: divider.endTicks - divider.startTicks },
-        { label: vertical ? 'الموضع من اليسار' : 'الموضع من الأعلى', field: 'position', ticks: divider.coordinateTicks },
+        {
+          label: vertical ? 'الموضع من اليسار' : 'الموضع من الأعلى', field: 'position', ticks: divider.coordinateTicks,
+          positionHint: vertical ? 'زيد القياس ليتحرّك القاطع لليمين، ونقّصه ليتحرّك لليسار.'
+            : 'زيد القياس لينزل القاطع، ونقّصه ليطلع لفوق.',
+        },
         { label: 'حالة الارتباط', value: group ? (group.source === 'manual' ? 'مرتبط يدوياً' : 'فاصل كامل المدى') : 'مستقل' },
       ];
       if (group) rows.push({ label: 'فواصل المجموعة', value: String(group.dividerIds.length) });

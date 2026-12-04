@@ -36,7 +36,7 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
           </div>
         }
       </div>
-      <span class="measurement-hint">اضغط على رقم القياس لتعدّله</span>
+      <span class="measurement-hint">اضغط على رقم القياس، أو حدّد قاطع ليظهر موضعه</span>
     </div>
   }
   <div class="drawing-viewport" [class.pan-mode]="panMode()" [class.view-moving]="viewMoving()"
@@ -152,6 +152,13 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
         [style.left.%]="measurement.left" [style.top.%]="measurement.top"
         [style.width.px]="measurement.width" [style.height.px]="measurement.height"
         (click)="openMeasurement($event, measurement)"></button>
+    }
+    @if (dividerPositionButton(); as position) {
+      <button type="button" class="measurement-hit divider-position" data-drawing-edit aria-haspopup="dialog"
+        [attr.data-drawing-measure]="position.key" [attr.aria-label]="position.label"
+        [style.left.%]="position.left" [style.top.%]="position.top"
+        [style.width.px]="position.width" [style.height.px]="position.height"
+        (click)="openMeasurement($event, position)"><bdi dir="ltr">{{ position.text }}</bdi> سم</button>
     }
     @if (dividerGrip(); as grip) {
       <div class="divider-hit" [attr.data-divider-handle]="grip.id" aria-hidden="true" title="مقبض سحب القاطع"

@@ -13,11 +13,26 @@ export const DRAWING_WIDTH = 720;
 export const DRAWING_HEIGHT = 464;
 const FRAME_AREA = { x: 50, y: 36, width: 570, height: 320 };
 const MIN_MEASUREMENT_HIT_PX = 44;
+const DIVIDER_BADGE_GAP_PX = MIN_MEASUREMENT_HIT_PX / 2 + 8;
 
 export interface DrawingMeasurementTarget {
   readonly key: string;
   readonly target: DrawingSelection;
   readonly fields: readonly DrawingDimensionField[];
+}
+
+interface MeasurementViewport {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+interface MeasurementButtonBox {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
 }
 
 export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonly OpeningGeometry[] = []) {
@@ -46,12 +61,13 @@ export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonl
   const dividers = geometry.dividers.map(divider => {
     const { id, axis, coordinateTicks, startTicks, endTicks } = divider;
     const profile = dividerProfile(divider, leaves, scale);
+    const positionCm = centimetres(coordinateTicks);
     if (axis === 'x') {
       const x = projectX(coordinateTicks);
-      return { id, profile, x1: x, y1: projectY(startTicks), x2: x, y2: projectY(endTicks) };
+      return { id, axis, positionCm, profile, x1: x, y1: projectY(startTicks), x2: x, y2: projectY(endTicks) };
     }
     const y = projectY(coordinateTicks);
-    return { id, profile, x1: projectX(startTicks), y1: y, x2: projectX(endTicks), y2: y };
+    return { id, axis, positionCm, profile, x1: projectX(startTicks), y1: y, x2: projectX(endTicks), y2: y };
   });
 
   const sections = leaves.map(({ id, bounds }, index) => {
@@ -111,8 +127,7 @@ export function fitsDrawingLabel(
 /** Keep the keyboard and pointer targets aligned with the visible SVG labels. */
 export function drawingMeasurementButtons(
   scene: ReturnType<typeof createDrawingSvgView>, fontSize: number,
-  view: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
-  cssWidth: number,
+  view: MeasurementViewport, cssWidth: number,
 ) {
   const { widthDimension, heightDimension } = scene;
   const frame = { kind: 'frame', id: scene.targets.frame.id } as const;
@@ -141,4 +156,53 @@ export function drawingMeasurementButtons(
       height: vertical ? length : MIN_MEASUREMENT_HIT_PX,
     }];
   });
+}
+
+type ProjectedDivider = ReturnType<typeof createDrawingSvgView>['dividers'][number];
+
+/** Place the position control clear of the grip, other measurements, and divider lines when room permits. */
+export function drawingDividerPositionButton(
+  divider: ProjectedDivider,
+  grip: { readonly x: number; readonly y: number },
+  view: MeasurementViewport, cssWidth: number, fontSize: number,
+  obstacles: { readonly measurements?: readonly MeasurementButtonBox[]; readonly dividers?: readonly ProjectedDivider[] } = {},
+) {
+  const scale = cssWidth / view.width;
+  const cssHeight = view.height * scale;
+  const gripX = (grip.x - view.x) * scale;
+  const gripY = (grip.y - view.y) * scale;
+  const text = divider.positionCm;
+  const width = Math.min(cssWidth, Math.max(64, (text.length + 3) * fontSize * scale * .69 + 16));
+  const height = MIN_MEASUREMENT_HIT_PX;
+  const dx = (width / 2 + DIVIDER_BADGE_GAP_PX) * (gripX <= cssWidth / 2 ? 1 : -1);
+  const dy = (height / 2 + DIVIDER_BADGE_GAP_PX) * (gripY <= cssHeight / 2 ? 1 : -1);
+  const beside = [[dx, 0], [-dx, 0], [dx, dy], [-dx, dy], [dx, -dy], [-dx, -dy]];
+  const stacked = [[0, dy], [0, -dy]];
+  const offsets = divider.axis === 'x' ? [...beside, ...stacked] : [...stacked, ...beside];
+  const positions = offsets.map(([offsetX, offsetY]) => ({
+    x: Math.max(width / 2, Math.min(gripX + offsetX, cssWidth - width / 2)),
+    y: Math.max(height / 2, Math.min(gripY + offsetY, cssHeight - height / 2)),
+  }));
+  function overlaps(position: { x: number; y: number }, x: number, y: number, w: number, h: number): boolean {
+    return Math.abs(position.x - x) < (width + w) / 2 && Math.abs(position.y - y) < (height + h) / 2;
+  }
+  const cuts = (obstacles.dividers ?? []).map(cut => ({
+    x: ((cut.x1 + cut.x2) / 2 - view.x) * scale,
+    y: ((cut.y1 + cut.y2) / 2 - view.y) * scale,
+    width: (Math.abs(cut.x2 - cut.x1) + cut.profile) * scale + 8,
+    height: (Math.abs(cut.y2 - cut.y1) + cut.profile) * scale + 8,
+  }));
+  const clearOfGrip = positions.filter(position => !overlaps(position, gripX, gripY, MIN_MEASUREMENT_HIT_PX, MIN_MEASUREMENT_HIT_PX));
+  const clearOfCuts = clearOfGrip.filter(position => cuts.every(cut => !overlaps(position, cut.x, cut.y, cut.width, cut.height)));
+  const position = clearOfCuts.find(candidate => (obstacles.measurements ?? []).every(item =>
+    !overlaps(candidate, item.left * cssWidth / 100, item.top * cssHeight / 100, item.width, item.height),
+  )) ?? clearOfCuts[0] ?? clearOfGrip[0] ?? positions[0];
+  const target: DrawingMeasurementTarget = {
+    key: 'divider-' + divider.id, target: { kind: 'divider', id: divider.id }, fields: ['position'],
+  };
+  const label = divider.axis === 'x' ? 'تعديل موضع القاطع من يسار الإطار' : 'تعديل موضع القاطع من أعلى الإطار';
+  return {
+    ...target, text, label: `${label}، ${text} سم`, width, height,
+    left: position.x / cssWidth * 100, top: position.y / cssHeight * 100,
+  };
 }

@@ -12,7 +12,9 @@ import { projectDrawingSnapGuide } from './drawing-snap-guides';
 import type { DrawingSnapGuide } from './drawing-snap-guides';
 import { findDrawingTarget, resolveDrawingHit, sameDrawingSelection } from './drawing-selection';
 import type { DrawingPointer, DrawingSelection, DrawingTarget } from './drawing-selection';
-import { createDrawingSvgView, drawingMeasurementButtons, DRAWING_WIDTH, fitsDrawingLabel } from './drawing-svg-view-model';
+import {
+  createDrawingSvgView, drawingDividerPositionButton, drawingMeasurementButtons, DRAWING_WIDTH, fitsDrawingLabel,
+} from './drawing-svg-view-model';
 import type { DrawingMeasurementTarget } from './drawing-svg-view-model';
 import {
   INITIAL_VIEWPORT, MAX_VIEWPORT_ZOOM, reframeViewport, viewFraction, viewportBox, visibleDividerGrip,
@@ -93,6 +95,11 @@ interface PointerDrag {
       border-radius: .35rem; background: transparent; padding: 0; cursor: pointer; touch-action: none;
     }
     .measurement-hit:is(:hover, :focus-visible) { outline: 2px solid #15667a; outline-offset: -2px; background: #3a8d9f12; }
+    .divider-position {
+      z-index: 3; border: 1px solid #a86d30; background: #fff7e9; color: #623c17;
+      font-size: .88rem; font-weight: 750; white-space: nowrap; box-shadow: 0 1px 3px #172d4126;
+    }
+    .divider-position:is(:hover, :focus-visible) { background: #fff0d6; }
     .divider-hit {
       position: absolute; z-index: 2; inline-size: 44px; block-size: 44px; transform: translate(-50%, -50%);
       touch-action: none; user-select: none;
@@ -223,6 +230,17 @@ export class DrawingSvg {
   protected readonly measurementButtons = computed(() => {
     if (this.previewOnly() || this.panMode() || this.dragging() || this.viewMoving()) return [];
     return drawingMeasurementButtons(this.scene(), this.fontSize(), viewportBox(this.view()), this.viewportWidth());
+  });
+  protected readonly dividerPositionButton = computed(() => {
+    if (this.previewOnly() || this.dragging() || this.viewMoving()) return null;
+    const grip = this.dividerGrip();
+    const divider = grip && this.scene().dividers.find(item => item.id === grip.id);
+    return grip && divider
+      ? drawingDividerPositionButton(
+        divider, grip.point, viewportBox(this.view()), this.viewportWidth(), this.fontSize(),
+        { measurements: this.measurementButtons(), dividers: this.scene().dividers },
+      )
+      : null;
   });
 
   private readonly hostElement = inject<ElementRef<HTMLElement>>(ElementRef);
