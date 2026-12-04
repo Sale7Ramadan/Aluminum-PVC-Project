@@ -29,7 +29,9 @@ type PropertyRow =
   selector: 'workshop-drawing-properties',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <aside class="properties" aria-label="خصائص الرسم">
+    <aside class="properties" [class.measurements-only]="measurementFields()"
+      [attr.aria-label]="measurementFields() ? 'قياسات العنصر' : 'خصائص الرسم'">
+      @if (!measurementFields()) {
       <h2>الخصائص</h2>
       <label for="drawing-target">العنصر المحدد</label>
       <select #picker id="drawing-target" class="select" data-drawing-picker
@@ -58,6 +60,7 @@ type PropertyRow =
           </optgroup>
         }
       </select>
+      }
       <div class="property-content" aria-live="polite">
         @if (details(); as item) {
           <div class="property-heading" data-drawing-edit>
@@ -68,11 +71,12 @@ type PropertyRow =
             </button>
           </div>
           <dl>
-            @for (row of item.rows; track row.label) {
+            @for (row of measurementRows(); track row.label) {
               @if (row.ticks !== undefined) {
                 <div [class.editable-row]="row.field" [class.restricted-row]="row.restriction"
                   [attr.id]="row.restriction ? fieldId(row.restriction.field) + '-readonly' : null"
-                  [attr.tabindex]="row.restriction ? '-1' : null" data-drawing-edit>
+                  [attr.tabindex]="row.restriction ? '-1' : null"
+                  [attr.autofocus]="row.restriction && initialField() === row.restriction.field ? '' : null" data-drawing-edit>
                   <dt>
                     @if (row.field; as field) {
                       <label [for]="fieldId(field)">{{ row.label }} (سم)</label>
@@ -93,6 +97,7 @@ type PropertyRow =
                         <input #measurement class="input" type="text" inputmode="decimal" dir="ltr"
                           autocomplete="off" spellcheck="false" maxlength="64" [id]="fieldId(field)"
                           [value]="drafts()[field] ?? format(row.ticks, exact())" [disabled]="editingBlocked()"
+                          [attr.autofocus]="initialField() === field ? '' : null"
                           [attr.aria-invalid]="error ? 'true' : null"
                           [attr.aria-describedby]="error ? fieldId(field) + '-error' : null"
                           (input)="writeDraft(field, measurement.value)" (keydown.enter)="apply($event, field, measurement)"
@@ -106,7 +111,8 @@ type PropertyRow =
                     }
                     @if (row.restriction; as blocked) {
                       @if (blocked.kind === 'locked') {
-                        <p class="measure-hint">هالقياس مثبّت وبيضل على قيمته.</p>
+                        <p class="measure-hint">{{ measurementFields() ? 'هالقياس مثبّت. فيك تفكّ تثبيته من لوحة الخصائص.'
+                          : 'هالقياس مثبّت وبيضل على قيمته.' }}</p>
                       } @else if (blocked.kind === 'scope') {
                         <p class="measure-hint">قياس القسم ككل.</p>
                       }
@@ -125,7 +131,7 @@ type PropertyRow =
                         تعديل {{ dimension }} الإطار
                       </button>
                     }
-                    @if (row.lock; as lock) {
+                    @if (!measurementFields() && row.lock; as lock) {
                       <button type="button" class="btn btn-ghost btn-sm span-lock-action"
                         [attr.data-span-lock]="lock.field" [disabled]="editingBlocked()" (click)="toggleSpanLock(lock)">
                         {{ lock.locked ? 'فكّ تثبيت ' + row.label : 'ثبّت ' + row.label }}
@@ -146,13 +152,13 @@ type PropertyRow =
               }
             }
           </dl>
-          @if (item.assemblyTarget; as section) {
+          @if (!measurementFields() && item.assemblyTarget; as section) {
             <button #assemblyButton type="button" class="btn btn-outline btn-sm assembly-action" data-drawing-edit
               aria-haspopup="dialog" [disabled]="editingBlocked()" (click)="assemblyRequested.emit(section.id)">
               {{ section.assembly ? 'تعديل التجميعة' : 'تكوين الخانة' }}
             </button>
           }
-          @if (alignmentDivider(); as divider) {
+          @if (!measurementFields() && alignmentDivider(); as divider) {
             <div class="divider-actions" data-drawing-edit>
               <button #alignmentButton type="button" class="btn btn-outline btn-sm alignment-action"
                 aria-haspopup="dialog" [disabled]="editingBlocked()" (click)="alignmentRequested.emit(divider.id)">
@@ -176,6 +182,7 @@ type PropertyRow =
   styles: `
     :host { display: block; min-inline-size: 0; }
     .properties { padding: 1rem; min-inline-size: 0; }
+    .measurements-only { padding: 0; }
     h2 { margin-block-end: 1rem; font-size: 1.15rem; font-weight: 750; }
     h3 { color: #17374b; font-weight: 750; margin: 0; }
     .property-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .15rem .4rem; margin-block: .75rem .4rem; }
@@ -223,6 +230,21 @@ export class DrawingProperties {
   readonly dimensionFeedback = input<DrawingDimensionFeedback>();
   readonly spanLockFeedback = input<DrawingSpanLockFeedback>();
   readonly editingBlocked = input(false);
+  readonly measurementFields = input<readonly DrawingDimensionField[] | null>(null);
+  protected readonly measurementRows = computed(() => {
+    const rows = this.details()?.rows ?? [];
+    const fields = this.measurementFields();
+    return fields ? rows.filter(row => {
+      const field = row.field ?? ('restriction' in row ? row.restriction?.field : undefined);
+      return field !== undefined && fields.includes(field);
+    }) : rows;
+  });
+  protected readonly initialField = computed(() => {
+    if (!this.measurementFields()) return undefined;
+    const rows = this.measurementRows();
+    const first = rows.find(row => row.field) ?? rows[0];
+    return first?.field ?? (first && 'restriction' in first ? first.restriction?.field : undefined);
+  });
   protected readonly exact = linkedSignal(() => {
     this.selection();
     return false;
@@ -252,7 +274,9 @@ export class DrawingProperties {
 
   protected readonly activeFeedback = computed(() => {
     const feedback = this.dimensionFeedback();
-    return feedback && sameDrawingSelection(feedback.edit.target, this.selection()) ? feedback : undefined;
+    const fields = this.measurementFields();
+    return feedback && (!fields || fields.includes(feedback.edit.field)) &&
+      sameDrawingSelection(feedback.edit.target, this.selection()) ? feedback : undefined;
   });
   protected readonly activeSpanFeedback = computed(() => {
     const feedback = this.spanLockFeedback();
@@ -391,7 +415,7 @@ export class DrawingProperties {
   }
 
   protected fieldId(field: DrawingDimensionField): string {
-    return 'drawing-measurement-' + field;
+    return (this.measurementFields() ? 'drawing-inline-measurement-' : 'drawing-measurement-') + field;
   }
 
   protected fieldError(field: DrawingDimensionField): string | null {
@@ -420,6 +444,7 @@ export class DrawingProperties {
   }
 
   protected cancelDraft(event: Event, field: DrawingDimensionField, measurement: HTMLInputElement, shown: string): void {
+    if (this.measurementFields()) return;
     event.preventDefault();
     event.stopPropagation();
     this.clearDraft(field, measurement, shown);

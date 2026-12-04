@@ -12,7 +12,8 @@ import { projectDrawingSnapGuide } from './drawing-snap-guides';
 import type { DrawingSnapGuide } from './drawing-snap-guides';
 import { findDrawingTarget, resolveDrawingHit, sameDrawingSelection } from './drawing-selection';
 import type { DrawingPointer, DrawingSelection, DrawingTarget } from './drawing-selection';
-import { createDrawingSvgView, DRAWING_WIDTH, fitsDrawingLabel } from './drawing-svg-view-model';
+import { createDrawingSvgView, drawingMeasurementButtons, DRAWING_WIDTH, fitsDrawingLabel } from './drawing-svg-view-model';
+import type { DrawingMeasurementTarget } from './drawing-svg-view-model';
 import {
   INITIAL_VIEWPORT, MAX_VIEWPORT_ZOOM, reframeViewport, viewFraction, viewportBox, visibleDividerGrip,
 } from './drawing-viewport';
@@ -86,8 +87,14 @@ interface PointerDrag {
     .viewport-controls .btn { min-inline-size: 44px; padding-inline: .48rem; }
     .zoom-level { min-inline-size: 3.1rem; text-align: center; font-variant-numeric: tabular-nums; color: #30495c; }
     .zoom-step, .pan-arrow { font-size: 1.15rem; }
+    .measurement-hint { color: #36566a; font-size: .82rem; }
+    .measurement-hit {
+      position: absolute; z-index: 1; transform: translate(-50%, -50%); border: 0;
+      border-radius: .35rem; background: transparent; padding: 0; cursor: pointer; touch-action: none;
+    }
+    .measurement-hit:is(:hover, :focus-visible) { outline: 2px solid #15667a; outline-offset: -2px; background: #3a8d9f12; }
     .divider-hit {
-      position: absolute; inline-size: 44px; block-size: 44px; transform: translate(-50%, -50%);
+      position: absolute; z-index: 2; inline-size: 44px; block-size: 44px; transform: translate(-50%, -50%);
       touch-action: none; user-select: none;
     }
     .divider-grip-visual { pointer-events: none; }
@@ -154,6 +161,7 @@ export class DrawingSvg {
   readonly snapGuide = input<DrawingSnapGuide | null>(null);
   readonly selectionChange = output<DrawingSelection | null>();
   readonly dragAction = output<DrawingDragAction>();
+  readonly measurementRequested = output<DrawingMeasurementTarget>();
   protected readonly scene = computed(() => createDrawingSvgView(this.geometry(), this.openings()));
   protected readonly snapLine = computed(() => {
     const guide = this.snapGuide();
@@ -212,6 +220,26 @@ export class DrawingSvg {
   });
   protected readonly fitsDrawingLabel = fitsDrawingLabel;
   protected readonly handleSize = computed(() => 44 * viewportBox(this.view()).width / this.viewportWidth());
+  protected readonly measurementButtons = computed(() => {
+    if (this.previewOnly() || this.panMode() || this.dragging() || this.viewMoving()) return [];
+    return drawingMeasurementButtons(this.scene(), this.fontSize(), viewportBox(this.view()), this.viewportWidth());
+  });
+
+  private readonly hostElement = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  focusMeasurement(key: string): void {
+    const host = this.hostElement.nativeElement;
+    const buttons = Array.from(host.querySelectorAll<HTMLButtonElement>('[data-drawing-measure]'));
+    const button = buttons.find(item => item.dataset.drawingMeasure === key)
+      ?? host.querySelector<HTMLButtonElement>('[data-viewport-zoom]:not(:disabled)');
+    button?.focus();
+  }
+
+  protected openMeasurement(event: MouseEvent, { key, target, fields }: DrawingMeasurementTarget): void {
+    event.stopPropagation();
+    if (this.gesture || this.viewGestures.active || this.previewOnly() || (event.detail > 0 && this.suppressClick)) return;
+    this.measurementRequested.emit({ key, target, fields });
+  }
 
   protected stepZoom(direction: number): void {
     if (this.gesture || this.viewGestures.active) return;
@@ -253,7 +281,8 @@ export class DrawingSvg {
         return;
       }
     }
-    if (!event.isPrimary || this.gesture || this.viewGestures.active || this.panMode()) return;
+    if (!event.isPrimary || this.gesture || this.viewGestures.active || this.panMode() ||
+        (event.target instanceof Element && event.target.closest('[data-drawing-measure]'))) return;
     const coarse = event.pointerType !== 'mouse';
     if (coarse) this.clearHover();
 

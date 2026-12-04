@@ -5,6 +5,7 @@ import {
   afterNextRender, ChangeDetectionStrategy, Component, computed, ElementRef, inject, Injector, linkedSignal, signal, viewChild,
 } from '@angular/core';
 import reference from '../../../../tests/fixtures/drawing-engine/v2-partial-divider.json';
+import { Modal } from '../modal';
 import { validateDesign } from '../../drawing-engine/constraints/validate-design';
 import { deriveLayout } from '../../drawing-engine/geometry/derive-layout';
 import { deriveOpeningLayout } from '../../drawing-engine/geometry/derive-opening-layout';
@@ -34,6 +35,7 @@ import { DrawingFullSpanControls } from './drawing-full-span-controls';
 import type { DrawingSplitPreview } from './drawing-split';
 import { DrawingSplitControls } from './drawing-split-controls';
 import { DrawingSvg } from './drawing-svg';
+import type { DrawingMeasurementTarget } from './drawing-svg-view-model';
 import { DrawingTransformControls } from './drawing-transform-controls';
 import type { DrawingTransformCommit, DrawingTransformOperation } from './drawing-transform';
 
@@ -189,7 +191,7 @@ type SampleId = keyof typeof samples;
 @Component({
   imports: [
     DrawingSvg, DrawingProperties, DrawingSplitControls, DrawingFullSpanControls,
-    DrawingAlignmentControls, DrawingDividerRemovalControls, DrawingAssemblyControls, DrawingTransformControls,
+    DrawingAlignmentControls, DrawingDividerRemovalControls, DrawingAssemblyControls, DrawingTransformControls, Modal,
   ],
   host: {
     '(document:click)': 'clearOutside($event)',
@@ -264,8 +266,21 @@ type SampleId = keyof typeof samples;
         [geometry]="sample.geometry" [initialSource]="copySource()"
         (confirmed)="confirmTransform($event)" (cancelled)="closeTool()"/>
     }
+    @if (tool === 'dimension') {
+      @if (measurementRequest(); as request) {
+        <workshop-modal title="تعديل القياس من الرسم" data-drawing-edit (closed)="closeTool()">
+          <workshop-drawing-properties [design]="sample.design" [geometry]="sample.geometry" [selection]="selection()"
+            [measurementFields]="request.fields" [editingBlocked]="editingBlocked()" [dimensionFeedback]="dimensionFeedback()"
+            (selectionChange)="changeSelection($event)" (dimensionChange)="editDimension($event)"/>
+          <div class="modal-action">
+            <button class="btn" type="button" (click)="closeTool()">تم</button>
+          </div>
+        </workshop-modal>
+      }
+    }
     <workshop-drawing-svg class="with-properties" [geometry]="sample.geometry" [openings]="sample.openings"
-      [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="changeSelection($event)" (dragAction)="updateDrag($event)">
+      [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="changeSelection($event)" (dragAction)="updateDrag($event)"
+      (measurementRequested)="openMeasurement($event)">
       <workshop-drawing-properties drawingProperties class="surface" [design]="sample.design" [geometry]="sample.geometry"
         [selection]="selection()" [editingBlocked]="editingBlocked()" [dimensionFeedback]="dimensionFeedback()"
         [spanLockFeedback]="spanLockFeedback()" (spanLockChange)="editSpanLock($event)"
@@ -308,7 +323,8 @@ export class DrawingPreview {
   private readonly copyButton = viewChild<ElementRef<HTMLButtonElement>>('copyButton');
   private readonly mirrorButton = viewChild<ElementRef<HTMLButtonElement>>('mirrorButton');
   protected readonly selection = signal<DrawingSelection | null>(null);
-  protected readonly activeTool = signal<'split' | 'fullSpan' | 'alignment' | 'removal' | 'assembly' | DrawingTransformOperation | null>(null);
+  protected readonly activeTool = signal<'split' | 'fullSpan' | 'alignment' | 'removal' | 'assembly' | 'dimension' | DrawingTransformOperation | null>(null);
+  protected readonly measurementRequest = signal<DrawingMeasurementTarget | null>(null);
   protected readonly copySource = computed(() => {
     const target = this.selection();
     return target && target.kind !== 'divider' ? target.id : undefined;
@@ -333,6 +349,14 @@ export class DrawingPreview {
     if (sameDrawingSelection(this.selection(), edit.target)) {
       this.session.update(session => changeDrawingDimension(session, edit));
     }
+  }
+
+  protected openMeasurement(request: DrawingMeasurementTarget): void {
+    if (this.editingBlocked() || this.activeTool()) return;
+    this.changeSelection(request.target);
+    this.session.update(session => session.dimensionFeedback ? { ...session, dimensionFeedback: undefined } : session);
+    this.measurementRequest.set(request);
+    this.activeTool.set('dimension');
   }
 
   protected editSpanLock(edit: DrawingSpanLockEdit): void {
@@ -421,7 +445,9 @@ export class DrawingPreview {
 
   protected closeTool(): void {
     const tool = this.activeTool();
+    const measurement = this.measurementRequest();
     this.activeTool.set(null);
+    this.measurementRequest.set(null);
     afterNextRender(() => {
       if (tool === 'alignment') this.properties()?.focusAlignmentAction();
       else if (tool === 'removal') this.properties()?.focusRemovalAction();
@@ -430,6 +456,7 @@ export class DrawingPreview {
       else if (tool === 'split') this.splitButton()?.nativeElement.focus();
       else if (tool === 'copy') this.copyButton()?.nativeElement.focus();
       else if (tool === 'mirror') this.mirrorButton()?.nativeElement.focus();
+      else if (tool === 'dimension' && measurement) this.svg()?.focusMeasurement(measurement.key);
     }, { injector: this.injector });
   }
 
@@ -487,6 +514,7 @@ export class DrawingPreview {
     if (Object.hasOwn(samples, id)) {
       this.svg()?.cancelActiveDrag();
       this.activeTool.set(null);
+      this.measurementRequest.set(null);
       this.clearSelection();
       this.selected.set(id as SampleId);
     }

@@ -7,7 +7,13 @@ const sample = require('../../tests/fixtures/drawing-engine/v2-partial-divider.j
 const { deriveOpeningLayout } = require('../dist/drawing-viewer/drawing-engine/geometry/derive-opening-layout.js');
 const { readLayout } = require('../dist/drawing-viewer/drawing-engine/serialization/layout-codec.js');
 const { createDrawingTargets, findDrawingTarget, resolveDrawingHit } = require('../dist/drawing-viewer/app/drawing-editor/drawing-selection.js');
-const { createDrawingSvgView, fitsDrawingLabel } = require('../dist/drawing-viewer/app/drawing-editor/drawing-svg-view-model.js');
+const {
+  createDrawingSvgView, drawingMeasurementButtons, fitsDrawingLabel,
+} = require('../dist/drawing-viewer/app/drawing-editor/drawing-svg-view-model.js');
+const { INITIAL_VIEWPORT, reframeViewport, viewportBox } = require('../dist/drawing-viewer/app/drawing-editor/drawing-viewport.js');
+const {
+  changeDrawingDimension, createDrawingEditSession, displayedDrawing,
+} = require('../dist/drawing-viewer/app/drawing-editor/drawing-edit-session.js');
 
 const input = () => readLayout(JSON.stringify(sample.design)).geometry;
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} is not close to ${expected}`);
@@ -48,10 +54,48 @@ test('compact measurement labels use Latin digits with a readable lower bound fo
   design.root.children[0].assembly = null;
   design.root.dividers[0].offsetTicks = 1;
   design.root.children[1].children[1].assembly = null;
-  const tiny = createDrawingSvgView(readLayout(JSON.stringify(design)).geometry).sections[0];
+  const scene = createDrawingSvgView(readLayout(JSON.stringify(design)).geometry);
+  const tiny = scene.sections[0];
   assert.equal(tiny.widthCm, '<0.01');
   assert.ok(tiny.label.startsWith('<0.01'));
   assert.equal(fitsDrawingLabel(tiny, 16), false);
+  assert.ok(!drawingMeasurementButtons(scene, 16, viewportBox(INITIAL_VIEWPORT), 720)
+    .some(button => button.target.kind === 'section' && button.target.id === tiny.id));
+});
+
+test('SVG measurements expose separate frame axes and the exact visible section label as keyboard targets', () => {
+  const geometry = input();
+  const scene = createDrawingSvgView(geometry, deriveOpeningLayout(sample.design.root, geometry));
+  const box = viewportBox(INITIAL_VIEWPORT);
+  const buttons = drawingMeasurementButtons(scene, 16, box, 720);
+  const width = buttons.find(button => button.key === 'frame-width');
+  const height = buttons.find(button => button.key === 'frame-height');
+  const left = buttons.find(button => button.key === 'section-left');
+  assert.deepEqual([width.fields, height.fields, left.fields], [['width'], ['height'], ['width', 'height']]);
+  assert.deepEqual(width.target, { kind: 'frame', id: 'frame' });
+  assert.deepEqual(left.target, { kind: 'section', id: 'left' });
+  near(width.top * box.height / 100, scene.widthDimension.textY);
+  near(height.left * box.width / 100, scene.heightDimension.textX);
+  near(left.top * box.height / 100, scene.sections[0].labelY);
+  assert.ok(buttons.every(button => button.width >= 44 && button.height >= 44));
+  const zoom = viewportBox(reframeViewport(INITIAL_VIEWPORT, 2, { x: 0, y: 0 }));
+  const visible = drawingMeasurementButtons(scene, 8, zoom, 720);
+  assert.ok(!visible.some(button => button.target.kind === 'frame'));
+  assert.ok(visible.every(button => button.left >= 0 && button.top >= 0 && button.left <= 100 && button.top <= 100));
+});
+
+test('the dimension from an SVG label goes through the same exact edit and history as the properties field', () => {
+  const { design, geometry } = readLayout(JSON.stringify(sample.design));
+  const buttons = drawingMeasurementButtons(createDrawingSvgView(geometry), 16, viewportBox(INITIAL_VIEWPORT), 720);
+  const section = buttons.find(button => button.key === 'section-right-top');
+  const initial = createDrawingEditSession(design);
+  const inline = changeDrawingDimension(initial, { target: section.target, field: section.fields[1], text: '٤٥٫٠٠٠٠٠١' });
+  const properties = changeDrawingDimension(initial, {
+    target: { kind: 'section', id: 'right-top' }, field: 'height', text: '45.000001',
+  });
+  assert.deepEqual(displayedDrawing(inline), displayedDrawing(properties));
+  assert.equal(inline.history.snapshots.length, 2);
+  assert.equal(inline.dimensionFeedback.kind, 'applied');
 });
 
 test('closed panel bounds come from the engine and preserve structural coordinates and dimensions', () => {
