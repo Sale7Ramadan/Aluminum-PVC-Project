@@ -1,18 +1,49 @@
 <!--
-الهدف: رسم المخطط مع مقبض السحب وخط دليل المحاذاة المؤقت.
-Purpose: Render the drawing with the divider grip and temporary alignment guide.
+الهدف: عرض المخطط وأدوات التكبير والإزاحة ومقابض القواطع.
+Purpose: Render the drawing, its viewport controls, and divider handles.
 -->
 @let drawing = scene();
 @let frame = drawing.frame;
 @let horizontal = drawing.widthDimension;
 @let vertical = drawing.heightDimension;
 <figure class="drawing-board">
-  <div class="drawing-viewport">
-    <svg #viewport data-drawing-surface [attr.viewBox]="viewBox" [style.font-size.px]="fontSize()" dir="ltr" role="img"
-      [class.can-select]="canSelect()" [class.can-drag]="canDrag()" [class.drag-in-progress]="dragging()"
+  @if (!previewOnly()) {
+    @let busy = dragging() || viewMoving();
+    <div class="viewport-toolbar" role="group" aria-label="أدوات عرض الرسم" data-drawing-edit>
+      <div class="viewport-controls">
+        <button type="button" class="btn btn-sm btn-outline zoom-step" aria-label="تكبير الرسم" data-viewport-zoom="in"
+          title="تكبير الرسم. فيك تستخدم Ctrl مع عجلة الماوس داخل الرسم." [disabled]="busy || view().zoom >= maxZoom"
+          (click)="stepZoom(1)">+</button>
+        <output class="zoom-level" aria-label="نسبة التكبير"><bdi dir="ltr">{{ zoomPercent() }}%</bdi></output>
+        <button type="button" class="btn btn-sm btn-outline zoom-step" aria-label="تصغير الرسم" data-viewport-zoom="out"
+          [disabled]="busy || view().zoom <= 1" (click)="stepZoom(-1)">−</button>
+        <button type="button" class="btn btn-sm btn-ghost" data-viewport-reset
+          [disabled]="busy || (view().zoom === 1 && !panMode())" (click)="resetView()">إعادة ضبط العرض</button>
+      </div>
+      <div class="viewport-controls">
+        <button type="button" class="btn btn-sm" [class.btn-outline]="!panMode()" [class.btn-primary]="panMode()"
+          [attr.aria-pressed]="panMode()" [disabled]="busy" data-viewport-pan (click)="togglePan()">إزاحة الرسم</button>
+        @if (panMode()) {
+          <div class="viewport-controls" dir="ltr" role="group" aria-label="إزاحة الرسم بالأسهم">
+            <button type="button" class="btn btn-sm btn-ghost pan-arrow" [disabled]="busy || view().zoom <= 1"
+              aria-label="عرض الجزء اللي على اليسار" data-viewport-direction="left" (click)="panBy(-1, 0)">←</button>
+            <button type="button" class="btn btn-sm btn-ghost pan-arrow" [disabled]="busy || view().zoom <= 1"
+              aria-label="عرض الجزء اللي على اليمين" data-viewport-direction="right" (click)="panBy(1, 0)">→</button>
+            <button type="button" class="btn btn-sm btn-ghost pan-arrow" [disabled]="busy || view().zoom <= 1"
+              aria-label="عرض الجزء اللي فوق" data-viewport-direction="up" (click)="panBy(0, -1)">↑</button>
+            <button type="button" class="btn btn-sm btn-ghost pan-arrow" [disabled]="busy || view().zoom <= 1"
+              aria-label="عرض الجزء اللي تحت" data-viewport-direction="down" (click)="panBy(0, 1)">↓</button>
+          </div>
+        }
+      </div>
+    </div>
+  }
+  <div class="drawing-viewport" [class.pan-mode]="panMode()" [class.view-moving]="viewMoving()"
       (pointerdown)="pointerDown($event)" (pointermove)="pointerMove($event)" (pointerup)="pointerUp($event)"
       (pointercancel)="pointerInterrupted($event)" (lostpointercapture)="pointerInterrupted($event)"
-      (pointerleave)="clearHover()" (click)="selectAt($event)"
+      (pointerleave)="clearHover()" (click)="selectAt($event)">
+    <svg #viewport data-drawing-surface [attr.viewBox]="viewBox()" [style.font-size.px]="fontSize()" dir="ltr" role="img"
+      [class.can-select]="canSelect() && !panMode()" [class.can-drag]="canDrag() && !panMode()" [class.drag-in-progress]="dragging()"
       [attr.aria-label]="'المخطط من الداخل. عرض الإطار ' + horizontal.text + ' سم، وارتفاعه ' + vertical.text + ' سم. تكوينات الخانات في الجدول.'">
       <rect class="profile-body"
         [attr.x]="frame.x - frame.profile" [attr.y]="frame.y - frame.profile"
@@ -104,21 +135,20 @@ Purpose: Render the drawing with the divider grip and temporary alignment guide.
         <line [attr.x1]="frame.right + frame.profile + 4" [attr.x2]="vertical.x + 6" [attr.y1]="frame.bottom" [attr.y2]="frame.bottom"/>
         <text [attr.transform]="'translate(' + (vertical.x + 25) + ' ' + vertical.y + ') rotate(-90)'">{{ vertical.text }} سم</text>
       </g>
-      @if (selectedDivider(); as divider) {
+      @if (dividerGrip(); as grip) {
         @let size = handleSize();
         <g class="divider-grip-visual" aria-hidden="true"
-          [attr.transform]="'translate(' + (divider.x1 + divider.x2) / 2 + ' ' + (divider.y1 + divider.y2) / 2 + ')'">
+          [attr.transform]="'translate(' + grip.point.x + ' ' + grip.point.y + ')'">
           <circle class="divider-grip" [attr.r]="size * .2"/>
           <circle class="divider-grip-mark" [attr.cx]="-size * .067" [attr.r]="size * .033"/>
           <circle class="divider-grip-mark" [attr.cx]="size * .067" [attr.r]="size * .033"/>
         </g>
       }
     </svg>
-    @if (selectedDivider(); as divider) {
-      <div class="divider-hit" [attr.data-divider-handle]="divider.id" aria-hidden="true" title="مقبض سحب القاطع"
-        [style.left.%]="(divider.x1 + divider.x2) / 2 / drawingWidth * 100"
-        [style.top.%]="(divider.y1 + divider.y2) / 2 / drawingHeight * 100"
-        (pointerdown)="pointerDown($event)" (click)="$event.stopPropagation()"></div>
+    @if (dividerGrip(); as grip) {
+      <div class="divider-hit" [attr.data-divider-handle]="grip.id" aria-hidden="true" title="مقبض سحب القاطع"
+        [style.left.%]="grip.fraction.x * 100" [style.top.%]="grip.fraction.y * 100"
+        (click)="$event.stopPropagation()"></div>
     }
   </div>
   <figcaption class="drawing-key">

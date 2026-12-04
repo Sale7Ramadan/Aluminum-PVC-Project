@@ -1,5 +1,5 @@
-// الهدف: ربط السحب بالماوس واللمس وإظهار دليل الالتقاط فوق المخطط.
-// Purpose: Handle pointer dragging and render its active alignment guide.
+// الهدف: ربط التكبير والإزاحة والسحب والتقاط المحاذاة بعارض SVG.
+// Purpose: Connect viewport controls, divider dragging, and snap guides to the SVG viewer.
 
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, input, linkedSignal, output, signal, viewChild, afterNextRender } from '@angular/core';
 import type { LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
@@ -12,7 +12,14 @@ import { projectDrawingSnapGuide } from './drawing-snap-guides';
 import type { DrawingSnapGuide } from './drawing-snap-guides';
 import { findDrawingTarget, resolveDrawingHit, sameDrawingSelection } from './drawing-selection';
 import type { DrawingPointer, DrawingSelection, DrawingTarget } from './drawing-selection';
-import { createDrawingSvgView, DRAWING_HEIGHT, DRAWING_WIDTH, fitsDrawingLabel } from './drawing-svg-view-model';
+import { createDrawingSvgView, DRAWING_WIDTH, fitsDrawingLabel } from './drawing-svg-view-model';
+import {
+  INITIAL_VIEWPORT, MAX_VIEWPORT_ZOOM, reframeViewport, viewFraction, viewportBox, visibleDividerGrip,
+} from './drawing-viewport';
+import { DrawingViewportGestures } from './drawing-viewport-gestures';
+
+const ZOOM_STEP = .25;
+const PAN_STEP = .15;
 
 interface PointerDrag {
   readonly pointerId: number;
@@ -67,7 +74,18 @@ interface PointerDrag {
     .can-select { cursor: pointer; }
     .can-drag, .divider-hit { cursor: grab; }
     .drag-in-progress, .drawing-viewport:has(.drag-in-progress) .divider-hit { cursor: grabbing; }
-    .drawing-viewport { position: relative; max-inline-size: 55rem; margin-inline: auto; }
+    .drawing-viewport { position: relative; max-inline-size: 55rem; margin-inline: auto; overflow: hidden; }
+    :host(:not(.preview-only)) .drawing-viewport { touch-action: none; }
+    .drawing-viewport.pan-mode { cursor: grab; }
+    .drawing-viewport.view-moving { cursor: grabbing; }
+    .viewport-toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .65rem;
+      padding: .45rem .65rem; border-block-end: 1px solid #dce7ef; background: var(--color-base-100);
+    }
+    .viewport-controls { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .2rem; }
+    .viewport-controls .btn { min-inline-size: 44px; padding-inline: .48rem; }
+    .zoom-level { min-inline-size: 3.1rem; text-align: center; font-variant-numeric: tabular-nums; color: #30495c; }
+    .zoom-step, .pan-arrow { font-size: 1.15rem; }
     .divider-hit {
       position: absolute; inline-size: 44px; block-size: 44px; transform: translate(-50%, -50%);
       touch-action: none; user-select: none;
@@ -148,9 +166,21 @@ export class DrawingSvg {
   protected readonly canSelect = computed(() => this.hover() !== null);
   protected readonly canDrag = computed(() => this.hover()?.kind === 'divider');
   protected readonly dragging = signal(false);
-  protected readonly selectedDivider = computed(() => {
+  private readonly rootId = computed(() => this.geometry().sections[0].id);
+  protected readonly view = linkedSignal(() => {
+    this.rootId();
+    return INITIAL_VIEWPORT;
+  });
+  protected readonly panMode = signal(false);
+  protected readonly viewMoving = signal(false);
+  protected readonly zoomPercent = computed(() => Math.round(this.view().zoom * 100));
+  protected readonly maxZoom = MAX_VIEWPORT_ZOOM;
+  protected readonly dividerGrip = computed(() => {
+    if (this.panMode()) return null;
     const target = findDrawingTarget(this.scene().targets, this.selection());
-    return target?.kind === 'divider' ? target : null;
+    if (target?.kind !== 'divider') return null;
+    const point = visibleDividerGrip(this.view(), target);
+    return point ? { id: target.id, point, fraction: viewFraction(this.view(), point) } : null;
   });
   protected readonly outlines = computed(() => {
     const targets = this.scene().targets;
@@ -168,23 +198,62 @@ export class DrawingSvg {
   private suppressClick = false;
   private animationFrame: number | null = null;
   private pendingPreview: DrawingDragPreview | null = null;
-  protected readonly viewBox = `0 0 ${DRAWING_WIDTH} ${DRAWING_HEIGHT}`;
-  protected readonly drawingWidth = DRAWING_WIDTH;
-  protected readonly drawingHeight = DRAWING_HEIGHT;
+  private readonly viewGestures = new DrawingViewportGestures();
+  protected readonly viewBox = computed(() => {
+    const { x, y, width, height } = viewportBox(this.view());
+    return `${x} ${y} ${width} ${height}`;
+  });
   private readonly viewport = viewChild.required<ElementRef<SVGSVGElement>>('viewport');
   private readonly viewportWidth = signal(DRAWING_WIDTH);
 
   protected readonly fontSize = computed(() => {
     const width = this.viewportWidth();
-    return Math.min(42, Math.max(12, 14 * DRAWING_WIDTH / width));
+    return Math.min(42, Math.max(12, 14 * DRAWING_WIDTH / width)) / this.view().zoom;
   });
   protected readonly fitsDrawingLabel = fitsDrawingLabel;
-  protected readonly handleSize = computed(() => 44 * DRAWING_WIDTH / this.viewportWidth());
+  protected readonly handleSize = computed(() => 44 * viewportBox(this.view()).width / this.viewportWidth());
+
+  protected stepZoom(direction: number): void {
+    if (this.gesture || this.viewGestures.active) return;
+    this.view.update(view => reframeViewport(view, view.zoom + direction * ZOOM_STEP));
+  }
+
+  protected resetView(): void {
+    if (this.gesture || this.viewGestures.active) return;
+    this.view.set(INITIAL_VIEWPORT);
+    this.panMode.set(false);
+  }
+
+  protected togglePan(): void {
+    if (this.gesture || this.viewGestures.active) return;
+    this.panMode.update(active => !active);
+    this.clearHover();
+  }
+
+  protected panBy(x: number, y: number): void {
+    if (this.gesture || this.viewGestures.active) return;
+    this.view.update(view => reframeViewport(view, view.zoom, { x: 0, y: 0 }, { x: -x * PAN_STEP, y: -y * PAN_STEP }));
+  }
 
   protected pointerDown(event: PointerEvent): void {
-    if (!event.isPrimary || event.button !== 0 || this.gesture) return;
-    this.suppressClick = false;
+    if (event.button !== 0 || this.previewOnly()) return;
+    if (event.isPrimary && !this.viewGestures.active) this.suppressClick = false;
     this.lastPointerType = event.pointerType;
+    if (event.pointerType === 'touch' || this.panMode()) {
+      const { point } = this.surfacePoint(event);
+      if (this.viewGestures.begin(event.pointerId, point, event.pointerType, this.panMode())) {
+        this.cancelDividerDrag();
+        this.suppressClick = true;
+        this.viewMoving.set(true);
+        this.clearHover();
+        const viewport = this.viewport().nativeElement;
+        for (const id of this.viewGestures.capturedIds) {
+          if (!viewport.hasPointerCapture(id)) viewport.setPointerCapture(id);
+        }
+        return;
+      }
+    }
+    if (!event.isPrimary || this.gesture || this.viewGestures.active || this.panMode()) return;
     const coarse = event.pointerType !== 'mouse';
     if (coarse) this.clearHover();
 
@@ -209,7 +278,7 @@ export class DrawingSvg {
   }
 
   protected selectAt(event: MouseEvent): void {
-    if (this.suppressClick) {
+    if (this.suppressClick || this.panMode() || this.viewGestures.active) {
       this.suppressClick = false;
       event.stopPropagation();
       return;
@@ -220,6 +289,8 @@ export class DrawingSvg {
   }
 
   protected pointerMove(event: PointerEvent): void {
+    this.updateViewportGesture(event);
+    if (this.viewGestures.active || this.panMode()) return;
     const gesture = this.gesture;
     if (!gesture) {
       this.hoverAt(event);
@@ -240,6 +311,11 @@ export class DrawingSvg {
   }
 
   protected pointerUp(event: PointerEvent): void {
+    const movedView = this.viewGestures.owns(event.pointerId);
+    if (movedView) this.updateViewportGesture(event);
+    this.viewGestures.end(event.pointerId);
+    this.viewMoving.set(this.viewGestures.active);
+    if (movedView) return;
     const gesture = this.gesture;
     if (!gesture || event.pointerId !== gesture.pointerId) return;
     const preview = this.updateDrag(gesture, event);
@@ -256,10 +332,27 @@ export class DrawingSvg {
   }
 
   protected pointerInterrupted(event: PointerEvent): void {
-    if (event.pointerId === this.gesture?.pointerId) this.cancelActiveDrag();
+    if (event.type === 'lostpointercapture' && event.target !== this.viewport().nativeElement) return;
+    this.viewGestures.end(event.pointerId);
+    this.viewMoving.set(this.viewGestures.active);
+    if (event.pointerId === this.gesture?.pointerId) this.cancelDividerDrag();
   }
 
   cancelActiveDrag(): boolean {
+    const captured = this.viewGestures.reset();
+    this.viewMoving.set(false);
+    if (captured.length) {
+      const viewport = this.viewport().nativeElement;
+      for (const id of captured) {
+        if (viewport.hasPointerCapture(id)) viewport.releasePointerCapture(id);
+      }
+    }
+    const panning = this.panMode();
+    this.panMode.set(false);
+    return this.cancelDividerDrag() || captured.length > 0 || panning;
+  }
+
+  private cancelDividerDrag(): boolean {
     const gesture = this.gesture;
     if (!gesture) return false;
     this.releaseGesture();
@@ -294,8 +387,32 @@ export class DrawingSvg {
     if (this.animationFrame !== null) cancelAnimationFrame(this.animationFrame);
     this.animationFrame = null;
     this.pendingPreview = null;
-    if (gesture?.viewport.hasPointerCapture(gesture.pointerId)) gesture.viewport.releasePointerCapture(gesture.pointerId);
+    if (gesture && !this.viewGestures.owns(gesture.pointerId) && gesture.viewport.hasPointerCapture(gesture.pointerId)) {
+      gesture.viewport.releasePointerCapture(gesture.pointerId);
+    }
   }
+
+  private updateViewportGesture(event: PointerEvent): void {
+    if (event.pointerType !== 'touch' && !this.viewGestures.active) return;
+    const { point, size } = this.surfacePoint(event);
+    if (size.width && size.height) this.view.update(view => this.viewGestures.move(event.pointerId, point, size, view));
+  }
+
+  private surfacePoint(event: MouseEvent) {
+    const rect = this.viewport().nativeElement.getBoundingClientRect();
+    return { point: { x: event.clientX - rect.left, y: event.clientY - rect.top }, size: rect };
+  }
+
+  private readonly zoomFromWheel = (event: WheelEvent): void => {
+    if (!(event.ctrlKey || event.metaKey) || this.previewOnly()) return;
+    event.preventDefault();
+    if (this.gesture || this.viewGestures.active) return;
+    const { point, size } = this.surfacePoint(event);
+    if (!size.width || !size.height) return;
+    const anchor = { x: point.x / size.width, y: point.y / size.height };
+    const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? size.height : 1;
+    this.view.update(view => reframeViewport(view, view.zoom * Math.exp(-event.deltaY * units / 300), anchor));
+  };
 
   private clientPoint(event: MouseEvent) {
     return { x: event.clientX, y: event.clientY };
@@ -332,8 +449,11 @@ export class DrawingSvg {
       const observer = new ResizeObserver(([entry]) => {
         if (entry.contentRect.width > 0) this.viewportWidth.set(entry.contentRect.width);
       });
-      observer.observe(this.viewport().nativeElement);
+      const viewport = this.viewport().nativeElement;
+      observer.observe(viewport);
+      if (!this.previewOnly()) viewport.addEventListener('wheel', this.zoomFromWheel, { passive: false });
       destroyRef.onDestroy(() => {
+        viewport.removeEventListener('wheel', this.zoomFromWheel);
         observer.disconnect();
         this.releaseGesture();
       });
