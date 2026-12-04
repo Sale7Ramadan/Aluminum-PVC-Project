@@ -24,12 +24,17 @@ interface PointerDrag {
 
 @Component({
   selector: 'workshop-drawing-svg',
-  host: { '(window:blur)': 'cancelActiveDrag()' },
+  host: {
+    '(window:blur)': 'cancelActiveDrag()',
+    '[class.preview-only]': 'previewOnly()',
+    '[attr.inert]': "previewOnly() ? '' : null",
+  },
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './drawing-svg.html',
   styles: `
     :host { display: block; min-inline-size: 0; }
     .drawing-inspector:empty { display: none; }
+    :host(.preview-only) :is(.drawing-key, .dimensions) { display: none; }
     :host(.with-properties) {
       display: grid; align-items: start; column-gap: 1rem;
       grid-template-columns: minmax(0, 1fr) clamp(15rem, 21vw, 18rem);
@@ -125,6 +130,7 @@ interface PointerDrag {
 })
 export class DrawingSvg {
   readonly geometry = input.required<LayoutGeometry>();
+  readonly previewOnly = input(false);
   readonly openings = input<readonly OpeningGeometry[]>([]);
   readonly selection = input<DrawingSelection | null>(null);
   readonly snapGuide = input<DrawingSnapGuide | null>(null);

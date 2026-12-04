@@ -21,6 +21,11 @@ type CopySectionResult =
   })
   | Extract<ConfirmedOperationResult, { kind: 'rejected' }>;
 
+/** Includes the subtree and the relationships that will be copied with it. */
+export function copySectionIdCount(design: DesignV2, source: Section): number {
+  return sectionElementIds(source).length + copyAlignments(design, source).internal.length;
+}
+
 /** Copies one subtree into a leaf, remapping every entity and internal relationship. */
 export function copySection(design: DesignV2, command: CopySectionCommand): CopySectionResult {
   try {
@@ -30,11 +35,7 @@ export function copySection(design: DesignV2, command: CopySectionCommand): Copy
     const target = findSection(design.root, targetId)?.section;
     if (!source || target?.kind !== 'leaf' || sourceId === targetId) throw new DesignError('INVALID_COPY_TARGET', targetId);
 
-    const sourceDividers = new Set([...dividersIn(source)].map(item => item.id));
-    const groups = design.alignmentGroups.filter(group => group.dividerIds.some(id => sourceDividers.has(id)))
-      .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-    const internal = groups.filter(group => group.dividerIds.every(id => sourceDividers.has(id)));
-    const detachedGroupIds = groups.filter(group => !internal.includes(group)).map(group => group.id);
+    const { internal, detachedGroupIds } = copyAlignments(design, source);
     const originalIds = [...sectionElementIds(source), ...internal.map(group => group.id)];
     if (newIds.length !== originalIds.length) throw new DesignError('INVALID_COPY_TARGET', targetId);
 
@@ -73,6 +74,15 @@ export function copySection(design: DesignV2, command: CopySectionCommand): Copy
     if (error instanceof DesignError) return { kind: 'rejected', error };
     throw error;
   }
+}
+
+function copyAlignments(design: DesignV2, source: Section) {
+  const sourceDividers = new Set([...dividersIn(source)].map(item => item.id));
+  const groups = design.alignmentGroups.filter(group => group.dividerIds.some(id => sourceDividers.has(id)))
+    .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const internal = groups.filter(group => group.dividerIds.every(id => sourceDividers.has(id)));
+  const detachedGroupIds = groups.filter(group => !internal.includes(group)).map(group => group.id);
+  return { internal, detachedGroupIds };
 }
 
 function duplicateSection(section: Section, map: ReadonlyMap<Id, Id>): Section {

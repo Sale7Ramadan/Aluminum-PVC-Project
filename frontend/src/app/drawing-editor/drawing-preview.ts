@@ -13,7 +13,7 @@ import type { DesignV2, Id, LeafSection } from '../../drawing-engine/model/desig
 import { findSection } from '../../drawing-engine/model/section-tree';
 import { readLayout } from '../../drawing-engine/serialization/layout-codec';
 import {
-  applyDrawingAlignment, applyDrawingAssembly, applyDrawingFullSpan, applyDrawingRemoval, applyDrawingSplit,
+  applyDrawingAlignment, applyDrawingAssembly, applyDrawingFullSpan, applyDrawingRemoval, applyDrawingSplit, applyDrawingTransform,
   changeDrawingDimension, changeDrawingDrag, changeDrawingHistory, changeDrawingSpanLock, createDrawingEditSession,
   displayedDrawing, displayedSnapGuide, drawingHistoryAvailability,
 } from './drawing-edit-session';
@@ -34,6 +34,8 @@ import { DrawingFullSpanControls } from './drawing-full-span-controls';
 import type { DrawingSplitPreview } from './drawing-split';
 import { DrawingSplitControls } from './drawing-split-controls';
 import { DrawingSvg } from './drawing-svg';
+import { DrawingTransformControls } from './drawing-transform-controls';
+import type { DrawingTransformCommit, DrawingTransformOperation } from './drawing-transform';
 
 const leaf = (id: string): LeafSection => ({ id, kind: 'leaf', assembly: null });
 
@@ -187,7 +189,7 @@ type SampleId = keyof typeof samples;
 @Component({
   imports: [
     DrawingSvg, DrawingProperties, DrawingSplitControls, DrawingFullSpanControls,
-    DrawingAlignmentControls, DrawingDividerRemovalControls, DrawingAssemblyControls,
+    DrawingAlignmentControls, DrawingDividerRemovalControls, DrawingAssemblyControls, DrawingTransformControls,
   ],
   host: {
     '(document:click)': 'clearOutside($event)',
@@ -219,6 +221,10 @@ type SampleId = keyof typeof samples;
         aria-keyshortcuts="Control+Z Meta+Z" (click)="changeHistory('undo')">تراجع</button>
       <button type="button" class="btn btn-sm" [disabled]="!historyAvailability().redo"
         aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y Meta+Y" (click)="changeHistory('redo')">إعادة</button>
+      <button #copyButton type="button" class="btn btn-sm btn-outline" [disabled]="!canCopy() || editingBlocked()"
+        [attr.title]="canCopy() ? null : 'قسّم المخطّط لخانتين حتى تقدر تنسخ بينهن'" (click)="openTransform('copy')">نسخ قسم</button>
+      <button #mirrorButton type="button" class="btn btn-sm btn-outline" [disabled]="editingBlocked()"
+        (click)="openTransform('mirror')">عكس المخطّط</button>
     </div>
     <div class="drawing-feedback" role="status" [class.feedback-error]="feedback()?.kind === 'error'">
       {{ feedback()?.text ?? (snapGuide() ? 'التقاط محاذاة مؤقت.' : '') }}
@@ -252,6 +258,12 @@ type SampleId = keyof typeof samples;
           [target]="target" (confirmed)="confirmAssembly($event)" (cancelled)="closeTool()"/>
       }
     }
+    @let tool = activeTool();
+    @if (tool === 'copy' || tool === 'mirror') {
+      <workshop-drawing-transform-controls data-drawing-edit [operation]="tool" [design]="sample.design"
+        [geometry]="sample.geometry" [initialSource]="copySource()"
+        (confirmed)="confirmTransform($event)" (cancelled)="closeTool()"/>
+    }
     <workshop-drawing-svg class="with-properties" [geometry]="sample.geometry" [openings]="sample.openings"
       [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="changeSelection($event)" (dragAction)="updateDrag($event)">
       <workshop-drawing-properties drawingProperties class="surface" [design]="sample.design" [geometry]="sample.geometry"
@@ -283,6 +295,7 @@ export class DrawingPreview {
     return design === sample.design ? sample : readSample(design, deriveLayout(design));
   });
   protected readonly feedback = computed(() => this.session().message);
+  protected readonly canCopy = computed(() => this.drawing().geometry.sectionCount > 1);
   protected readonly snapGuide = computed(() => displayedSnapGuide(this.session()));
   protected readonly editingBlocked = computed(() => Boolean(this.session().drag));
   protected readonly historyAvailability = computed(() => drawingHistoryAvailability(this.session()));
@@ -292,8 +305,14 @@ export class DrawingPreview {
   private readonly properties = viewChild(DrawingProperties);
   private readonly splitButton = viewChild<ElementRef<HTMLButtonElement>>('splitButton');
   private readonly fullSpanButton = viewChild<ElementRef<HTMLButtonElement>>('fullSpanButton');
+  private readonly copyButton = viewChild<ElementRef<HTMLButtonElement>>('copyButton');
+  private readonly mirrorButton = viewChild<ElementRef<HTMLButtonElement>>('mirrorButton');
   protected readonly selection = signal<DrawingSelection | null>(null);
-  protected readonly activeTool = signal<'split' | 'fullSpan' | 'alignment' | 'removal' | 'assembly' | null>(null);
+  protected readonly activeTool = signal<'split' | 'fullSpan' | 'alignment' | 'removal' | 'assembly' | DrawingTransformOperation | null>(null);
+  protected readonly copySource = computed(() => {
+    const target = this.selection();
+    return target && target.kind !== 'divider' ? target.id : undefined;
+  });
   protected readonly splitTarget = computed(() => {
     const selected = this.selection();
     if (selected?.kind !== 'section') return undefined;
@@ -350,6 +369,10 @@ export class DrawingPreview {
     if (this.splitTarget()?.id === sectionId && !this.editingBlocked()) this.activeTool.set('assembly');
   }
 
+  protected openTransform(operation: DrawingTransformOperation): void {
+    if (!this.editingBlocked() && (operation === 'mirror' || this.canCopy())) this.activeTool.set(operation);
+  }
+
   protected confirmSplit(preview: DrawingSplitPreview): void {
     const before = this.session();
     const after = applyDrawingSplit(before, preview);
@@ -386,6 +409,16 @@ export class DrawingPreview {
     this.closeTool();
   }
 
+  protected confirmTransform(preview: DrawingTransformCommit): void {
+    const before = this.session();
+    const after = applyDrawingTransform(before, preview);
+    this.session.set(after);
+    if (after.history !== before.history && preview.operation === 'copy') {
+      this.changeSelection({ kind: 'section', id: preview.copiedSectionId });
+    }
+    this.closeTool();
+  }
+
   protected closeTool(): void {
     const tool = this.activeTool();
     this.activeTool.set(null);
@@ -395,6 +428,8 @@ export class DrawingPreview {
       else if (tool === 'assembly') this.properties()?.focusAssemblyAction();
       else if (tool === 'fullSpan') this.fullSpanButton()?.nativeElement.focus();
       else if (tool === 'split') this.splitButton()?.nativeElement.focus();
+      else if (tool === 'copy') this.copyButton()?.nativeElement.focus();
+      else if (tool === 'mirror') this.mirrorButton()?.nativeElement.focus();
     }, { injector: this.injector });
   }
 

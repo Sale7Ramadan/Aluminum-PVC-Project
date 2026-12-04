@@ -1,13 +1,15 @@
-// الهدف: فحص ربط التراجع والإعادة في المحرّر بالسحب المعتمد والتعديل الرقمي.
-// Purpose: Verify editor undo and redo across committed drags and numeric edits.
+// الهدف: فحص تاريخ المحرّر للسحب والتعديل الرقمي والنسخ والعكس.
+// Purpose: Verify editor history across drag, numeric edits, copy, and mirror.
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const sample = require('../../tests/fixtures/drawing-engine/v2-partial-divider.json');
 const { deriveLayout } = require('../dist/drawing-viewer/drawing-engine/geometry/derive-layout.js');
+const { findSection, sectionElementIds } = require('../dist/drawing-viewer/drawing-engine/model/section-tree.js');
 const { readLayout } = require('../dist/drawing-viewer/drawing-engine/serialization/layout-codec.js');
+const { reviewDrawingCopy, reviewDrawingMirror } = require('../dist/drawing-viewer/app/drawing-editor/drawing-transform.js');
 const {
-  changeDrawingDimension, changeDrawingDrag, changeDrawingHistory, createDrawingEditSession,
+  applyDrawingTransform, changeDrawingDimension, changeDrawingDrag, changeDrawingHistory, createDrawingEditSession,
   displayedDrawing, drawingHistoryAvailability,
 } = require('../dist/drawing-viewer/app/drawing-editor/drawing-edit-session.js');
 
@@ -122,4 +124,77 @@ test('only an accepted new edit after undo discards the old redo branch', () => 
   assert.deepEqual(drawingHistoryAvailability(alternate), { undo: true, redo: false });
   assert.equal(changeDrawingHistory(alternate, 'redo'), alternate);
   assert.equal(displayedDrawing(changeDrawingHistory(alternate, 'undo')), displayedDrawing(initial));
+});
+
+test('copy previews external links and replacement before the session records one reversible change', () => {
+  const design = linkedDesign();
+  const target = findSection(design.root, 'c').section;
+  target.assembly = { kind: 'fixed', id: 'section-copy-1', panel: { kind: 'fixed', id: 'existing-glass' } };
+  const initial = createDrawingEditSession(design);
+  const source = design.root.children[0];
+  const candidate = reviewDrawingCopy(design, 'top', 'c');
+  assert.equal(candidate.kind, 'ready');
+  assert.deepEqual(candidate.impact, { replacedAssembly: 'لوح ثابت', detachedGroupIds: ['linked'] });
+  assert.equal(candidate.commit.base, design);
+  assert.equal(displayedDrawing(initial), design);
+  assert.equal(initial.history.snapshots.length, 1);
+  assert.equal(candidate.commit.design.root.children[0], source);
+  assert.deepEqual(candidate.commit.design.alignmentGroups, design.alignmentGroups);
+  const copied = findSection(candidate.commit.design.root, candidate.commit.copiedSectionId).section;
+  assert.equal(copied.kind, 'split');
+  const used = new Set(sectionElementIds(design.root));
+  assert.ok(sectionElementIds(copied).every(id => !used.has(id)));
+  const applied = applyDrawingTransform(initial, candidate.commit);
+  assert.equal(applied.history.snapshots.length, 2);
+  const previous = changeDrawingHistory(applied, 'undo');
+  assert.equal(displayedDrawing(previous), design);
+  assert.equal(displayedDrawing(changeDrawingHistory(previous, 'redo')), candidate.commit.design);
+});
+
+test('copy rejects incompatible destinations and an old copy preview cannot replace an updated snapshot', () => {
+  const design = linkedDesign();
+  const source = design.root.children[0];
+  assert.equal(reviewDrawingCopy(design, 'top', 'top').kind, 'rejected');
+  assert.equal(reviewDrawingCopy(design, 'c', 'top').kind, 'rejected');
+  const blocked = { ...design, root: { ...design.root, children: [{ ...source, fixedSpan: { x: 180_000_000 } }, design.root.children[1]] } };
+  assert.match(reviewDrawingCopy(blocked, 'top', 'c').message, /تتعارض مع قيود/);
+  const initial = createDrawingEditSession(design);
+  const candidate = reviewDrawingCopy(design, 'c', 'd');
+  assert.equal(candidate.kind, 'ready');
+  assert.equal(candidate.impact, undefined);
+  const activeDrag = changeDrawingDrag(initial, { kind: 'begin', dividerId: 'top-cut' });
+  assert.equal(applyDrawingTransform(activeDrag, candidate.commit), activeDrag);
+  const mirrored = applyDrawingTransform(initial, reviewDrawingMirror(design, 'x').commit);
+  const stale = applyDrawingTransform(mirrored, candidate.commit);
+  assert.equal(stale.history, mirrored.history);
+  assert.match(stale.message.text, /اتغيّر المخطّط/);
+});
+
+test('mirror previews both physical axes, reverses hinges and preserves the original snapshot', () => {
+  const initial = openSample();
+  const design = displayedDrawing(initial);
+  const before = deriveLayout(design).dividers;
+  for (const axis of ['x', 'y']) {
+    const reviewed = reviewDrawingMirror(design, axis);
+    assert.equal(reviewed.kind, 'ready');
+    const plan = reviewed.commit;
+    const mirrored = deriveLayout(plan.design).dividers;
+    for (const cut of before.filter(cut => cut.axis === axis)) {
+      const reflected = mirrored.find(item => item.id === cut.id);
+      const dimension = axis === 'x' ? design.extent.widthTicks : design.extent.heightTicks;
+      assert.equal(reflected.coordinateTicks, dimension - cut.coordinateTicks);
+    }
+    const twice = reviewDrawingMirror(plan.design, axis);
+    assert.deepEqual(twice.commit.design, design);
+    const applied = applyDrawingTransform(initial, plan);
+    assert.equal(applied.history.snapshots.length, 2);
+    assert.equal(displayedDrawing(changeDrawingHistory(applied, 'undo')), design);
+    assert.equal(displayedDrawing(initial), design);
+  }
+  const original = findSection(design.root, 'left').section.assembly.panels[0].panel;
+  const after = reviewDrawingMirror(design, 'x').commit.design;
+  const reflected = findSection(after.root, 'left').section.assembly.panels[0].panel;
+  assert.equal(reflected.hingeEdge, 'right');
+  assert.equal(reflected.swing, original.swing);
+  assert.equal(reviewDrawingMirror({ ...design, root: { kind: 'leaf', id: 'frame', assembly: null }, alignmentGroups: [] }, 'x').kind, 'unchanged');
 });
