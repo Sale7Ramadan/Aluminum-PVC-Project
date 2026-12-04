@@ -1,12 +1,11 @@
 // الهدف: تحرير ترتيب الألواح والدرف المفصلية وقياس كل عنصر وجهة فتحه.
 // Purpose: Edit the order and dimensions of fixed and hinged panels and their individual opening settings.
 
-import { ChangeDetectionStrategy, Component, computed, input, model } from '@angular/core';
-import { spanOn } from '../../drawing-engine/geometry/derive-layout';
+import { ChangeDetectionStrategy, Component, input, model } from '@angular/core';
 import type { Bounds } from '../../drawing-engine/geometry/derive-layout';
 import type { Id } from '../../drawing-engine/model/design-v2';
 import { centimetres } from './drawing-measure-input';
-import type { SwingDraft, SwingPanelDraft } from './drawing-swing-edit';
+import type { SwingDraft, SwingDraftSummary, SwingPanelDraft } from './drawing-swing-edit';
 
 @Component({
   selector: 'workshop-drawing-swing-controls',
@@ -21,9 +20,29 @@ import type { SwingDraft, SwingPanelDraft } from './drawing-swing-edit';
           <option value="y" [selected]="configuration.axis === 'y'">عمودي من الأعلى للأسفل</option>
         </select>
       </label>
-      <p class="span-note">
-        {{ configuration.axis === 'x' ? 'عرض الخانة' : 'ارتفاع الخانة' }} <bdi>{{ length() }} سم</bdi>
-      </p>
+      @let measures = summary();
+      <div class="span-note">
+        <div class="span-values">
+          <span>عرض الخانة <bdi>{{ format(bounds().widthTicks, true) }} سم</bdi></span>
+          <span>ارتفاع الخانة <bdi>{{ format(bounds().heightTicks, true) }} سم</bdi></span>
+        </div>
+        <div class="span-values">
+          <span>
+            {{ configuration.axis === 'x' ? 'مجموع العروض المدخلة' : 'مجموع الارتفاعات المدخلة' }}
+            <bdi>{{ format(measures.totalTicks, true) }} سم</bdi>
+          </span>
+          @if (measures.remainingTicks > 0) {
+            <span class="span-balance">المتبقّي <bdi>{{ format(measures.remainingTicks, true) }} سم</bdi></span>
+          } @else if (measures.remainingTicks < 0) {
+            <span class="span-balance">الزيادة <bdi>{{ format(-measures.remainingTicks, true) }} سم</bdi></span>
+          } @else if (!measures.incompleteCount) {
+            <span class="span-match">المجموع مطابق لقياس الخانة</span>
+          }
+        </div>
+        @if (measures.incompleteCount) {
+          <p>كمّل القياسات حتى تظهر كل العناصر بالمعاينة.</p>
+        }
+      </div>
       @for (panel of configuration.panels; track panel.key) {
         <fieldset class="swing-panel" [attr.data-swing-panel]="$index + 1">
           <legend>{{ panel.kind === 'hinged' ? 'درفة' : 'لوح ثابت' }} {{ $index + 1 }}</legend>
@@ -74,8 +93,14 @@ import type { SwingDraft, SwingPanelDraft } from './drawing-swing-edit';
     :host { display: block; min-inline-size: 0; }
     .swing-settings { display: grid; gap: .65rem; }
     .swing-settings :is(input, select, button) { scroll-margin-block: .5rem 8rem; }
-    .span-note { color: var(--muted); font-size: .86rem; margin-block-start: -.3rem; }
-    .span-note bdi { color: #17374b; font-weight: 750; }
+    .span-note {
+      display: grid; gap: .2rem; padding: .4rem .65rem;
+      border-inline-start: 3px solid #54758b; background: #edf5fa; color: #36556a; font-size: .84rem;
+    }
+    .span-values { display: flex; flex-wrap: wrap; column-gap: 1.2rem; }
+    .span-note bdi { font-weight: 750; }
+    .span-balance { color: #783d24; }
+    .span-match { color: #285744; }
     .swing-panel {
       min-inline-size: 0; margin: 0; padding: .45rem .65rem .25rem;
       border: 1px solid #d4e0eb; border-radius: .55rem;
@@ -91,10 +116,11 @@ import type { SwingDraft, SwingPanelDraft } from './drawing-swing-edit';
 export class DrawingSwingControls {
   readonly draft = model.required<SwingDraft>();
   readonly bounds = input.required<Bounds>();
+  readonly summary = input.required<SwingDraftSummary>();
   readonly edges = input.required<readonly { value: SwingPanelDraft['hingeEdge']; label: string }[]>();
   readonly directions = input.required<readonly { value: SwingPanelDraft['swing']; label: string }[]>();
 
-  protected readonly length = computed(() => centimetres(spanOn(this.bounds(), this.draft().axis), true));
+  protected readonly format = centimetres;
 
   protected changeAxis(axis: string): void {
     if (axis === 'x' || axis === 'y') this.draft.update(draft => ({ ...draft, axis }));

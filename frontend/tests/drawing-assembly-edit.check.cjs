@@ -9,7 +9,7 @@ const { deriveOpeningLayout } = require('../dist/drawing-viewer/drawing-engine/g
 const { findSection, sectionElementIds } = require('../dist/drawing-viewer/drawing-engine/model/section-tree.js');
 const { parseDrawingMeasurement } = require('../dist/drawing-viewer/app/drawing-editor/drawing-measure-input.js');
 const { readSlidingDraft, startSlidingDraft } = require('../dist/drawing-viewer/app/drawing-editor/drawing-sliding-edit.js');
-const { startSwingDraft } = require('../dist/drawing-viewer/app/drawing-editor/drawing-swing-edit.js');
+const { previewSwingDraft, startSwingDraft } = require('../dist/drawing-viewer/app/drawing-editor/drawing-swing-edit.js');
 const {
   drawingAssemblyName, editableDrawingAssembly, reviewDrawingAssembly,
 } = require('../dist/drawing-viewer/app/drawing-editor/drawing-assembly-edit.js');
@@ -280,4 +280,48 @@ test('replacing other mechanisms is explicit and a narrow opening can keep one h
   const added = section(add.commit.design, leaf.id).assembly;
   assert.equal(added.panels.length, 1);
   assert.equal(editableDrawingAssembly(added).kind, 'hinged');
+});
+
+test('an unfinished swing draft keeps previewing measured panels and tracks additions, deletions and opening changes', () => {
+  const design = emptyDoor();
+  const base = startSwingDraft(design.extent.widthTicks);
+  const original = review(design, design.root.id, { kind: 'swing', draft: base }).commit.design;
+  const bounds = deriveLayout(original).sections[0].bounds;
+  const [first, second] = editableDrawingAssembly(original.root.assembly).draft.panels;
+  const added = { ...second, key: 'new', id: undefined, length: '' };
+  const draft = { ...base, panels: [{ ...first, swing: 'outward', length: '٤٠٫٠٠٠٠٠١' }, second, added] };
+  const preview = previewSwingDraft(draft, bounds, original.root.id);
+  assert.deepEqual(preview.summary, { totalTicks: 85_000_001, remainingTicks: 4_999_999, incompleteCount: 1 });
+  assert.deepEqual(preview.opening.panels.map(item => [item.panel.id, item.panel.swing, item.bounds.widthTicks]), [
+    [first.id, 'outward', 40_000_001], [second.id, 'inward', 45_000_000],
+  ]);
+  assert.equal(review(original, original.root.id, { kind: 'swing', draft }).kind, 'rejected');
+
+  const deleted = { ...draft, panels: [draft.panels[0], { ...second, kind: 'fixed', length: '49.999999' }] };
+  const refreshed = previewSwingDraft(deleted, bounds, original.root.id);
+  assert.deepEqual(refreshed.summary, { totalTicks: 90_000_000, remainingTicks: 0, incompleteCount: 0 });
+  assert.equal(refreshed.opening.panels[1].panel.kind, 'fixed');
+  assert.equal(review(original, original.root.id, { kind: 'swing', draft: deleted }).kind, 'ready');
+  assert.deepEqual(original.root.assembly.panels.map(({ panel }) => [panel.kind, panel.swing]), [
+    ['hinged', 'inward'], ['hinged', 'inward'],
+  ]);
+});
+
+test('the vertical swing preview shows surplus and keeps the rendered part within the physical opening', () => {
+  const design = emptyDoor();
+  const bounds = { ...design.extent, leftTicks: 12_000_000, topTicks: 8_000_000 };
+  const base = startSwingDraft(design.extent.heightTicks);
+  const [first, second] = base.panels;
+  const draft = {
+    axis: 'y', panels: [
+      { ...first, kind: 'fixed', length: '100' }, { ...second, length: '120' },
+      { ...first, key: 'extra', length: '10' },
+    ],
+  };
+  const { summary, opening } = previewSwingDraft(draft, bounds, design.root.id);
+  assert.deepEqual(summary, { totalTicks: 230_000_000, remainingTicks: -20_000_000, incompleteCount: 0 });
+  assert.deepEqual(opening.panels.map(({ bounds: pane }) => [pane.leftTicks, pane.topTicks, pane.heightTicks]), [
+    [12_000_000, 8_000_000, 100_000_000], [12_000_000, 108_000_000, 110_000_000],
+  ]);
+  assert.equal(review(design, design.root.id, { kind: 'swing', draft }).kind, 'rejected');
 });

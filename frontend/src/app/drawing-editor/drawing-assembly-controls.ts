@@ -12,7 +12,7 @@ import { projectOpening } from './drawing-opening-view-model';
 import { DrawingSlidingControls } from './drawing-sliding-controls';
 import { startSlidingDraft } from './drawing-sliding-edit';
 import { DrawingSwingControls } from './drawing-swing-controls';
-import { startSwingDraft } from './drawing-swing-edit';
+import { previewSwingDraft, startSwingDraft } from './drawing-swing-edit';
 
 type AssemblyKind = DrawingAssemblyConfiguration['kind'];
 interface OpeningForm {
@@ -100,20 +100,25 @@ const actionLabels = { add: 'اعتمد التجميعة', update: 'اعتمد �
         }
 
         @let plan = review();
+        @let swing = swingPreview();
         <div [class.distributed-layout]="distributed">
           @if (bounds(); as sectionBounds) {
             @if (values.kind === 'sliding') {
               <workshop-drawing-sliding-controls [bounds]="sectionBounds"
                 [draft]="slidingDraft()" (draftChange)="slidingDraft.set($event)"/>
-            } @else if (values.kind === 'swing') {
+            } @else if (swing) {
               <workshop-drawing-swing-controls [bounds]="sectionBounds" [edges]="edges" [directions]="directions"
-                [draft]="swingDraft()" (draftChange)="swingDraft.set($event)"/>
+                [summary]="swing.summary" [draft]="swingDraft()" (draftChange)="swingDraft.set($event)"/>
             }
           }
           @if (thumbnail(); as drawing) {
           <figure class="assembly-preview">
             <figcaption>
-              {{ distributed && plan?.kind === 'rejected' ? 'الخانة الحالية من الداخل' : 'المعاينة من الداخل' }}
+              @if (swing) {
+                معاينة التعديلات من الداخل
+              } @else {
+                {{ distributed && plan?.kind === 'rejected' ? 'الخانة الحالية من الداخل' : 'المعاينة من الداخل' }}
+              }
               <span>
                 @if (values.kind === 'sliding' && drawing.opening) {
                   عدد الألواح {{ drawing.opening.panels.length }}
@@ -227,6 +232,12 @@ export class DrawingAssemblyControls {
     const current = this.current();
     return current?.kind === 'swing' ? current.draft : startSwingDraft(this.bounds()?.widthTicks ?? 1);
   });
+  protected readonly swingPreview = computed(() => {
+    const bounds = this.bounds();
+    return this.form().kind === 'swing' && bounds
+      ? previewSwingDraft(this.swingDraft(), bounds, this.target().id)
+      : undefined;
+  });
 
   protected readonly review = computed(() => {
     const form = this.form();
@@ -262,8 +273,8 @@ export class DrawingAssemblyControls {
     const scale = 230 / Math.max(widthTicks, heightTicks);
     const width = widthTicks * scale;
     const height = heightTicks * scale;
-    const design = this.commit()?.design ?? this.design();
-    const opening = deriveOpeningLayout(design.root, geometry).find(item => item.sectionId === id);
+    const opening = this.swingPreview()?.opening ??
+      deriveOpeningLayout((this.commit()?.design ?? this.design()).root, geometry).find(item => item.sectionId === id);
     return {
       width, height, viewBox: `-6 -6 ${width + 12} ${height + 12}`,
       opening: opening && projectOpening(opening, project),
