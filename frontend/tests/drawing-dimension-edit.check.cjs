@@ -13,7 +13,8 @@ const { readLayout } = require('../dist/drawing-viewer/drawing-engine/serializat
 const { centimetres, isUnchangedDrawingMeasurement, parseDrawingMeasurement } = require('../dist/drawing-viewer/app/drawing-editor/drawing-measure-input.js');
 const { applyDrawingDimension } = require('../dist/drawing-viewer/app/drawing-editor/drawing-dimension-edit.js');
 const {
-  changeDrawingDimension, changeDrawingDrag, createDrawingEditSession, displayedDrawing,
+  changeDrawingDimension, changeDrawingDimensions, changeDrawingDrag, changeDrawingHistory,
+  createDrawingEditSession, displayedDrawing,
 } = require('../dist/drawing-viewer/app/drawing-editor/drawing-edit-session.js');
 
 const edit = (kind, id, field, text) => ({ target: { kind, id }, field, text });
@@ -111,6 +112,38 @@ test('only accepted changed dimensions consume history and an active drag owns i
   const active = changeDrawingDrag(changed, { kind: 'begin', dividerId: 'h1' });
   assert.equal(changeDrawingDimension(active, edit('frame', 'frame', 'width', '200')), active);
   assert.equal(active.dimensionFeedback, undefined);
+});
+
+test('completing the measurement dialog reports the same constrained divider error as applying its field', () => {
+  const design = reference();
+  const initial = createDrawingEditSession(design);
+  const position = edit('divider', 'v1', 'position', '80');
+  const submitted = changeDrawingDimensions(initial, [position]);
+  assert.deepEqual(submitted.dimensionFeedback, changeDrawingDimension(initial, position).dimensionFeedback);
+  assert.equal(submitted.dimensionFeedback.kind, 'rejected');
+  assert.match(submitted.dimensionFeedback.text, /مثبّت/);
+  assert.equal(submitted.history, initial.history);
+  assert.equal(displayedDrawing(submitted), design);
+  assert.equal(changeDrawingDimensions(submitted, []), submitted);
+});
+
+test('completing two measurements commits them together or retains the original snapshot on rejection', () => {
+  const design = reference();
+  const initial = createDrawingEditSession(design);
+  const width = edit('frame', 'frame', 'width', '190');
+  const invalidHeight = edit('frame', 'frame', 'height', '151.000001');
+  const rejected = changeDrawingDimensions(initial, [width, invalidHeight]);
+  assert.equal(rejected.history, initial.history);
+  assert.equal(displayedDrawing(rejected), design);
+  assert.equal(rejected.dimensionFeedback.edit, invalidHeight);
+  assert.match(rejected.dimensionFeedback.text, /مئة السنتيمتر/);
+
+  const height = edit('frame', 'frame', 'height', '151');
+  const completed = changeDrawingDimensions(rejected, [width, height]);
+  assert.equal(completed.history.snapshots.length, 2);
+  assert.equal(completed.dimensionFeedback.kind, 'applied');
+  assert.deepEqual(displayedDrawing(completed).extent, { widthTicks: 190_000_000, heightTicks: 151_000_000 });
+  assert.equal(displayedDrawing(changeDrawingHistory(completed, 'undo')), design);
 });
 
 test('compact formatting uses two decimals, drops trailing zeros, and leaves exact precision accessible', () => {

@@ -36,6 +36,7 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
           </div>
         }
       </div>
+      <span class="measurement-hint">اضغط على رقم القياس، أو حدّد قاطع ليظهر موضعه</span>
     </div>
   }
   <div class="drawing-viewport" [class.pan-mode]="panMode()" [class.view-moving]="viewMoving()"
@@ -120,20 +121,20 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
       @for (section of drawing.sections; track section.id) {
         @if (fitsDrawingLabel(section, fontSize())) {
           <text class="section-label" [attr.x]="section.centerX"
-            [attr.y]="section.opening ? section.y + section.height * .79 : section.centerY">{{ section.label }} سم</text>
+            [attr.y]="section.labelY">{{ section.label }} سم</text>
         }
       }
       <g class="drawing-dimension" aria-hidden="true">
         <line [attr.x1]="frame.x" [attr.x2]="frame.right" [attr.y1]="horizontal.y" [attr.y2]="horizontal.y"/>
         <line [attr.x1]="frame.x" [attr.x2]="frame.x" [attr.y1]="frame.bottom + frame.profile + 4" [attr.y2]="horizontal.y + 6"/>
         <line [attr.x1]="frame.right" [attr.x2]="frame.right" [attr.y1]="frame.bottom + frame.profile + 4" [attr.y2]="horizontal.y + 6"/>
-        <text [attr.x]="horizontal.x" [attr.y]="horizontal.y + 25">{{ horizontal.text }} سم</text>
+        <text [attr.x]="horizontal.x" [attr.y]="horizontal.textY">{{ horizontal.text }} سم</text>
       </g>
       <g class="drawing-dimension" aria-hidden="true">
         <line [attr.x1]="vertical.x" [attr.x2]="vertical.x" [attr.y1]="frame.y" [attr.y2]="frame.bottom"/>
         <line [attr.x1]="frame.right + frame.profile + 4" [attr.x2]="vertical.x + 6" [attr.y1]="frame.y" [attr.y2]="frame.y"/>
         <line [attr.x1]="frame.right + frame.profile + 4" [attr.x2]="vertical.x + 6" [attr.y1]="frame.bottom" [attr.y2]="frame.bottom"/>
-        <text [attr.transform]="'translate(' + (vertical.x + 25) + ' ' + vertical.y + ') rotate(-90)'">{{ vertical.text }} سم</text>
+        <text [attr.transform]="'translate(' + vertical.textX + ' ' + vertical.y + ') rotate(-90)'">{{ vertical.text }} سم</text>
       </g>
       @if (dividerGrip(); as grip) {
         @let size = handleSize();
@@ -145,6 +146,20 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
         </g>
       }
     </svg>
+    @for (measurement of measurementButtons(); track measurement.key) {
+      <button type="button" class="measurement-hit" data-drawing-edit aria-haspopup="dialog"
+        [attr.data-drawing-measure]="measurement.key" [attr.aria-label]="measurement.label"
+        [style.left.%]="measurement.left" [style.top.%]="measurement.top"
+        [style.width.px]="measurement.width" [style.height.px]="measurement.height"
+        (click)="openMeasurement($event, measurement)"></button>
+    }
+    @if (dividerPositionButton(); as position) {
+      <button type="button" class="measurement-hit divider-position" data-drawing-edit aria-haspopup="dialog"
+        [attr.data-drawing-measure]="position.key" [attr.aria-label]="position.label"
+        [style.left.%]="position.left" [style.top.%]="position.top"
+        [style.width.px]="position.width" [style.height.px]="position.height"
+        (click)="openMeasurement($event, position)"><bdi dir="ltr">{{ position.text }}</bdi> سم</button>
+    }
     @if (dividerGrip(); as grip) {
       <div class="divider-hit" [attr.data-divider-handle]="grip.id" aria-hidden="true" title="مقبض سحب القاطع"
         [style.left.%]="grip.fraction.x * 100" [style.top.%]="grip.fraction.y * 100"

@@ -7,7 +7,13 @@ const sample = require('../../tests/fixtures/drawing-engine/v2-partial-divider.j
 const { deriveOpeningLayout } = require('../dist/drawing-viewer/drawing-engine/geometry/derive-opening-layout.js');
 const { readLayout } = require('../dist/drawing-viewer/drawing-engine/serialization/layout-codec.js');
 const { createDrawingTargets, findDrawingTarget, resolveDrawingHit } = require('../dist/drawing-viewer/app/drawing-editor/drawing-selection.js');
-const { createDrawingSvgView, fitsDrawingLabel } = require('../dist/drawing-viewer/app/drawing-editor/drawing-svg-view-model.js');
+const {
+  createDrawingSvgView, drawingDividerPositionButton, drawingMeasurementButtons, fitsDrawingLabel,
+} = require('../dist/drawing-viewer/app/drawing-editor/drawing-svg-view-model.js');
+const { INITIAL_VIEWPORT, reframeViewport, viewportBox } = require('../dist/drawing-viewer/app/drawing-editor/drawing-viewport.js');
+const {
+  changeDrawingDimension, createDrawingEditSession, displayedDrawing,
+} = require('../dist/drawing-viewer/app/drawing-editor/drawing-edit-session.js');
 
 const input = () => readLayout(JSON.stringify(sample.design)).geometry;
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} is not close to ${expected}`);
@@ -48,10 +54,109 @@ test('compact measurement labels use Latin digits with a readable lower bound fo
   design.root.children[0].assembly = null;
   design.root.dividers[0].offsetTicks = 1;
   design.root.children[1].children[1].assembly = null;
-  const tiny = createDrawingSvgView(readLayout(JSON.stringify(design)).geometry).sections[0];
+  const scene = createDrawingSvgView(readLayout(JSON.stringify(design)).geometry);
+  const tiny = scene.sections[0];
   assert.equal(tiny.widthCm, '<0.01');
   assert.ok(tiny.label.startsWith('<0.01'));
   assert.equal(fitsDrawingLabel(tiny, 16), false);
+  assert.ok(!drawingMeasurementButtons(scene, 16, viewportBox(INITIAL_VIEWPORT), 720)
+    .some(button => button.target.kind === 'section' && button.target.id === tiny.id));
+});
+
+test('SVG measurements expose separate frame axes and the exact visible section label as keyboard targets', () => {
+  const geometry = input();
+  const scene = createDrawingSvgView(geometry, deriveOpeningLayout(sample.design.root, geometry));
+  const box = viewportBox(INITIAL_VIEWPORT);
+  const buttons = drawingMeasurementButtons(scene, 16, box, 720);
+  const width = buttons.find(button => button.key === 'frame-width');
+  const height = buttons.find(button => button.key === 'frame-height');
+  const left = buttons.find(button => button.key === 'section-left');
+  assert.deepEqual([width.fields, height.fields, left.fields], [['width'], ['height'], ['width', 'height']]);
+  assert.deepEqual(width.target, { kind: 'frame', id: 'frame' });
+  assert.deepEqual(left.target, { kind: 'section', id: 'left' });
+  near(width.top * box.height / 100, scene.widthDimension.textY);
+  near(height.left * box.width / 100, scene.heightDimension.textX);
+  near(left.top * box.height / 100, scene.sections[0].labelY);
+  assert.ok(buttons.every(button => button.width >= 44 && button.height >= 44));
+  const zoom = viewportBox(reframeViewport(INITIAL_VIEWPORT, 2, { x: 0, y: 0 }));
+  const visible = drawingMeasurementButtons(scene, 8, zoom, 720);
+  assert.ok(!visible.some(button => button.target.kind === 'frame'));
+  assert.ok(visible.every(button => button.left >= 0 && button.top >= 0 && button.left <= 100 && button.top <= 100));
+});
+
+test('the dimension from an SVG label goes through the same exact edit and history as the properties field', () => {
+  const { design, geometry } = readLayout(JSON.stringify(sample.design));
+  const buttons = drawingMeasurementButtons(createDrawingSvgView(geometry), 16, viewportBox(INITIAL_VIEWPORT), 720);
+  const section = buttons.find(button => button.key === 'section-right-top');
+  const initial = createDrawingEditSession(design);
+  const inline = changeDrawingDimension(initial, { target: section.target, field: section.fields[1], text: '٤٥٫٠٠٠٠٠١' });
+  const properties = changeDrawingDimension(initial, {
+    target: { kind: 'section', id: 'right-top' }, field: 'height', text: '45.000001',
+  });
+  assert.deepEqual(displayedDrawing(inline), displayedDrawing(properties));
+  assert.equal(inline.history.snapshots.length, 2);
+  assert.equal(inline.dimensionFeedback.kind, 'applied');
+});
+
+test('divider position badges show frame coordinates and leave room for the drag handle', () => {
+  const scene = createDrawingSvgView(input());
+  const view = viewportBox(INITIAL_VIEWPORT);
+  for (const [divider, text, direction] of [
+    [scene.dividers[0], '70', /يسار الإطار/],
+    [scene.dividers[1], '40', /أعلى الإطار/],
+  ]) {
+    const grip = { x: (divider.x1 + divider.x2) / 2, y: (divider.y1 + divider.y2) / 2 };
+    const badge = drawingDividerPositionButton(divider, grip, view, 720, 16);
+    assert.equal(badge.text, text);
+    assert.match(badge.label, direction);
+    assert.deepEqual(badge.target, { kind: 'divider', id: divider.id });
+    assert.deepEqual(badge.fields, ['position']);
+    const distanceX = Math.abs(badge.left * view.width / 100 - grip.x);
+    const distanceY = Math.abs(badge.top * view.height / 100 - grip.y);
+    assert.ok(distanceX >= badge.width / 2 + 22 || distanceY >= badge.height / 2 + 22);
+  }
+
+  const divider = scene.dividers[0];
+  const grip = { x: divider.x1, y: (divider.y1 + divider.y2) / 2 };
+  const neighborLabels = [-60, 60].map(offset => ({
+    left: (grip.x + offset) / view.width * 100, top: grip.y / view.height * 100, width: 80, height: 44,
+  }));
+  const crossing = { ...scene.dividers[1], x1: 0, x2: view.width, y1: grip.y + 52, y2: grip.y + 52 };
+  const clearBadge = drawingDividerPositionButton(divider, grip, view, 720, 16, {
+    measurements: neighborLabels, dividers: [divider, crossing],
+  });
+  assert.ok(grip.y - clearBadge.top * view.height / 100 >= 44);
+
+  const zoomed = { ...viewportBox(reframeViewport(INITIAL_VIEWPORT, 2)), x: divider.x1 - 2 };
+  const badge = drawingDividerPositionButton(divider, { x: divider.x1, y: zoomed.y + 1 }, zoomed, 330, 8);
+  assert.ok(badge.left * 330 / 100 >= badge.width / 2);
+  assert.ok(badge.top * (330 * zoomed.height / zoomed.width) / 100 >= badge.height / 2);
+});
+
+test('editing a divider badge moves right or down for higher coordinates and left or up for lower ones', () => {
+  const unlocked = structuredClone(sample.design);
+  delete unlocked.root.children[0].fixedSpan;
+  const { design, geometry } = readLayout(JSON.stringify(unlocked));
+  const scene = createDrawingSvgView(geometry);
+  const initial = createDrawingEditSession(design);
+  for (const [divider, higher, lower, axis] of [
+    [scene.dividers[0], '80.000001', '60', 'x1'], [scene.dividers[1], '50', '30', 'y1'],
+  ]) {
+    const badge = drawingDividerPositionButton(divider, { x: divider.x1, y: divider.y1 }, viewportBox(INITIAL_VIEWPORT), 720, 16);
+    for (const [text, sign] of [[higher, 1], [lower, -1]]) {
+      const result = changeDrawingDimension(initial, { target: badge.target, field: badge.fields[0], text });
+      assert.equal(result.dimensionFeedback.kind, 'applied');
+      assert.equal(result.history.snapshots.length, 2);
+      const edited = readLayout(JSON.stringify(displayedDrawing(result))).geometry;
+      const moved = createDrawingSvgView(edited).dividers.find(item => item.id === divider.id);
+      assert.equal(Math.sign(moved[axis] - divider[axis]), sign);
+      assert.equal(edited.dividers.find(item => item.id === divider.id).coordinateTicks, Math.round(Number(text) * 1_000_000));
+    }
+  }
+  const locked = createDrawingEditSession(readLayout(JSON.stringify(sample.design)).design);
+  const rejected = changeDrawingDimension(locked, { target: { kind: 'divider', id: 'v1' }, field: 'position', text: '80' });
+  assert.equal(rejected.dimensionFeedback.kind, 'rejected');
+  assert.equal(rejected.history, locked.history);
 });
 
 test('closed panel bounds come from the engine and preserve structural coordinates and dimensions', () => {
