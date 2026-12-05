@@ -2,6 +2,7 @@
 // Purpose: Convert pointer motion and the snap threshold to physical divider coordinates.
 
 import type { Axis, Ticks } from '../../drawing-engine/model/design-v2';
+import type { DrawingDividerPlacement } from './drawing-divider-placement';
 
 type Position = { readonly x: number; readonly y: number };
 type ScreenScale = { readonly scaleX: number; readonly scaleY: number };
@@ -22,6 +23,20 @@ function projectedTicks(axis: Axis, point: Position, { frame, extent }: DragProj
   return axis === 'x'
     ? (point.x - frame.x) * extent.widthTicks / frame.width
     : (point.y - frame.y) * extent.heightTicks / frame.height;
+}
+
+export function dividerPlacementPosition(axis: Axis, point: Position, projection: DragProjection): Ticks {
+  return Math.round(projectedTicks(axis, point, projection));
+}
+
+export function projectDividerPlacement(
+  { axis, atTicks, bounds }: DrawingDividerPlacement, { frame, extent }: DragProjection,
+) {
+  const x = (ticks: Ticks) => frame.x + ticks * frame.width / extent.widthTicks;
+  const y = (ticks: Ticks) => frame.y + ticks * frame.height / extent.heightTicks;
+  return axis === 'x'
+    ? { x1: x(atTicks), x2: x(atTicks), y1: y(bounds.topTicks), y2: y(bounds.topTicks + bounds.heightTicks) }
+    : { x1: x(bounds.leftTicks), x2: x(bounds.leftTicks + bounds.widthTicks), y1: y(atTicks), y2: y(atTicks) };
 }
 
 export function createDividerDragAnchor(

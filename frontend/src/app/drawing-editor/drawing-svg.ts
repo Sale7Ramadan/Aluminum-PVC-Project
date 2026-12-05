@@ -5,8 +5,12 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, i
 import type { LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
 import type { OpeningGeometry } from '../../drawing-engine/geometry/derive-opening-layout';
 import type { Id } from '../../drawing-engine/model/design-v2';
-import { createDividerDragAnchor, dividerDragPosition, dividerSnapTolerance, exceedsDividerDragThreshold } from './drawing-drag-pointer';
+import {
+  createDividerDragAnchor, dividerDragPosition, dividerPlacementPosition, dividerSnapTolerance,
+  exceedsDividerDragThreshold, projectDividerPlacement,
+} from './drawing-drag-pointer';
 import type { DividerDragAnchor } from './drawing-drag-pointer';
+import type { DrawingDividerPlacement, DrawingDividerPoint } from './drawing-divider-placement';
 import type { DrawingDragAction, DrawingDragPreview } from './drawing-edit-session';
 import { projectDrawingSnapGuide } from './drawing-snap-guides';
 import type { DrawingSnapGuide } from './drawing-snap-guides';
@@ -72,6 +76,7 @@ interface PointerDrag {
     .drawing-selection { pointer-events: none; }
     .assembly-drop-highlight { pointer-events: none; fill: #07845712; stroke: #148858; stroke-width: 1; }
     .assembly-drop-highlight.drop-target { fill: #07845738; stroke: #006240; stroke-width: 3; }
+    .divider-placement-guide { pointer-events: none; stroke: #006954; stroke-width: 3; stroke-dasharray: 7 4; }
     .drawing-snap-guide {
       stroke: #0e7588; stroke-width: 2; stroke-dasharray: 5 4;
       vector-effect: non-scaling-stroke; pointer-events: none;
@@ -171,12 +176,16 @@ export class DrawingSvg {
   readonly compactPreview = input(false);
   readonly assemblyDropTargets = input<ReadonlySet<Id> | null>(null);
   readonly assemblyDropTarget = input<Id | null>(null);
+  readonly libraryDragActive = input(false);
+  readonly dividerPlacementArmed = input(false);
+  readonly dividerPlacement = input<DrawingDividerPlacement | null>(null);
   readonly openings = input<readonly OpeningGeometry[]>([]);
   readonly selection = input<DrawingSelection | null>(null);
   readonly snapGuide = input<DrawingSnapGuide | null>(null);
   readonly selectionChange = output<DrawingSelection | null>();
   readonly dragAction = output<DrawingDragAction>();
   readonly measurementRequested = output<DrawingMeasurementTarget>();
+  readonly dividerPlacementPicked = output<DrawingDividerPoint | null>();
   protected readonly scene = computed(() => createDrawingSvgView(this.geometry(), this.openings()));
   protected readonly assemblyDropSections = computed(() => {
     const eligible = this.assemblyDropTargets();
@@ -185,6 +194,10 @@ export class DrawingSvg {
   protected readonly snapLine = computed(() => {
     const guide = this.snapGuide();
     return guide ? projectDrawingSnapGuide(guide, this.projection()) : null;
+  });
+  protected readonly dividerPlacementLine = computed(() => {
+    const placement = this.dividerPlacement();
+    return placement && projectDividerPlacement(placement, this.projection());
   });
   private readonly hover = linkedSignal<DrawingSelection | null>(() => {
     this.geometry();
@@ -203,7 +216,7 @@ export class DrawingSvg {
   protected readonly zoomPercent = computed(() => Math.round(this.view().zoom * 100));
   protected readonly maxZoom = MAX_VIEWPORT_ZOOM;
   protected readonly dividerGrip = computed(() => {
-    if (this.panMode()) return null;
+    if (this.panMode() || this.dividerPlacementArmed() || this.libraryDragActive()) return null;
     const target = findDrawingTarget(this.scene().targets, this.selection());
     if (target?.kind !== 'divider') return null;
     const point = visibleDividerGrip(this.view(), target);
@@ -264,18 +277,34 @@ export class DrawingSvg {
   private readonly hostElement = inject<ElementRef<HTMLElement>>(ElementRef);
 
   assemblyTargetAt(point: Pick<MouseEvent, 'clientX' | 'clientY'>, coarse: boolean): Id | null {
+    const pointer = this.libraryPointerAt(point, coarse);
+    const hit = pointer && resolveDrawingHit(this.scene().targets, pointer);
+    return hit?.kind === 'section' ? hit.id : null;
+  }
+
+  dividerPointAt(point: Pick<MouseEvent, 'clientX' | 'clientY'>, coarse: boolean): DrawingDividerPoint | null {
+    const pointer = this.libraryPointerAt(point, coarse);
+    if (!pointer) return null;
+    const projection = this.projection();
+    const hit = resolveDrawingHit(this.scene().targets, pointer);
+    return {
+      xTicks: dividerPlacementPosition('x', pointer, projection),
+      yTicks: dividerPlacementPosition('y', pointer, projection),
+      sectionId: hit?.kind === 'section' ? hit.id : null,
+    };
+  }
+
+  private libraryPointerAt(point: Pick<MouseEvent, 'clientX' | 'clientY'>, coarse: boolean): DrawingPointer | null {
     // Recheck a stationary pointer after the rendered viewport zooms, pans, or resizes.
     this.viewBox();
     this.viewportWidth();
     const viewport = this.viewport().nativeElement;
     const visibleElement = viewport.ownerDocument.elementFromPoint(point.clientX, point.clientY);
     if (!this.surface().nativeElement.contains(visibleElement)) return null;
-    const pointer = this.drawingPointer(point, coarse);
-    const hit = pointer && resolveDrawingHit(this.scene().targets, pointer);
-    return hit?.kind === 'section' ? hit.id : null;
+    return this.drawingPointer(point, coarse);
   }
 
-  navigateAssemblyPlacement(event: KeyboardEvent): void {
+  navigateLibraryPlacement(event: KeyboardEvent): void {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     switch (event.key) {
       case '+':
@@ -301,6 +330,10 @@ export class DrawingSvg {
   protected openMeasurement(event: MouseEvent, { key, target, fields }: DrawingMeasurementTarget): void {
     event.stopPropagation();
     if (this.gesture || this.viewGestures.active || this.previewOnly() || (event.detail > 0 && this.suppressClick)) return;
+    if (this.dividerPlacementArmed() && event.detail > 0) {
+      this.dividerPlacementPicked.emit(this.dividerPointAt(event, this.lastPointerType !== 'mouse'));
+      return;
+    }
     this.measurementRequested.emit({ key, target, fields });
   }
 
@@ -345,6 +378,7 @@ export class DrawingSvg {
       }
     }
     if (!event.isPrimary || this.gesture || this.viewGestures.active || this.panMode() ||
+        this.dividerPlacementArmed() || this.libraryDragActive() ||
         (event.target instanceof Element && event.target.closest('[data-drawing-measure]'))) return;
     const coarse = event.pointerType !== 'mouse';
     if (coarse) this.clearHover();
@@ -376,7 +410,12 @@ export class DrawingSvg {
       return;
     }
     const kind = event instanceof PointerEvent && event.pointerType ? event.pointerType : this.lastPointerType;
-    const pointer = this.drawingPointer(event, kind === 'touch' || kind === 'pen');
+    const coarse = kind === 'touch' || kind === 'pen';
+    if (this.dividerPlacementArmed()) {
+      this.dividerPlacementPicked.emit(this.dividerPointAt(event, coarse));
+      return;
+    }
+    const pointer = this.drawingPointer(event, coarse);
     this.selectionChange.emit(pointer ? resolveDrawingHit(this.scene().targets, pointer) : null);
   }
 
@@ -497,7 +536,7 @@ export class DrawingSvg {
 
   private readonly navigateFromWheel = (event: WheelEvent): void => {
     const zooming = event.ctrlKey || event.metaKey;
-    if ((!zooming && !this.assemblyDropTargets()) || this.previewOnly()) return;
+    if ((!zooming && !this.libraryDragActive()) || this.previewOnly()) return;
     event.preventDefault();
     if (this.gesture || this.viewGestures.active) return;
     const { point, size } = this.surfacePoint(event);

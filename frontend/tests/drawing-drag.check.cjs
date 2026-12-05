@@ -11,8 +11,12 @@ const {
   changeDrawingDrag, createDrawingEditSession, displayedDrawing, displayedSnapGuide,
 } = require('../dist/drawing-viewer/app/drawing-editor/drawing-edit-session.js');
 const {
-  createDividerDragAnchor, dividerDragPosition, dividerSnapTolerance, exceedsDividerDragThreshold,
+  createDividerDragAnchor, dividerDragPosition, dividerPlacementPosition, dividerSnapTolerance,
+  exceedsDividerDragThreshold, projectDividerPlacement,
 } = require('../dist/drawing-viewer/app/drawing-editor/drawing-drag-pointer.js');
+const {
+  DRAWING_DIVIDER_PRESETS, resolveDividerPlacement, reviewDividerPlacement,
+} = require('../dist/drawing-viewer/app/drawing-editor/drawing-divider-placement.js');
 const { collectDrawingSnapGuides, projectDrawingSnapGuide } =
   require('../dist/drawing-viewer/app/drawing-editor/drawing-snap-guides.js');
 
@@ -20,6 +24,75 @@ const change = (session, kind, payload = {}) => changeDrawingDrag(session, { kin
 const at = (session, atTicks) => change(session, 'preview', { atTicks });
 const reference = () => readLayout(JSON.stringify(sample.design)).design;
 const coordinate = (design, id) => deriveLayout(design).dividers.find(item => item.id === id).coordinateTicks;
+
+test('library divider transforms preserve physical coordinates and restrict the guide to its intended span', () => {
+  const geometry = deriveLayout(reference());
+  const firstView = {
+    frame: { x: 20, y: 15, width: 180, height: 140 },
+    extent: { widthTicks: 180_000_000, heightTicks: 140_000_000 },
+  };
+  const secondView = { ...firstView, frame: { x: -15, y: -40, width: 360, height: 280 } };
+  const presets = DRAWING_DIVIDER_PRESETS;
+  const nominal = { xTicks: 92_000_001, yTicks: 20_000_001, sectionId: 'right-top' };
+  for (const projection of [firstView, secondView]) {
+    const { frame } = projection;
+    const pointer = {
+      x: frame.x + nominal.xTicks * frame.width / projection.extent.widthTicks,
+      y: frame.y + nominal.yTicks * frame.height / projection.extent.heightTicks,
+    };
+    assert.equal(dividerPlacementPosition('x', pointer, projection), nominal.xTicks);
+    assert.equal(dividerPlacementPosition('y', pointer, projection), nominal.yTicks);
+    const partialX = resolveDividerPlacement(geometry, presets[0], nominal);
+    const partialY = resolveDividerPlacement(geometry, presets[1], nominal);
+    const fullX = resolveDividerPlacement(geometry, presets[2], nominal);
+    const fullY = resolveDividerPlacement(geometry, presets[3], nominal);
+    assert.equal(partialX.scopeId, 'right-top');
+    assert.equal(partialX.offsetTicks, 22_000_001);
+    assert.equal(fullX.scopeId, 'frame');
+    assert.deepEqual(projectDividerPlacement(partialX, projection), {
+      x1: pointer.x, x2: pointer.x, y1: frame.y, y2: frame.y + 40 * frame.height / 140,
+    });
+    assert.deepEqual(projectDividerPlacement(partialY, projection), {
+      x1: frame.x + 70 * frame.width / 180, x2: frame.x + frame.width, y1: pointer.y, y2: pointer.y,
+    });
+    assert.deepEqual(projectDividerPlacement(fullX, projection), {
+      x1: pointer.x, x2: pointer.x, y1: frame.y, y2: frame.y + frame.height,
+    });
+    assert.deepEqual(projectDividerPlacement(fullY, projection), {
+      x1: frame.x, x2: frame.x + frame.width, y1: pointer.y, y2: pointer.y,
+    });
+  }
+});
+
+test('a library divider rejects invalid targets and only asks for confirmation when an assembly is affected', () => {
+  const design = reference();
+  const geometry = deriveLayout(design);
+  const preset = DRAWING_DIVIDER_PRESETS[0];
+  const full = DRAWING_DIVIDER_PRESETS[2];
+  const point = { xTicks: 90_000_001, yTicks: 20_000_001, sectionId: 'right-top' };
+  assert.equal(resolveDividerPlacement(geometry, preset, { ...point, sectionId: null }), null);
+  assert.equal(resolveDividerPlacement(geometry, preset, { ...point, sectionId: 'right' }), null);
+  assert.equal(resolveDividerPlacement(geometry, preset, { ...point, xTicks: 70_000_000 }), null);
+  assert.equal(resolveDividerPlacement(geometry, full, { ...point, yTicks: 0 }), null);
+  assert.equal(resolveDividerPlacement(geometry, full, { ...point, xTicks: NaN }), null);
+  assert.equal(reviewDividerPlacement(design, geometry, resolveDividerPlacement(geometry, preset, point)).kind, 'chooseAssembly');
+  assert.equal(reviewDividerPlacement(design, geometry, resolveDividerPlacement(geometry, full, point)).kind, 'chooseAssembly');
+
+  const blank = {
+    schemaVersion: 2, kind: 'window', unit: 'mm', extent: { widthTicks: 180_000_000, heightTicks: 140_000_000 },
+    root: { kind: 'leaf', id: 'frame', assembly: null }, alignmentGroups: [],
+  };
+  const size = deriveLayout(blank);
+  const blankPoint = { ...point, sectionId: 'frame' };
+  const local = reviewDividerPlacement(blank, size, resolveDividerPlacement(size, preset, blankPoint));
+  const spanning = reviewDividerPlacement(blank, size, resolveDividerPlacement(size, full, blankPoint));
+  assert.equal(local.kind, 'split');
+  assert.equal(coordinate(local.commit.design, local.commit.dividerIds[0]), point.xTicks);
+  assert.equal(spanning.kind, 'fullSpan');
+  assert.equal(coordinate(spanning.commit.design, spanning.commit.dividerId), point.xTicks);
+  assert.deepEqual(blank.alignmentGroups, []);
+  assert.equal(blank.root.kind, 'leaf');
+});
 
 test('divider grabbing preserves local offset, axis and tick precision at different display widths', () => {
   const projection = {

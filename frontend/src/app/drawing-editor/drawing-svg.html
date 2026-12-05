@@ -106,6 +106,10 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
         <line class="drawing-snap-guide" [attr.data-snap-guide]="guide.id" aria-hidden="true"
           [attr.x1]="guide.x1" [attr.y1]="guide.y1" [attr.x2]="guide.x2" [attr.y2]="guide.y2"/>
       }
+      @if (dividerPlacementLine(); as guide) {
+        <line class="divider-placement-guide" data-divider-placement-guide aria-hidden="true" vector-effect="non-scaling-stroke"
+          [attr.x1]="guide.x1" [attr.y1]="guide.y1" [attr.x2]="guide.x2" [attr.y2]="guide.y2"/>
+      }
       <g class="drawing-selection" aria-hidden="true">
         @for (outline of outlines(); track outline.selected) {
           @let target = outline.target;
