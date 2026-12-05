@@ -175,13 +175,33 @@ export function changeDrawingDrag(session: DrawingEditSession, action: DrawingDr
 }
 
 export function changeDrawingDimension(session: DrawingEditSession, edit: DrawingDimensionEdit): DrawingEditSession {
-  if (session.drag) return session;
-  const result = applyDrawingDimension(currentDesign(session.history), edit);
-  const text = result.kind === 'rejected' ? result.message
-    : result.kind === 'unchanged' ? 'القياس مطابق للقيمة الحالية.' : 'تم تطبيق القياس.';
+  return changeDrawingDimensions(session, [edit]);
+}
+
+/** The dialog's pending dimensions are committed together once every edit is valid. */
+export function changeDrawingDimensions(session: DrawingEditSession, edits: readonly DrawingDimensionEdit[]): DrawingEditSession {
+  if (session.drag || edits.length === 0) return session;
+  let design = currentDesign(session.history);
+  let applied: DrawingDimensionEdit | undefined;
+  for (const edit of edits) {
+    const result = applyDrawingDimension(design, edit);
+    if (result.kind === 'rejected') {
+      return { history: session.history, dimensionFeedback: { edit, kind: 'rejected', text: result.message } };
+    }
+    if (result.kind === 'applied') {
+      design = result.design;
+      applied = edit;
+    }
+  }
+  if (!applied) {
+    return {
+      history: session.history,
+      dimensionFeedback: { edit: edits[edits.length - 1], kind: 'unchanged', text: 'القياس مطابق للقيمة الحالية.' },
+    };
+  }
   return {
-    history: recordDesign(session.history, result),
-    dimensionFeedback: { edit, kind: result.kind, text },
+    history: recordDesign(session.history, { kind: 'applied', design }),
+    dimensionFeedback: { edit: applied, kind: 'applied', text: 'تم تطبيق القياس.' },
   };
 }
 

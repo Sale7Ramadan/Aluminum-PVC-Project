@@ -401,6 +401,10 @@ export class DrawingProperties {
   protected openFrameDimension(event: MouseEvent, field: DrawingSpanField): void {
     event.stopPropagation();
     this.selectionChange.emit({ kind: 'frame', id: this.design().root.id });
+    this.focusDimensionField(field);
+  }
+
+  focusDimensionField(field: DrawingDimensionField): void {
     afterNextRender(() => {
       const id = this.fieldId(field);
       this.host.nativeElement.querySelector<HTMLElement>(`#${id}, #${id}-readonly`)?.focus();
@@ -430,6 +434,18 @@ export class DrawingProperties {
     const feedback = this.activeFeedback();
     return feedback?.kind === 'rejected' && feedback.edit.field === field && feedback.edit.text === this.drafts()[field]
       ? feedback.text : null;
+  }
+
+  pendingDimensionEdits(): readonly DrawingDimensionEdit[] {
+    const target = this.selection();
+    if (!target || this.editingBlocked()) return [];
+    const drafts = this.drafts();
+    const exact = this.exact();
+    return this.measurementRows().flatMap(({ field, ticks }) => {
+      if (!field || ticks === undefined) return [];
+      const text = drafts[field];
+      return text !== undefined && !isUnchangedDrawingMeasurement(text, ticks, exact) ? [{ target, field, text }] : [];
+    });
   }
 
   protected writeDraft(field: DrawingDimensionField, value: string): void {

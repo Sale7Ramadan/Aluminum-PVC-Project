@@ -15,7 +15,7 @@ import { findSection } from '../../drawing-engine/model/section-tree';
 import { readLayout } from '../../drawing-engine/serialization/layout-codec';
 import {
   applyDrawingAlignment, applyDrawingAssembly, applyDrawingFullSpan, applyDrawingRemoval, applyDrawingSplit, applyDrawingTransform,
-  changeDrawingDimension, changeDrawingDrag, changeDrawingHistory, changeDrawingSpanLock, createDrawingEditSession,
+  changeDrawingDimension, changeDrawingDimensions, changeDrawingDrag, changeDrawingHistory, changeDrawingSpanLock, createDrawingEditSession,
   displayedDrawing, displayedSnapGuide, drawingHistoryAvailability,
 } from './drawing-edit-session';
 import type { DrawingDragAction, DrawingHistoryDirection } from './drawing-edit-session';
@@ -269,11 +269,11 @@ type SampleId = keyof typeof samples;
     @if (tool === 'dimension') {
       @if (measurementRequest(); as request) {
         <workshop-modal title="تعديل القياس من الرسم" data-drawing-edit (closed)="closeTool()">
-          <workshop-drawing-properties [design]="sample.design" [geometry]="sample.geometry" [selection]="selection()"
+          <workshop-drawing-properties #measurementEditor [design]="sample.design" [geometry]="sample.geometry" [selection]="selection()"
             [measurementFields]="request.fields" [editingBlocked]="editingBlocked()" [dimensionFeedback]="dimensionFeedback()"
             (selectionChange)="changeSelection($event)" (dimensionChange)="editDimension($event)"/>
           <div class="modal-action">
-            <button class="btn" type="button" (click)="closeTool()">تم</button>
+            <button class="btn" type="button" [disabled]="editingBlocked()" (click)="finishMeasurement(measurementEditor)">تم</button>
           </div>
         </workshop-modal>
       }
@@ -357,6 +357,20 @@ export class DrawingPreview {
     this.session.update(session => session.dimensionFeedback ? { ...session, dimensionFeedback: undefined } : session);
     this.measurementRequest.set(request);
     this.activeTool.set('dimension');
+  }
+
+  protected finishMeasurement(editor: DrawingProperties): void {
+    if (this.activeTool() !== 'dimension' || this.editingBlocked()) return;
+    const edits = editor.pendingDimensionEdits();
+    if (edits.length) {
+      const result = changeDrawingDimensions(this.session(), edits);
+      this.session.set(result);
+      if (result.dimensionFeedback?.kind === 'rejected') {
+        editor.focusDimensionField(result.dimensionFeedback.edit.field);
+        return;
+      }
+    }
+    this.closeTool();
   }
 
   protected editSpanLock(edit: DrawingSpanLockEdit): void {
