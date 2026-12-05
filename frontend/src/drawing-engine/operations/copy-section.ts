@@ -2,7 +2,7 @@ import { resizeSubtree } from '../constraints/solve-layout';
 import { validateDesign } from '../constraints/validate-design';
 import type { Assembly, Panel, PanelPlacement } from '../model/assemblies';
 import { DesignError, registerId } from '../model/design-error';
-import type { DesignV2, Id, Section } from '../model/design-v2';
+import type { AlignmentGroup, DesignV2, Id, Section } from '../model/design-v2';
 import { assemblyIds, dividersIn, findSection, replaceSection, sectionElementIds } from '../model/section-tree';
 import { confirmChange } from './confirmation';
 import type { ConfirmedOperationResult } from './confirmation';
@@ -55,9 +55,7 @@ export function copySection(design: DesignV2, command: CopySectionCommand): Copy
     const root = replaceSection(design.root, {
       ...replacement, ...(fixedSpan.x === undefined && fixedSpan.y === undefined ? {} : { fixedSpan }),
     }, targetId);
-    const alignmentGroups = [...design.alignmentGroups, ...internal.map(group => ({
-      ...group, id: map.get(group.id)!, dividerIds: group.dividerIds.map(id => map.get(id)!),
-    }))];
+    const alignmentGroups = [...design.alignmentGroups, ...internal.map(group => duplicateAlignmentGroup(group, map))];
     const result = { ...design, root, alignmentGroups };
     validateDesign(result);
 
@@ -85,13 +83,28 @@ function copyAlignments(design: DesignV2, source: Section) {
   return { internal, detachedGroupIds };
 }
 
+/** Copies a whole design using a complete ID map shared by its sections and relationships. */
+export function copyDesignWithNewIds(design: DesignV2, map: ReadonlyMap<Id, Id>): DesignV2 {
+  return {
+    ...design,
+    extent: { ...design.extent },
+    root: duplicateSection(design.root, map),
+    alignmentGroups: design.alignmentGroups.map(group => duplicateAlignmentGroup(group, map)),
+  };
+}
+
+function duplicateAlignmentGroup(group: AlignmentGroup, map: ReadonlyMap<Id, Id>): AlignmentGroup {
+  return { ...group, id: map.get(group.id)!, dividerIds: group.dividerIds.map(id => map.get(id)!) };
+}
+
 function duplicateSection(section: Section, map: ReadonlyMap<Id, Id>): Section {
   const id = map.get(section.id)!;
+  const fixedSpan = section.fixedSpan ? { fixedSpan: { ...section.fixedSpan } } : {};
   if (section.kind === 'leaf') {
-    return { ...section, id, assembly: section.assembly ? duplicateAssembly(section.assembly, map) : null };
+    return { ...section, ...fixedSpan, id, assembly: section.assembly ? duplicateAssembly(section.assembly, map) : null };
   }
   return {
-    ...section, id, children: section.children.map(child => duplicateSection(child, map)),
+    ...section, ...fixedSpan, id, children: section.children.map(child => duplicateSection(child, map)),
     dividers: section.dividers.map(divider => ({ ...divider, id: map.get(divider.id)! })),
   };
 }
