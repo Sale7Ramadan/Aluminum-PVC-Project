@@ -23,11 +23,6 @@
                 (input)="setDividers('horizontalDividers', $any($event.target).value)" />
             </label>
           </div>
-          <details class="currency-settings">
-            <summary>تحرير بيانات التقسيمات (JSON)</summary>
-            <label class="sr-only" for="layout-json">بيانات التقسيمات (JSON)</label>
-            <textarea id="layout-json" class="textarea code-field" dir="ltr" name="layoutText" [ngModel]="layoutText" (ngModelChange)="setLayoutText($event)" aria-describedby="layout-error"></textarea>
-          </details>
           @if (layoutError()) { <p id="layout-error" class="field-error" role="alert">{{ layoutError() }}</p> }
         </fieldset>
 
