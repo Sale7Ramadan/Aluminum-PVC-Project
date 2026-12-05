@@ -37,6 +37,7 @@ interface PointerDrag {
   host: {
     '(window:blur)': 'cancelActiveDrag()',
     '[class.preview-only]': 'previewOnly()',
+    '[class.compact-preview]': 'compactPreview()',
     '[attr.inert]': "previewOnly() ? '' : null",
   },
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -45,6 +46,8 @@ interface PointerDrag {
     :host { display: block; min-inline-size: 0; }
     .drawing-inspector:empty { display: none; }
     :host(.preview-only) :is(.drawing-key, .dimensions) { display: none; }
+    :host(.compact-preview) :is(.drawing-dimension, .section-label) { display: none; }
+    :host(.compact-preview) svg { aspect-ratio: 8 / 5; }
     :host(.with-properties) {
       display: grid; align-items: start; column-gap: 1rem;
       grid-template-columns: minmax(0, 1fr) clamp(15rem, 21vw, 18rem);
@@ -67,6 +70,8 @@ interface PointerDrag {
       :host(.with-properties) :is(.drawing-board, .dimensions) { border: 1px solid var(--rule); border-radius: .85rem; }
     }
     .drawing-selection { pointer-events: none; }
+    .assembly-drop-highlight { pointer-events: none; fill: #07845712; stroke: #148858; stroke-width: 1; }
+    .assembly-drop-highlight.drop-target { fill: #07845738; stroke: #006240; stroke-width: 3; }
     .drawing-snap-guide {
       stroke: #0e7588; stroke-width: 2; stroke-dasharray: 5 4;
       vector-effect: non-scaling-stroke; pointer-events: none;
@@ -163,6 +168,9 @@ interface PointerDrag {
 export class DrawingSvg {
   readonly geometry = input.required<LayoutGeometry>();
   readonly previewOnly = input(false);
+  readonly compactPreview = input(false);
+  readonly assemblyDropTargets = input<ReadonlySet<Id> | null>(null);
+  readonly assemblyDropTarget = input<Id | null>(null);
   readonly openings = input<readonly OpeningGeometry[]>([]);
   readonly selection = input<DrawingSelection | null>(null);
   readonly snapGuide = input<DrawingSnapGuide | null>(null);
@@ -170,6 +178,10 @@ export class DrawingSvg {
   readonly dragAction = output<DrawingDragAction>();
   readonly measurementRequested = output<DrawingMeasurementTarget>();
   protected readonly scene = computed(() => createDrawingSvgView(this.geometry(), this.openings()));
+  protected readonly assemblyDropSections = computed(() => {
+    const eligible = this.assemblyDropTargets();
+    return eligible ? this.scene().sections.filter(section => eligible.has(section.id)) : [];
+  });
   protected readonly snapLine = computed(() => {
     const guide = this.snapGuide();
     return guide ? projectDrawingSnapGuide(guide, this.projection()) : null;
@@ -215,10 +227,16 @@ export class DrawingSvg {
   private pendingPreview: DrawingDragPreview | null = null;
   private readonly viewGestures = new DrawingViewportGestures();
   protected readonly viewBox = computed(() => {
+    if (this.compactPreview()) {
+      const frame = this.scene().frame;
+      const margin = frame.profile + 9;
+      return `${frame.x - margin} ${frame.y - margin} ${frame.width + 2 * margin} ${frame.height + 2 * margin}`;
+    }
     const { x, y, width, height } = viewportBox(this.view());
     return `${x} ${y} ${width} ${height}`;
   });
   private readonly viewport = viewChild.required<ElementRef<SVGSVGElement>>('viewport');
+  private readonly surface = viewChild.required<ElementRef<HTMLDivElement>>('surface');
   private readonly viewportWidth = signal(DRAWING_WIDTH);
 
   protected readonly fontSize = computed(() => {
@@ -244,6 +262,33 @@ export class DrawingSvg {
   });
 
   private readonly hostElement = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  assemblyTargetAt(point: Pick<MouseEvent, 'clientX' | 'clientY'>, coarse: boolean): Id | null {
+    // Recheck a stationary pointer after the rendered viewport zooms, pans, or resizes.
+    this.viewBox();
+    this.viewportWidth();
+    const viewport = this.viewport().nativeElement;
+    const visibleElement = viewport.ownerDocument.elementFromPoint(point.clientX, point.clientY);
+    if (!this.surface().nativeElement.contains(visibleElement)) return null;
+    const pointer = this.drawingPointer(point, coarse);
+    const hit = pointer && resolveDrawingHit(this.scene().targets, pointer);
+    return hit?.kind === 'section' ? hit.id : null;
+  }
+
+  navigateAssemblyPlacement(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    switch (event.key) {
+      case '+':
+      case '=': this.stepZoom(1); break;
+      case '-': this.stepZoom(-1); break;
+      case 'ArrowLeft': this.panBy(-1, 0); break;
+      case 'ArrowRight': this.panBy(1, 0); break;
+      case 'ArrowUp': this.panBy(0, -1); break;
+      case 'ArrowDown': this.panBy(0, 1); break;
+      default: return;
+    }
+    event.preventDefault();
+  }
 
   focusMeasurement(key: string): void {
     const host = this.hostElement.nativeElement;
@@ -450,14 +495,23 @@ export class DrawingSvg {
     return { point: { x: event.clientX - rect.left, y: event.clientY - rect.top }, size: rect };
   }
 
-  private readonly zoomFromWheel = (event: WheelEvent): void => {
-    if (!(event.ctrlKey || event.metaKey) || this.previewOnly()) return;
+  private readonly navigateFromWheel = (event: WheelEvent): void => {
+    const zooming = event.ctrlKey || event.metaKey;
+    if ((!zooming && !this.assemblyDropTargets()) || this.previewOnly()) return;
     event.preventDefault();
     if (this.gesture || this.viewGestures.active) return;
     const { point, size } = this.surfacePoint(event);
     if (!size.width || !size.height) return;
-    const anchor = { x: point.x / size.width, y: point.y / size.height };
     const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? size.height : 1;
+    if (!zooming) {
+      const horizontal = event.deltaX || (event.shiftKey ? event.deltaY : 0);
+      const vertical = event.shiftKey ? 0 : event.deltaY;
+      this.view.update(view => reframeViewport(view, view.zoom, { x: 0, y: 0 }, {
+        x: -horizontal * units / size.width, y: -vertical * units / size.height,
+      }));
+      return;
+    }
+    const anchor = { x: point.x / size.width, y: point.y / size.height };
     this.view.update(view => reframeViewport(view, view.zoom * Math.exp(-event.deltaY * units / 300), anchor));
   };
 
@@ -480,7 +534,7 @@ export class DrawingSvg {
     this.hover.set(null);
   }
 
-  private drawingPointer(event: MouseEvent, coarse: boolean): DrawingPointer | null {
+  private drawingPointer(event: Pick<MouseEvent, 'clientX' | 'clientY'>, coarse: boolean): DrawingPointer | null {
     const transform = this.viewport().nativeElement.getScreenCTM();
     if (!transform) return null;
     const scaleX = Math.hypot(transform.a, transform.b);
@@ -493,14 +547,16 @@ export class DrawingSvg {
   constructor() {
     const destroyRef = inject(DestroyRef);
     afterNextRender(() => {
+      if (this.compactPreview()) return;
       const observer = new ResizeObserver(([entry]) => {
         if (entry.contentRect.width > 0) this.viewportWidth.set(entry.contentRect.width);
       });
       const viewport = this.viewport().nativeElement;
+      const surface = this.surface().nativeElement;
       observer.observe(viewport);
-      if (!this.previewOnly()) viewport.addEventListener('wheel', this.zoomFromWheel, { passive: false });
+      if (!this.previewOnly()) surface.addEventListener('wheel', this.navigateFromWheel, { passive: false });
       destroyRef.onDestroy(() => {
-        viewport.removeEventListener('wheel', this.zoomFromWheel);
+        surface.removeEventListener('wheel', this.navigateFromWheel);
         observer.disconnect();
         this.releaseGesture();
       });

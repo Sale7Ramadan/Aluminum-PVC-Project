@@ -2,7 +2,7 @@
 // Purpose: Manage the drawing session and its tools from the supplied design and geometry.
 
 import {
-  afterNextRender, ChangeDetectionStrategy, Component, computed, ElementRef, inject, Injector, input, linkedSignal, signal, viewChild,
+  afterNextRender, afterRenderEffect, ChangeDetectionStrategy, Component, computed, ElementRef, inject, Injector, input, linkedSignal, signal, viewChild,
 } from '@angular/core';
 import type { OnChanges, SimpleChanges } from '@angular/core';
 import { Modal } from '../modal';
@@ -30,8 +30,10 @@ import type { DrawingAlignmentCommit } from './drawing-alignment';
 import { BUILT_IN_ASSEMBLY_PRESETS } from './drawing-assembly-catalog';
 import type { DrawingAssemblyPreset } from './drawing-assembly-catalog';
 import { DrawingAssemblyControls } from './drawing-assembly-controls';
+import { prepareDrawingAssemblyPreset } from './drawing-assembly-edit';
 import type { DrawingAssemblyCommit } from './drawing-assembly-edit';
 import { DrawingAssemblyLibrary } from './drawing-assembly-library';
+import type { AssemblyDragPoint, AssemblyLibraryDragAction } from './drawing-assembly-library';
 import { DrawingDividerRemovalControls } from './drawing-divider-removal-controls';
 import type { DrawingRemovalCommit } from './drawing-divider-removal';
 import type { DrawingFullSpanCommit } from './drawing-full-span';
@@ -57,7 +59,8 @@ type DrawingTool = 'split' | 'fullSpan' | 'alignment' | 'removal' | 'assembly' |
   host: {
     '(document:click)': 'clearOutside($event)',
     '(document:keydown.escape)': 'escape()',
-    '(document:keydown)': 'historyShortcut($event)',
+    '(document:keydown)': 'handleKeydown($event)',
+    '(window:scroll)': 'refreshAssemblyDropTarget()',
   },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -79,8 +82,14 @@ type DrawingTool = 'split' | 'fullSpan' | 'alignment' | 'removal' | 'assembly' |
       <button type="button" class="btn btn-sm btn-outline" aria-controls="drawing-assembly-library"
         [attr.aria-expanded]="libraryOpen()" [disabled]="editingBlocked()" (click)="toggleLibrary()">مكتبة القطع</button>
     </div>
-    <div class="drawing-feedback" role="status" [class.feedback-error]="feedback()?.kind === 'error'">
-      {{ feedback()?.text ?? (snapGuide() ? 'التقاط محاذاة مؤقت.' : '') }}
+    <div class="drawing-feedback" role="status" [class.feedback-error]="!assemblyDrag() && feedback()?.kind === 'error'">
+      @if (assemblyDrag(); as drag) {
+        <span>أفلت داخل خانة مميّزة. استخدم + و− للتكبير والأسهم لإزاحة الرسم.</span>
+        <span class="assembly-drag-label" aria-hidden="true" [style.left.px]="drag.point.clientX"
+          [style.top.px]="drag.point.clientY">{{ drag.preset.name }}</span>
+      } @else {
+        {{ feedback()?.text ?? (snapGuide() ? 'التقاط محاذاة مؤقت.' : '') }}
+      }
     </div>
     @let layout = drawing();
     @if (activeTool() === 'split') {
@@ -138,11 +147,13 @@ type DrawingTool = 'split' | 'fullSpan' | 'alignment' | 'removal' | 'assembly' |
         @if (libraryOpen()) {
           <workshop-drawing-assembly-library [presets]="assemblyPresets" [selected]="pendingPreset()"
             [disabled]="editingBlocked()" [canPlaceInSelection]="!!splitTarget()"
-            (chosen)="choosePreset($event)" (placeInSelection)="placePendingPreset()"/>
+            (chosen)="choosePreset($event)" (placeInSelection)="placePendingPreset()"
+            (dragAction)="updateAssemblyDrag($event)"/>
         }
       </div>
       <workshop-drawing-svg class="with-properties" [geometry]="layout.geometry" [openings]="layout.openings"
         [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="selectDrawingTarget($event)" (dragAction)="updateDrag($event)"
+        [assemblyDropTargets]="assemblyDropTargets()" [assemblyDropTarget]="assemblyDropTarget()"
         (measurementRequested)="openMeasurement($event)">
         <workshop-drawing-properties drawingProperties class="surface" [design]="layout.design" [geometry]="layout.geometry"
           [selection]="selection()" [editingBlocked]="editingBlocked()" [dimensionFeedback]="dimensionFeedback()"
@@ -158,6 +169,10 @@ type DrawingTool = 'split' | 'fullSpan' | 'alignment' | 'removal' | 'assembly' |
     .drawing-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-end: .45rem; }
     .drawing-feedback { block-size: 2.3rem; color: #24565d; font-size: .9rem; font-weight: 650; line-height: 1.3; }
     .drawing-feedback.feedback-error { color: #a12f25; }
+    .assembly-drag-label {
+      position: fixed; z-index: 3; pointer-events: none; transform: translate(-50%, 1rem);
+      border-radius: .35rem; padding: .28rem .6rem; color: white; background: #174960;
+    }
     .drawing-layout.with-library { display: grid; align-items: start; gap: .75rem; }
     @media (min-width: 90rem) {
       .drawing-layout.with-library { grid-template-columns: 13rem minmax(0, 1fr); }
@@ -191,6 +206,7 @@ export class DrawingWorkspace implements OnChanges {
   protected readonly dimensionFeedback = computed(() => this.session().dimensionFeedback);
   protected readonly spanLockFeedback = computed(() => this.session().spanLockFeedback);
   private readonly svg = viewChild(DrawingSvg);
+  private readonly library = viewChild(DrawingAssemblyLibrary);
   private readonly properties = viewChild(DrawingProperties);
   private readonly splitButton = viewChild<ElementRef<HTMLButtonElement>>('splitButton');
   private readonly fullSpanButton = viewChild<ElementRef<HTMLButtonElement>>('fullSpanButton');
@@ -203,6 +219,16 @@ export class DrawingWorkspace implements OnChanges {
   protected readonly libraryOpen = signal(false);
   protected readonly pendingPreset = signal<DrawingAssemblyPreset | null>(null);
   protected readonly assemblyPreset = signal<DrawingAssemblyPreset | null>(null);
+  protected readonly assemblyDrag = signal<{ preset: DrawingAssemblyPreset; point: AssemblyDragPoint } | null>(null);
+  private readonly draggedPreset = computed(() => this.assemblyDrag()?.preset);
+  protected readonly assemblyDropTargets = computed(() => {
+    const preset = this.draggedPreset();
+    if (!preset) return null;
+    return new Set(this.drawing().geometry.sections
+      .filter(section => section.kind === 'leaf' && prepareDrawingAssemblyPreset(preset.configuration, section.bounds.widthTicks))
+      .map(section => section.id));
+  });
+  protected readonly assemblyDropTarget = signal<Id | null>(null);
   protected readonly measurementRequest = signal<DrawingMeasurementTarget | null>(null);
   protected readonly copySource = computed(() => {
     const target = this.selection();
@@ -217,11 +243,16 @@ export class DrawingWorkspace implements OnChanges {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
 
+  constructor() {
+    afterRenderEffect({ read: () => this.refreshAssemblyDropTarget() });
+  }
+
   ngOnChanges(changes: SimpleChanges): void {
     const initialLayout = changes['initialLayout'];
     if (!initialLayout || initialLayout.firstChange) return;
 
     this.svg()?.cancelActiveDrag();
+    this.library()?.cancelDrag();
     this.activeTool.set(null);
     this.pendingPreset.set(null);
     this.assemblyPreset.set(null);
@@ -238,7 +269,10 @@ export class DrawingWorkspace implements OnChanges {
 
   protected toggleLibrary(): void {
     this.libraryOpen.update(open => !open);
-    if (!this.libraryOpen()) this.pendingPreset.set(null);
+    if (!this.libraryOpen()) {
+      this.library()?.cancelDrag();
+      this.pendingPreset.set(null);
+    }
   }
 
   protected choosePreset(preset: DrawingAssemblyPreset): void {
@@ -255,6 +289,35 @@ export class DrawingWorkspace implements OnChanges {
     const preset = this.pendingPreset();
     const target = this.splitTarget();
     if (preset && target) this.openAssembly(target.id, preset);
+  }
+
+  protected updateAssemblyDrag(action: AssemblyLibraryDragAction): void {
+    if (action.kind === 'start') {
+      if (this.editingBlocked() || this.activeTool()) return;
+      this.pendingPreset.set(null);
+      this.assemblyDrag.set({ preset: action.preset, point: action.point });
+      return;
+    }
+    const drag = this.assemblyDrag();
+    if (!drag) return;
+    if (action.kind === 'move') {
+      this.assemblyDrag.set({ ...drag, point: action.point });
+      return;
+    }
+    const target = action.kind === 'drop' ? this.assemblyTargetAt(action.point) : null;
+    this.assemblyDrag.set(null);
+    this.assemblyDropTarget.set(null);
+    if (target) this.openAssembly(target, drag.preset);
+  }
+
+  protected refreshAssemblyDropTarget(): void {
+    const drag = this.assemblyDrag();
+    if (drag) this.assemblyDropTarget.set(this.assemblyTargetAt(drag.point));
+  }
+
+  private assemblyTargetAt(point: AssemblyDragPoint): Id | null {
+    const target = this.svg()?.assemblyTargetAt(point, point.coarse);
+    return target && this.assemblyDropTargets()?.has(target) ? target : null;
   }
 
   protected editDimension(edit: DrawingDimensionEdit): void {
@@ -435,7 +498,11 @@ export class DrawingWorkspace implements OnChanges {
     if (!exists) this.clearSelection();
   }
 
-  protected historyShortcut(event: KeyboardEvent): void {
+  protected handleKeydown(event: KeyboardEvent): void {
+    if (this.assemblyDrag()) {
+      this.svg()?.navigateAssemblyPlacement(event);
+      return;
+    }
     if (this.activeTool() || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey === event.metaKey) return;
     const target = event.target;
     if (target instanceof Element && (target.closest('input, textarea, select') ||
@@ -454,6 +521,10 @@ export class DrawingWorkspace implements OnChanges {
   }
 
   protected escape(): void {
+    if (this.assemblyDrag()) {
+      this.library()?.cancelDrag();
+      return;
+    }
     if (this.activeTool() || this.svg()?.cancelActiveDrag()) return;
     if (this.pendingPreset()) this.pendingPreset.set(null);
     else this.clearSelection();
@@ -464,7 +535,7 @@ export class DrawingWorkspace implements OnChanges {
   }
 
   protected clearOutside(event: MouseEvent): void {
-    if (this.activeTool() || !this.selection() || this.session().drag) return;
+    if (this.activeTool() || !this.selection() || this.session().drag || this.assemblyDrag()) return;
     const target = event.target;
     const inSelectionSurface = target instanceof Element && this.host.nativeElement.contains(target) &&
       target.closest('[data-drawing-surface], [data-drawing-picker], [data-drawing-edit]');

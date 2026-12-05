@@ -11,7 +11,7 @@ const { parseDrawingMeasurement } = require('../dist/drawing-viewer/app/drawing-
 const { readSlidingDraft, startSlidingDraft } = require('../dist/drawing-viewer/app/drawing-editor/drawing-sliding-edit.js');
 const { previewSwingDraft, startSwingDraft } = require('../dist/drawing-viewer/app/drawing-editor/drawing-swing-edit.js');
 const {
-  drawingAssemblyName, editableDrawingAssembly, prepareDrawingAssemblyPreset, reviewDrawingAssembly,
+  drawingAssemblyName, drawingAssemblyThumbnail, editableDrawingAssembly, prepareDrawingAssemblyPreset, reviewDrawingAssembly,
 } = require('../dist/drawing-viewer/app/drawing-editor/drawing-assembly-edit.js');
 const {
   applyDrawingAssembly, changeDrawingDimension, changeDrawingDrag, changeDrawingHistory,
@@ -77,6 +77,23 @@ test('library configurations use actual cell dimensions and require room for bot
   const fitted = prepareDrawingAssemblyPreset({ kind: 'sliding' }, 3);
   assert.equal(fitted.draft.panels.length, 2);
   assert.deepEqual(fitted.draft.panels.map(({ end }) => end), ['0.000002', '0.000003']);
+});
+
+test('library thumbnails use the same geometric openings as placing the preset on their sample frame', () => {
+  const presets = [
+    { kind: 'fixed' }, { kind: 'hinged', hingeEdge: 'left', swing: 'inward' }, { kind: 'sliding' },
+  ];
+  for (const preset of presets) {
+    const thumbnail = drawingAssemblyThumbnail(preset);
+    const frame = thumbnail.geometry.sections[0];
+    const design = emptyDoor();
+    design.extent = { widthTicks: frame.bounds.widthTicks, heightTicks: frame.bounds.heightTicks };
+    design.root.id = frame.id;
+    const configuration = prepareDrawingAssemblyPreset(preset, design.extent.widthTicks);
+    const result = reviewDrawingAssembly(design, thumbnail.geometry, frame.id, configuration, 'preset');
+    assert.equal(result.kind, 'ready');
+    assert.deepEqual(thumbnail.openings, deriveOpeningLayout(result.commit.design.root, thumbnail.geometry));
+  }
 });
 
 test('a changed library preset replaces an existing assembly of the same kind with one undo step', () => {
