@@ -47,7 +47,13 @@
                 <tr>
                   <td><button class="row-link" (click)="editItem.set(item)">{{ item.itemName }}</button><small><bdi>{{ item.widthCm }} × {{ item.heightCm }}</bdi> سم</small></td>
                   <td>{{ item.quantity }}</td><td><bdi>{{ item.lineFinalPrice | currency:'USD' }}</bdi></td>
-                  <td><button class="btn btn-ghost danger-action" [attr.aria-label]="'حذف ' + item.itemName" (click)="confirmRemoval('item', item.id, item.itemName)">حذف</button></td>
+                  <td>
+                    <div class="row-actions">
+                      <a class="btn btn-ghost" [routerLink]="['/projects', project.id, 'drawing', item.id]"
+                        [attr.aria-label]="'تعديل رسم ' + item.itemName">تعديل الرسم</a>
+                      <button class="btn btn-ghost danger-action" [attr.aria-label]="'حذف ' + item.itemName" (click)="confirmRemoval('item', item.id, item.itemName)">حذف</button>
+                    </div>
+                  </td>
                 </tr>
               }
             </tbody>

@@ -5,7 +5,7 @@ import {
 } from '../geometry/units';
 import { DesignError } from '../model/design-error';
 import { MAX_JSON_BYTES, MAX_SECTION_DEPTH } from '../model/design-v2';
-import type { DesignV2, Ticks } from '../model/design-v2';
+import type { DesignV2, Extent, Ticks } from '../model/design-v2';
 
 export interface LegacyExtent {
   readonly widthCm: number;
@@ -14,6 +14,7 @@ export interface LegacyExtent {
 
 interface LegacyLayout {
   readonly schemaVersion: 1;
+  readonly extent: Extent;
   readonly verticalDividers: readonly number[];
   readonly horizontalDividers: readonly number[];
   readonly verticalDividersTicks: readonly Ticks[];
@@ -66,6 +67,7 @@ function readLegacy(value: JsonObject, extent: LegacyExtent | undefined): Legacy
   const horizontal = legacyPercentages(value.horizontalDividers);
   return {
     schemaVersion: 1,
+    extent: { widthTicks: width, heightTicks: height },
     verticalDividers: vertical.map(position => position / 100),
     horizontalDividers: horizontal.map(position => position / 100),
     verticalDividersTicks: vertical.map(position => legacyPosition(width, position)).sort((a, b) => a - b),
