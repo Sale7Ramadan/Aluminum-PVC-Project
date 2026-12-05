@@ -27,8 +27,11 @@ import type { DrawingDimensionEdit } from './drawing-dimension-edit';
 import type { DrawingSpanLockEdit } from './drawing-span-lock';
 import { DrawingAlignmentControls } from './drawing-alignment-controls';
 import type { DrawingAlignmentCommit } from './drawing-alignment';
+import { BUILT_IN_ASSEMBLY_PRESETS } from './drawing-assembly-catalog';
+import type { DrawingAssemblyPreset } from './drawing-assembly-catalog';
 import { DrawingAssemblyControls } from './drawing-assembly-controls';
 import type { DrawingAssemblyCommit } from './drawing-assembly-edit';
+import { DrawingAssemblyLibrary } from './drawing-assembly-library';
 import { DrawingDividerRemovalControls } from './drawing-divider-removal-controls';
 import type { DrawingRemovalCommit } from './drawing-divider-removal';
 import type { DrawingFullSpanCommit } from './drawing-full-span';
@@ -42,12 +45,14 @@ import type { DrawingTransformCommit, DrawingTransformOperation } from './drawin
 import { DrawingTemplateControls } from './drawing-template-controls';
 import type { DrawingTemplateCommit } from './drawing-template-edit';
 
+type DrawingTool = 'split' | 'fullSpan' | 'alignment' | 'removal' | 'assembly' | 'dimension' | 'template' | DrawingTransformOperation;
+
 @Component({
   selector: 'workshop-drawing-workspace',
   imports: [
     DrawingSvg, DrawingProperties, DrawingSplitControls, DrawingFullSpanControls,
     DrawingAlignmentControls, DrawingDividerRemovalControls, DrawingAssemblyControls, DrawingTransformControls,
-    DrawingTemplateControls, Modal,
+    DrawingTemplateControls, DrawingAssemblyLibrary, Modal,
   ],
   host: {
     '(document:click)': 'clearOutside($event)',
@@ -71,6 +76,8 @@ import type { DrawingTemplateCommit } from './drawing-template-edit';
         (click)="openTransform('mirror')">عكس المخطّط</button>
       <button #templatesButton type="button" class="btn btn-sm btn-outline" aria-haspopup="dialog" data-drawing-templates
         [disabled]="editingBlocked()" (click)="openTemplates()">قوالب البداية</button>
+      <button type="button" class="btn btn-sm btn-outline" aria-controls="drawing-assembly-library"
+        [attr.aria-expanded]="libraryOpen()" [disabled]="editingBlocked()" (click)="toggleLibrary()">مكتبة القطع</button>
     </div>
     <div class="drawing-feedback" role="status" [class.feedback-error]="feedback()?.kind === 'error'">
       {{ feedback()?.text ?? (snapGuide() ? 'التقاط محاذاة مؤقت.' : '') }}
@@ -101,7 +108,7 @@ import type { DrawingTemplateCommit } from './drawing-template-edit';
     @if (activeTool() === 'assembly') {
       @if (splitTarget(); as target) {
         <workshop-drawing-assembly-controls data-drawing-edit [design]="layout.design" [geometry]="layout.geometry"
-          [target]="target" (confirmed)="confirmAssembly($event)" (cancelled)="closeTool()"/>
+          [target]="target" [preset]="assemblyPreset()" (confirmed)="confirmAssembly($event)" (cancelled)="closeTool()"/>
       }
     }
     @let tool = activeTool();
@@ -126,22 +133,35 @@ import type { DrawingTemplateCommit } from './drawing-template-edit';
         </workshop-modal>
       }
     }
-    <workshop-drawing-svg class="with-properties" [geometry]="layout.geometry" [openings]="layout.openings"
-      [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="changeSelection($event)" (dragAction)="updateDrag($event)"
-      (measurementRequested)="openMeasurement($event)">
-      <workshop-drawing-properties drawingProperties class="surface" [design]="layout.design" [geometry]="layout.geometry"
-        [selection]="selection()" [editingBlocked]="editingBlocked()" [dimensionFeedback]="dimensionFeedback()"
-        [spanLockFeedback]="spanLockFeedback()" (spanLockChange)="editSpanLock($event)"
-        (selectionChange)="changeSelection($event)" (dimensionChange)="editDimension($event)"
-        (alignmentRequested)="openAlignment($event)" (removalRequested)="openRemoval($event)"
-        (assemblyRequested)="openAssembly($event)"/>
-    </workshop-drawing-svg>
+    <div class="drawing-layout" [class.with-library]="libraryOpen()">
+      <div id="drawing-assembly-library" [hidden]="!libraryOpen()" data-drawing-edit>
+        @if (libraryOpen()) {
+          <workshop-drawing-assembly-library [presets]="assemblyPresets" [selected]="pendingPreset()"
+            [disabled]="editingBlocked()" [canPlaceInSelection]="!!splitTarget()"
+            (chosen)="choosePreset($event)" (placeInSelection)="placePendingPreset()"/>
+        }
+      </div>
+      <workshop-drawing-svg class="with-properties" [geometry]="layout.geometry" [openings]="layout.openings"
+        [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="selectDrawingTarget($event)" (dragAction)="updateDrag($event)"
+        (measurementRequested)="openMeasurement($event)">
+        <workshop-drawing-properties drawingProperties class="surface" [design]="layout.design" [geometry]="layout.geometry"
+          [selection]="selection()" [editingBlocked]="editingBlocked()" [dimensionFeedback]="dimensionFeedback()"
+          [spanLockFeedback]="spanLockFeedback()" (spanLockChange)="editSpanLock($event)"
+          (selectionChange)="selectDrawingTarget($event)" (dimensionChange)="editDimension($event)"
+          (alignmentRequested)="openAlignment($event)" (removalRequested)="openRemoval($event)"
+          (assemblyRequested)="openAssembly($event)"/>
+      </workshop-drawing-svg>
+    </div>
   `,
   styles: `
     :host { display: block; min-inline-size: 0; }
     .drawing-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-end: .45rem; }
     .drawing-feedback { block-size: 2.3rem; color: #24565d; font-size: .9rem; font-weight: 650; line-height: 1.3; }
     .drawing-feedback.feedback-error { color: #a12f25; }
+    .drawing-layout.with-library { display: grid; align-items: start; gap: .75rem; }
+    @media (min-width: 90rem) {
+      .drawing-layout.with-library { grid-template-columns: 13rem minmax(0, 1fr); }
+    }
   `,
 })
 export class DrawingWorkspace implements OnChanges {
@@ -178,9 +198,11 @@ export class DrawingWorkspace implements OnChanges {
   private readonly mirrorButton = viewChild<ElementRef<HTMLButtonElement>>('mirrorButton');
   private readonly templatesButton = viewChild<ElementRef<HTMLButtonElement>>('templatesButton');
   protected readonly selection = signal<DrawingSelection | null>(null);
-  protected readonly activeTool = signal<
-    'split' | 'fullSpan' | 'alignment' | 'removal' | 'assembly' | 'dimension' | 'template' | DrawingTransformOperation | null
-  >(null);
+  protected readonly activeTool = signal<DrawingTool | null>(null);
+  protected readonly assemblyPresets = BUILT_IN_ASSEMBLY_PRESETS;
+  protected readonly libraryOpen = signal(false);
+  protected readonly pendingPreset = signal<DrawingAssemblyPreset | null>(null);
+  protected readonly assemblyPreset = signal<DrawingAssemblyPreset | null>(null);
   protected readonly measurementRequest = signal<DrawingMeasurementTarget | null>(null);
   protected readonly copySource = computed(() => {
     const target = this.selection();
@@ -201,6 +223,8 @@ export class DrawingWorkspace implements OnChanges {
 
     this.svg()?.cancelActiveDrag();
     this.activeTool.set(null);
+    this.pendingPreset.set(null);
+    this.assemblyPreset.set(null);
     this.measurementRequest.set(null);
     this.clearSelection();
   }
@@ -212,6 +236,27 @@ export class DrawingWorkspace implements OnChanges {
       ? { ...session, dimensionFeedback: undefined, spanLockFeedback: undefined } : session);
   }
 
+  protected toggleLibrary(): void {
+    this.libraryOpen.update(open => !open);
+    if (!this.libraryOpen()) this.pendingPreset.set(null);
+  }
+
+  protected choosePreset(preset: DrawingAssemblyPreset): void {
+    if (this.editingBlocked() || this.activeTool()) return;
+    this.pendingPreset.update(current => current?.id === preset.id ? null : preset);
+  }
+
+  protected selectDrawingTarget(selection: DrawingSelection | null): void {
+    this.changeSelection(selection);
+    if (selection?.kind === 'section') this.placePendingPreset();
+  }
+
+  protected placePendingPreset(): void {
+    const preset = this.pendingPreset();
+    const target = this.splitTarget();
+    if (preset && target) this.openAssembly(target.id, preset);
+  }
+
   protected editDimension(edit: DrawingDimensionEdit): void {
     if (sameDrawingSelection(this.selection(), edit.target)) {
       this.session.update(session => changeDrawingDimension(session, edit));
@@ -220,10 +265,15 @@ export class DrawingWorkspace implements OnChanges {
 
   protected openMeasurement(request: DrawingMeasurementTarget): void {
     if (this.editingBlocked() || this.activeTool()) return;
+    const preset = this.pendingPreset();
+    if (preset && request.target.kind === 'section') {
+      this.openAssembly(request.target.id, preset);
+      return;
+    }
     this.changeSelection(request.target);
     this.session.update(session => session.dimensionFeedback ? { ...session, dimensionFeedback: undefined } : session);
     this.measurementRequest.set(request);
-    this.activeTool.set('dimension');
+    this.activateTool('dimension');
   }
 
   protected finishMeasurement(editor: DrawingProperties): void {
@@ -247,39 +297,51 @@ export class DrawingWorkspace implements OnChanges {
   }
 
   protected updateDrag(action: DrawingDragAction): void {
+    if (action.kind === 'begin') this.pendingPreset.set(null);
     this.session.update(session => changeDrawingDrag(session, action));
   }
 
   protected openSplit(): void {
-    if (this.splitTarget() && !this.editingBlocked()) this.activeTool.set('split');
+    if (this.splitTarget() && !this.editingBlocked()) this.activateTool('split');
   }
 
   protected openFullSpan(): void {
-    if (!this.editingBlocked()) this.activeTool.set('fullSpan');
+    if (!this.editingBlocked()) this.activateTool('fullSpan');
   }
 
   protected openAlignment(dividerId: Id): void {
     if (!this.editingBlocked() && sameDrawingSelection(this.selection(), { kind: 'divider', id: dividerId })) {
-      this.activeTool.set('alignment');
+      this.activateTool('alignment');
     }
   }
 
   protected openRemoval(dividerId: Id): void {
     if (!this.editingBlocked() && sameDrawingSelection(this.selection(), { kind: 'divider', id: dividerId })) {
-      this.activeTool.set('removal');
+      this.activateTool('removal');
     }
   }
 
-  protected openAssembly(sectionId: Id): void {
-    if (this.splitTarget()?.id === sectionId && !this.editingBlocked()) this.activeTool.set('assembly');
+  protected openAssembly(sectionId: Id, preset: DrawingAssemblyPreset | null = null): void {
+    if (this.editingBlocked() || this.activeTool()) return;
+    if (!preset && this.splitTarget()?.id !== sectionId) return;
+    const section = findSection(this.shownDesign().root, sectionId)?.section;
+    if (section?.kind !== 'leaf') return;
+    this.changeSelection({ kind: 'section', id: sectionId });
+    this.assemblyPreset.set(preset);
+    this.activateTool('assembly');
   }
 
   protected openTransform(operation: DrawingTransformOperation): void {
-    if (!this.editingBlocked() && (operation === 'mirror' || this.canCopy())) this.activeTool.set(operation);
+    if (!this.editingBlocked() && (operation === 'mirror' || this.canCopy())) this.activateTool(operation);
   }
 
   protected openTemplates(): void {
-    if (!this.editingBlocked()) this.activeTool.set('template');
+    if (!this.editingBlocked()) this.activateTool('template');
+  }
+
+  private activateTool(tool: DrawingTool): void {
+    this.pendingPreset.set(null);
+    this.activeTool.set(tool);
   }
 
   protected confirmSplit(preview: DrawingSplitPreview): void {
@@ -343,6 +405,7 @@ export class DrawingWorkspace implements OnChanges {
     const tool = this.activeTool();
     const measurement = this.measurementRequest();
     this.activeTool.set(null);
+    this.assemblyPreset.set(null);
     this.measurementRequest.set(null);
     afterNextRender(() => {
       if (tool === 'alignment') this.properties()?.focusAlignmentAction();
@@ -391,7 +454,9 @@ export class DrawingWorkspace implements OnChanges {
   }
 
   protected escape(): void {
-    if (!this.activeTool() && !this.svg()?.cancelActiveDrag()) this.clearSelection();
+    if (this.activeTool() || this.svg()?.cancelActiveDrag()) return;
+    if (this.pendingPreset()) this.pendingPreset.set(null);
+    else this.clearSelection();
   }
 
   private clearSelection(): void {
