@@ -6,7 +6,7 @@ import type { DividerGeometry, LayoutGeometry } from '../../drawing-engine/geome
 import type { DesignError } from '../../drawing-engine/model/design-error';
 import type { Axis, DesignV2, Id, Ticks } from '../../drawing-engine/model/design-v2';
 import { sectionElementIds } from '../../drawing-engine/model/section-tree';
-import { linkDividers } from '../../drawing-engine/operations/link-dividers';
+import { linkDividers, linksMultipleDividers } from '../../drawing-engine/operations/link-dividers';
 import { unlinkDivider } from '../../drawing-engine/operations/unlink-divider';
 import { drawingConstraintFeedback } from './drawing-constraint-feedback';
 
@@ -40,8 +40,9 @@ export function drawingAlignmentOptions(design: DesignV2, geometry: LayoutGeomet
   const anchor = dividers.find(divider => divider.id === dividerId);
   if (!anchor) return undefined;
 
-  const group = design.alignmentGroups.find(group => group.dividerIds.includes(dividerId));
-  const occupied = new Set(design.alignmentGroups.flatMap(group => group.dividerIds));
+  const linkedGroups = design.alignmentGroups.filter(linksMultipleDividers);
+  const group = linkedGroups.find(group => group.dividerIds.includes(dividerId));
+  const occupied = new Set(linkedGroups.flatMap(group => group.dividerIds));
   const candidates = group ? [] : dividers.filter(divider =>
     divider.id !== dividerId && divider.axis === anchor.axis && !occupied.has(divider.id),
   );

@@ -6,6 +6,7 @@ import type { LayoutGeometry } from '../../drawing-engine/geometry/derive-layout
 import type { Axis, DesignV2, Id, LeafSection, Ticks } from '../../drawing-engine/model/design-v2';
 import { findSection } from '../../drawing-engine/model/section-tree';
 import { findSectionResizeParent } from '../../drawing-engine/operations/resize-section';
+import { linksMultipleDividers } from '../../drawing-engine/operations/link-dividers';
 import { drawingDividerLabel } from './drawing-alignment';
 import { drawingAssemblyName } from './drawing-assembly-edit';
 import { drawingFullSpanScopes } from './drawing-full-span';
@@ -321,7 +322,7 @@ export class DrawingProperties {
   });
   protected readonly alignmentGroup = computed(() => {
     const divider = this.alignmentDivider();
-    return divider && this.design().alignmentGroups.find(group => group.dividerIds.includes(divider.id));
+    return divider && this.design().alignmentGroups.find(group => linksMultipleDividers(group) && group.dividerIds.includes(divider.id));
   });
 
   focusAlignmentAction(): void {
