@@ -4,7 +4,7 @@ import { resizeAssembly } from '../geometry/resize-assembly';
 import { extentWithSpan } from '../geometry/scale-section';
 import { DesignError } from '../model/design-error';
 import { MAX_SECTIONS } from '../model/design-v2';
-import type { Axis, DesignV2, Divider, Extent, Id, LeafSection, SplitSection } from '../model/design-v2';
+import type { Axis, DesignV2, Divider, Extent, Id, LeafSection, SplitSection, Ticks } from '../model/design-v2';
 
 import { assemblyIds, findSection, replaceSection } from '../model/section-tree';
 import { confirmChange } from './confirmation';
@@ -16,17 +16,18 @@ export interface SplitSectionCommand {
   readonly count: number;
   readonly dividerIds: readonly Id[];
   readonly childIds: readonly Id[];
+  readonly offsetTicks?: Ticks;
   readonly keepAssemblyIn?: Id | null;
   readonly planId?: string;
 }
 
 export type SplitSectionResult = ConfirmedOperationResult;
 
-/** Divides a leaf into equal sections and confirms any replacement of a configured leaf. */
+/** Divides a leaf evenly or at one exact local offset and confirms any change to its assembly. */
 export function splitSection(design: DesignV2, command: SplitSectionCommand): SplitSectionResult {
   try {
     const geometry = validateDesign(design);
-    const { sectionId, axis, count, dividerIds, childIds } = command;
+    const { sectionId, axis, count, dividerIds, childIds, offsetTicks } = command;
     const target = geometry.sections.find(section => section.id === sectionId);
     const section = findSection(design.root, sectionId)?.section;
     if (!target || section?.kind !== 'leaf' || (axis !== 'x' && axis !== 'y')) throw new DesignError('INVALID_SPLIT_TARGET', sectionId);
@@ -35,6 +36,10 @@ export function splitSection(design: DesignV2, command: SplitSectionCommand): Sp
     if (!Number.isSafeInteger(count) || count < 2 || count > span ||
         dividerIds.length !== count - 1 || childIds.length !== count) {
       throw new DesignError('INVALID_SPLIT_COUNT', sectionId);
+    }
+    if (offsetTicks !== undefined &&
+        (count !== 2 || !Number.isSafeInteger(offsetTicks) || offsetTicks <= 0 || offsetTicks >= span)) {
+      throw new DesignError('INVALID_DIVIDER', dividerIds[0]);
     }
     if (count > MAX_SECTIONS - geometry.sections.length) throw new DesignError('LIMIT_EXCEEDED', sectionId);
 
@@ -54,7 +59,7 @@ export function splitSection(design: DesignV2, command: SplitSectionCommand): Sp
     const remainder = span % count;
     const dividers = dividerIds.map((id, index) => {
       const precedingChildren = index + 1;
-      return { id, offsetTicks: baseWidth * precedingChildren + Math.min(precedingChildren, remainder) };
+      return { id, offsetTicks: offsetTicks ?? (baseWidth * precedingChildren + Math.min(precedingChildren, remainder)) };
     });
     const replacement = splitLeaf(section, target.bounds, axis, dividers, childIds, options.keepAssemblyIn);
     const result: DesignV2 = { ...design, root: replaceSection(design.root, replacement) };

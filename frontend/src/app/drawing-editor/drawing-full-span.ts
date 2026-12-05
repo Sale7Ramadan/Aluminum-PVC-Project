@@ -18,6 +18,12 @@ export interface DrawingFullSpanScope {
   readonly bounds: Bounds;
 }
 
+export interface DrawingFullSpanPlacement {
+  readonly scopeId: Id;
+  readonly axis: Axis;
+  readonly atTicks: Ticks;
+}
+
 export interface DrawingFullSpanCommit {
   readonly base: DesignV2;
   readonly design: DesignV2;
@@ -28,6 +34,7 @@ export interface DrawingFullSpanCommit {
 interface DrawingFullSpanReview {
   readonly path?: { readonly trace: FullSpanTrace; readonly atTicks: Ticks };
   readonly commit?: DrawingFullSpanCommit;
+  readonly needsAssemblyChoice?: true;
   readonly message?: { readonly kind: 'error' | 'notice'; readonly text: string };
 }
 
@@ -55,10 +62,16 @@ export function reviewDrawingFullSpan(
 ): DrawingFullSpanReview {
   const offset = parseDrawingMeasurement(offsetText);
   if (offset.kind === 'invalid') return rejected(measureInputMessages[offset.reason]);
-  const section = findSection(design.root, scope.id)?.section;
-  if (!section) return rejected(messageFor('INVALID_FULL_SPAN'));
   const atTicks = (axis === 'x' ? scope.bounds.leftTicks : scope.bounds.topTicks) + offset.ticks;
+  return reviewDrawingFullSpanAt(design, geometry, { scopeId: scope.id, axis, atTicks }, choices);
+}
 
+export function reviewDrawingFullSpanAt(
+  design: DesignV2, geometry: LayoutGeometry, { scopeId, axis, atTicks }: DrawingFullSpanPlacement,
+  choices: ReadonlyMap<Id, FullSpanAssemblyChoice> = new Map(),
+): DrawingFullSpanReview {
+  const section = findSection(design.root, scopeId)?.section;
+  if (!section) return rejected(messageFor('INVALID_FULL_SPAN'));
   let trace: FullSpanTrace;
   try {
     trace = traceFullSpan(geometry, section, axis, atTicks);
@@ -92,10 +105,10 @@ export function reviewDrawingFullSpan(
     cuts.push({ dividerId, childIds, ...(keepAssemblyIn !== undefined ? { keepAssemblyIn } : {}) });
   }
 
-  const command: AddFullSpanCommand = { scopeId: scope.id, axis, atTicks, groupId, cuts };
+  const command: AddFullSpanCommand = { scopeId, axis, atTicks, groupId, cuts };
   let result = addFullSpan(design, command);
   if (result.kind === 'confirmationRequired') {
-    if (!choicesComplete) return { path };
+    if (!choicesComplete) return { path, needsAssemblyChoice: true };
     // Validate the exact choices for preview. The session records the result only on submit.
     result = addFullSpan(design, { ...command, planId: result.planId });
   }

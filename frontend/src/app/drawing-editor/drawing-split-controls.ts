@@ -1,38 +1,46 @@
 // الهدف: اختيار اتجاه التقسيم وعدد الخانات ومراجعة القياسات والتجميعة قبل الاعتماد.
 // Purpose: Collect split settings and show resulting dimensions and assembly choices before applying.
 
-import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, linkedSignal, output, signal } from '@angular/core';
 import { Modal } from '../modal';
 import { MAX_SECTIONS } from '../../drawing-engine/model/design-v2';
 import type { Axis, DesignV2, LeafSection } from '../../drawing-engine/model/design-v2';
 import { centimetres } from './drawing-measure-input';
 import { parseDrawingSplitCount, planDrawingSplit } from './drawing-split';
-import type { DrawingSplitAssemblyChoice, DrawingSplitPreview } from './drawing-split';
+import type { DrawingPartialDividerPlacement, DrawingSplitAssemblyChoice, DrawingSplitPreview } from './drawing-split';
 
 @Component({
   selector: 'workshop-drawing-split-controls',
   imports: [Modal],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <workshop-modal title="تقسيم الخانة" (closed)="cancelled.emit()">
+    <workshop-modal [title]="initialDivider() ? 'إضافة قاطع جزئي' : 'تقسيم الخانة'" (closed)="cancelled.emit()">
       <form class="form-stack" (submit)="apply($event)">
-        <div class="form-grid">
-          <label>اتجاه القواطع
-            <select #direction id="split-axis" class="select" autofocus [value]="axis()" (change)="changeAxis(direction.value)">
-              <option value="x">عمودية · جنب بعض</option>
-              <option value="y">أفقية · فوق بعض</option>
-            </select>
-          </label>
-          <label>عدد الخانات
-            <input #amount id="split-count" class="input" type="text" dir="ltr" inputmode="numeric"
-              maxlength="6" autocomplete="off" [value]="countText()" (input)="changeCount(amount.value)"
-              [attr.aria-describedby]="proposal().kind === 'rejected' ? 'split-problem' : null">
-          </label>
-        </div>
+        @if (initialDivider(); as divider) {
+          <p>
+            قاطع {{ divider.axis === 'x' ? 'عمودي' : 'أفقي' }} على بعد
+            <bdi dir="ltr">{{ format(divider.offsetTicks, true) }}</bdi> سم
+            {{ divider.axis === 'x' ? 'من يسار الخانة' : 'من أعلى الخانة' }}.
+          </p>
+        } @else {
+          <div class="form-grid">
+            <label>اتجاه القواطع
+              <select #direction id="split-axis" class="select" autofocus [value]="axis()" (change)="changeAxis(direction.value)">
+                <option value="x">عمودية · جنب بعض</option>
+                <option value="y">أفقية · فوق بعض</option>
+              </select>
+            </label>
+            <label>عدد الخانات
+              <input #amount id="split-count" class="input" type="text" dir="ltr" inputmode="numeric"
+                maxlength="6" autocomplete="off" [value]="countText()" (input)="changeCount(amount.value)"
+                [attr.aria-describedby]="proposal().kind === 'rejected' ? 'split-problem' : null">
+            </label>
+          </div>
+        }
 
         @if (target().assembly) {
           <label>شو نعمل بالتجميعة الحالية؟
-            <select #assembly id="split-assembly" class="select" [value]="assemblyChoice()"
+            <select #assembly id="split-assembly" class="select" [value]="assemblyChoice()" [attr.autofocus]="initialDivider() ? '' : null"
               (change)="assemblyChoice.set(assembly.value)">
               <option value="">اختار الاحتفاظ أو الإزالة</option>
               @for (position of positions(); track position) {
@@ -104,12 +112,17 @@ import type { DrawingSplitAssemblyChoice, DrawingSplitPreview } from './drawing-
 export class DrawingSplitControls {
   readonly design = input.required<DesignV2>();
   readonly target = input.required<LeafSection>();
+  readonly initialDivider = input<DrawingPartialDividerPlacement>();
   readonly confirmed = output<DrawingSplitPreview>();
   readonly cancelled = output<void>();
-  protected readonly axis = signal<Axis>('x');
+  protected readonly format = centimetres;
+  protected readonly axis = linkedSignal<Axis>(() => this.initialDivider()?.axis ?? 'x');
   protected readonly countText = signal('2');
-  protected readonly assemblyChoice = signal('');
-  private readonly count = computed(() => parseDrawingSplitCount(this.countText()));
+  protected readonly assemblyChoice = linkedSignal(() => {
+    this.initialDivider();
+    return '';
+  });
+  private readonly count = computed(() => this.initialDivider() ? 2 : parseDrawingSplitCount(this.countText()));
   protected readonly positions = computed(() => {
     const count = this.count();
     return count >= 2 && count <= MAX_SECTIONS ? Array.from({ length: count }, (_, index) => index) : [];
@@ -119,7 +132,7 @@ export class DrawingSplitControls {
     const value = this.assemblyChoice();
     const choice: DrawingSplitAssemblyChoice | undefined = value === '' ? undefined
       : value === 'remove' ? 'remove' : Number(value);
-    return planDrawingSplit(this.design(), this.target().id, this.axis(), this.count(), choice);
+    return planDrawingSplit(this.design(), this.target().id, this.axis(), this.initialDivider() ?? this.count(), choice);
   });
 
   protected readonly scene = computed(() => {

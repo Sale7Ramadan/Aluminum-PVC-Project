@@ -7,7 +7,7 @@ const reference = require('../../tests/fixtures/drawing-engine/v2-partial-divide
 const { validateDesign } = require('../dist/drawing-viewer/drawing-engine/constraints/validate-design.js');
 const { findSection } = require('../dist/drawing-viewer/drawing-engine/model/section-tree.js');
 const { traceFullSpan } = require('../dist/drawing-viewer/drawing-engine/operations/add-full-span.js');
-const { drawingFullSpanScopes, reviewDrawingFullSpan } =
+const { drawingFullSpanScopes, reviewDrawingFullSpan, reviewDrawingFullSpanAt } =
   require('../dist/drawing-viewer/app/drawing-editor/drawing-full-span.js');
 const {
   applyDrawingFullSpan, changeDrawingDimension, changeDrawingDrag, changeDrawingHistory,
@@ -72,6 +72,7 @@ test('an offset inside a nested scope becomes an exact physical coordinate and n
   assert.equal(pending.path.atTicks, 90_000_001);
   assert.deepEqual(pending.path.trace.targets.map(target => target.leaf.id), ['right-top', 'right-bottom']);
   assert.equal(pending.commit, undefined);
+  assert.equal(pending.needsAssemblyChoice, true);
   choices.set('right-bottom', 'remove');
   const plan = review(design, 'right', 'x', '20.000001', choices);
   const result = plan.commit.design;
@@ -86,6 +87,36 @@ test('an offset inside a nested scope becomes an exact physical coordinate and n
   assert.deepEqual(dividers.map(({ startTicks, endTicks }) => [startTicks, endTicks]), [[0, 40_000_000], [40_000_000, 140_000_000]]);
   const restored = displayedDrawing(changeDrawingHistory(applyDrawingFullSpan(createDrawingEditSession(design), plan.commit), 'undo'));
   assert.equal(findSection(restored.root, 'right-bottom').section.assembly.id, 'slide1');
+});
+
+test('a full-span position supplied directly has the same scope and exact coordinates as the numeric tool', () => {
+  const design = rows();
+  const geometry = validateDesign(design);
+  const placement = { scopeId: 'lower', axis: 'y', atTicks: 105_000_001 };
+  const result = reviewDrawingFullSpanAt(design, geometry, placement);
+  assert.deepEqual(result, review(design, 'lower', 'y', '35.000001'));
+  assert.equal(result.needsAssemblyChoice, undefined);
+  const cut = validateDesign(result.commit.design).dividers.find(divider => divider.id === result.commit.dividerId);
+  assert.deepEqual([cut.coordinateTicks, cut.startTicks, cut.endTicks], [105_000_001, 0, 180_000_000]);
+  assert.equal(reviewDrawingFullSpanAt(design, geometry, { ...placement, atTicks: 70_000_000 }).message.kind, 'error');
+});
+
+test('a dropped full-span position preserves the source until all required assembly decisions are supplied', () => {
+  const design = structuredClone(reference.design);
+  const geometry = validateDesign(design);
+  const placement = { scopeId: 'right', axis: 'x', atTicks: 90_000_001 };
+  const firstChoice = new Map([['right-top', 'second']]);
+  const pending = reviewDrawingFullSpanAt(design, geometry, placement, firstChoice);
+  assert.equal(pending.needsAssemblyChoice, true);
+  assert.equal(pending.commit, undefined);
+  assert.deepEqual(validateDesign(design), geometry);
+  assert.equal(findSection(design.root, 'right-bottom').section.assembly.id, 'slide1');
+  firstChoice.set('right-bottom', 'remove');
+  const confirmed = reviewDrawingFullSpanAt(design, geometry, placement, firstChoice);
+  assert.equal(confirmed.commit.removesAssembly, true);
+  const session = applyDrawingFullSpan(createDrawingEditSession(design), confirmed.commit);
+  assert.equal(session.history.snapshots.length, 2);
+  assert.equal(displayedDrawing(changeDrawingHistory(session, 'undo')), design);
 });
 
 test('the same complete group is reported as existing and a conflicting group is rejected', () => {
