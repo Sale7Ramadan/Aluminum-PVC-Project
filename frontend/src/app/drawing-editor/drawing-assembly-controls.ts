@@ -6,7 +6,8 @@ import { Modal } from '../modal';
 import type { Bounds, LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
 import { deriveOpeningLayout } from '../../drawing-engine/geometry/derive-opening-layout';
 import type { DesignV2, LeafSection } from '../../drawing-engine/model/design-v2';
-import { drawingAssemblyName, editableDrawingAssembly, reviewDrawingAssembly } from './drawing-assembly-edit';
+import { drawingAssemblyName, editableDrawingAssembly, prepareDrawingAssemblyPreset, reviewDrawingAssembly } from './drawing-assembly-edit';
+import type { DrawingAssemblyPreset } from './drawing-assembly-catalog';
 import type { DrawingAssemblyCommit, DrawingAssemblyConfiguration, OpeningDirection, OpeningEdge } from './drawing-assembly-edit';
 import { projectOpening } from './drawing-opening-view-model';
 import { DrawingSlidingControls } from './drawing-sliding-controls';
@@ -158,6 +159,8 @@ const actionLabels = { add: 'اعتمد التجميعة', update: 'اعتمد �
         <div class="assembly-actions" [class.distributed-actions]="distributed">
           @if (plan && plan.kind === 'rejected') {
             <p class="assembly-error" role="status">{{ plan.message }}</p>
+          } @else if (preset() && plan?.kind === 'unchanged') {
+            <p role="status">الخانة فيها هالتكوين بالإعدادات نفسها.</p>
           }
           @if (needsConfirmation()) {
             <label class="check-label assembly-warning">
@@ -214,6 +217,7 @@ export class DrawingAssemblyControls {
   readonly design = input.required<DesignV2>();
   readonly geometry = input.required<LayoutGeometry>();
   readonly target = input.required<LeafSection>();
+  readonly preset = input<DrawingAssemblyPreset | null>(null);
   readonly confirmed = output<DrawingAssemblyCommit>();
   readonly cancelled = output<void>();
 
@@ -222,15 +226,21 @@ export class DrawingAssemblyControls {
   protected readonly directions = directions;
   protected readonly currentName = computed(() => drawingAssemblyName(this.target().assembly));
   private readonly current = computed(() => editableDrawingAssembly(this.target().assembly));
-  protected readonly form = linkedSignal(() => initialForm(this.current()));
   protected readonly bounds = computed(() => this.geometry().sections.find(item => item.id === this.target().id)?.bounds);
+  private readonly initialConfiguration = computed(() => {
+    const preset = this.preset();
+    const bounds = this.bounds();
+    if (!preset) return this.current();
+    return bounds && prepareDrawingAssemblyPreset(preset.configuration, bounds.widthTicks);
+  });
+  protected readonly form = linkedSignal(() => initialForm(this.initialConfiguration()));
   protected readonly slidingDraft = linkedSignal(() => {
-    const current = this.current();
-    return current?.kind === 'sliding' ? current.draft : startSlidingDraft(this.bounds()?.widthTicks ?? 1);
+    const initial = this.initialConfiguration();
+    return initial?.kind === 'sliding' ? initial.draft : startSlidingDraft(this.bounds()?.widthTicks ?? 1);
   });
   protected readonly swingDraft = linkedSignal(() => {
-    const current = this.current();
-    return current?.kind === 'swing' ? current.draft : startSwingDraft(this.bounds()?.widthTicks ?? 1);
+    const initial = this.initialConfiguration();
+    return initial?.kind === 'swing' ? initial.draft : startSwingDraft(this.bounds()?.widthTicks ?? 1);
   });
   protected readonly swingPreview = computed(() => {
     const bounds = this.bounds();
@@ -241,10 +251,15 @@ export class DrawingAssemblyControls {
 
   protected readonly review = computed(() => {
     const form = this.form();
+    if (this.preset() && !this.initialConfiguration() && form.kind === '') {
+      return { kind: 'rejected', message: 'الخانة ضيّقة لتكوين درفتين. وسّع الخانة أو اختار تكويناً آخر.' } as const;
+    }
     const configuration: DrawingAssemblyConfiguration | undefined = form.kind === 'sliding'
       ? { kind: 'sliding', draft: this.slidingDraft() }
       : form.kind === 'swing' ? { kind: 'swing', draft: this.swingDraft() } : configurationFrom(form);
-    return configuration && reviewDrawingAssembly(this.design(), this.geometry(), this.target().id, configuration);
+    return configuration && reviewDrawingAssembly(
+      this.design(), this.geometry(), this.target().id, configuration, this.preset() ? 'preset' : 'edit',
+    );
   });
   protected readonly commit = computed(() => {
     const review = this.review();

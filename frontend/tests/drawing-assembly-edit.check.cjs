@@ -11,7 +11,7 @@ const { parseDrawingMeasurement } = require('../dist/drawing-viewer/app/drawing-
 const { readSlidingDraft, startSlidingDraft } = require('../dist/drawing-viewer/app/drawing-editor/drawing-sliding-edit.js');
 const { previewSwingDraft, startSwingDraft } = require('../dist/drawing-viewer/app/drawing-editor/drawing-swing-edit.js');
 const {
-  drawingAssemblyName, editableDrawingAssembly, reviewDrawingAssembly,
+  drawingAssemblyName, editableDrawingAssembly, prepareDrawingAssemblyPreset, reviewDrawingAssembly,
 } = require('../dist/drawing-viewer/app/drawing-editor/drawing-assembly-edit.js');
 const {
   applyDrawingAssembly, changeDrawingDimension, changeDrawingDrag, changeDrawingHistory,
@@ -49,6 +49,53 @@ test('each supported single-panel kind covers the exact cell and preserves its p
     assert.deepEqual(editableDrawingAssembly(modified.root.assembly), configuration);
   }
   assert.equal(design.root.assembly, null);
+});
+
+test('library configurations use actual cell dimensions and require room for both sliding sashes', () => {
+  const design = emptyDoor();
+  const geometry = deriveLayout(design);
+  const widthTicks = design.extent.widthTicks;
+  const id = design.root.id;
+  const presets = [
+    [{ kind: 'fixed' }, ['fixed']],
+    [{ kind: 'hinged', hingeEdge: 'left', swing: 'inward' }, ['hinged']],
+    [{ kind: 'sliding' }, ['sliding', 'sliding']],
+  ];
+  for (const [preset, kinds] of presets) {
+    const configuration = prepareDrawingAssemblyPreset(preset, widthTicks);
+    const result = reviewDrawingAssembly(design, geometry, id, configuration, 'preset');
+    assert.equal(result.kind, 'ready');
+    assert.equal(result.commit.intent, 'add');
+    assert.deepEqual(deriveLayout(result.commit.design), geometry);
+    const opening = open(result.commit.design, id);
+    assert.deepEqual(opening.panels.map(item => item.panel.kind), kinds);
+    const end = opening.panels.at(-1).bounds;
+    assert.equal(end.leftTicks + end.widthTicks, widthTicks);
+    if (preset.kind === 'sliding') assert.equal(result.commit.design.root.assembly.tracks.length, 2);
+  }
+  assert.equal(prepareDrawingAssemblyPreset({ kind: 'sliding' }, 1), undefined);
+  const fitted = prepareDrawingAssemblyPreset({ kind: 'sliding' }, 3);
+  assert.equal(fitted.draft.panels.length, 2);
+  assert.deepEqual(fitted.draft.panels.map(({ end }) => end), ['0.000002', '0.000003']);
+});
+
+test('a changed library preset replaces an existing assembly of the same kind with one undo step', () => {
+  const design = sample();
+  const geometry = deriveLayout(design);
+  const id = 'left';
+  const previous = section(design, id).assembly;
+  const configuration = prepareDrawingAssemblyPreset({ kind: 'hinged', hingeEdge: 'right', swing: 'outward' }, 70_000_000);
+  const plan = reviewDrawingAssembly(design, geometry, id, configuration, 'preset');
+  assert.equal(plan.kind, 'ready');
+  assert.equal(plan.commit.intent, 'replace');
+  const initial = createDrawingEditSession(design);
+  const applied = applyDrawingAssembly(initial, plan.commit);
+  const current = section(displayedDrawing(applied), id).assembly;
+  assert.notEqual(current.id, previous.id);
+  assert.deepEqual(editableDrawingAssembly(current), configuration);
+  assert.equal(applied.history.snapshots.length, 2);
+  assert.equal(displayedDrawing(changeDrawingHistory(applied, 'undo')), design);
+  assert.equal(reviewDrawingAssembly(design, geometry, id, editableDrawingAssembly(previous), 'preset').kind, 'unchanged');
 });
 
 test('editing direction keeps the existing assembly, sash ID and distribution axis', () => {
