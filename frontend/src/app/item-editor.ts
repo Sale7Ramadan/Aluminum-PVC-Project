@@ -39,7 +39,6 @@ export class ItemEditor implements OnInit {
   private readonly api = inject(WorkshopApi);
   private readonly destroyRef = inject(DestroyRef);
   private readonly previews = new Subject<ItemInput | null>();
-  layoutText = JSON.stringify(emptyLayout, null, 2);
   dividerInputs = { verticalDividers: '', horizontalDividers: '' };
   draft: {
     itemName: string; quantity: number | null; widthCm: number | null; heightCm: number | null;
@@ -54,7 +53,6 @@ export class ItemEditor implements OnInit {
         itemProfitType: item.itemProfitType, itemProfitValue: item.itemProfitValue,
         materials: item.materials.map(({ materialId, usage, multiplier }) => ({ materialId, usage, multiplier })),
       };
-      this.layoutText = JSON.stringify(item.layoutJson, null, 2);
       this.layout.set(item.layoutJson);
       this.syncDividerInputs(item.layoutJson);
       this.quote.set(item);
@@ -114,23 +112,7 @@ export class ItemEditor implements OnInit {
         verticalDividers: parseDividerInput(this.dividerInputs.verticalDividers),
         horizontalDividers: parseDividerInput(this.dividerInputs.horizontalDividers),
       };
-      this.layoutText = JSON.stringify(next, null, 2);
       this.layout.set(next);
-      this.layoutError.set('');
-    } catch {
-      this.layout.set(null);
-      this.layoutError.set(invalidLayout);
-    }
-    this.schedulePreview();
-  }
-
-  setLayoutText(text: string): void {
-    this.layoutText = text;
-    try {
-      const data: unknown = JSON.parse(text);
-      const next = readLayout(data);
-      this.layout.set(next);
-      this.syncDividerInputs(next);
       this.layoutError.set('');
     } catch {
       this.layout.set(null);
@@ -186,15 +168,6 @@ function parseDividerInput(raw: string): number[] {
   if (!raw.trim()) return [];
   const points = raw.split(/[,،]/).map(point => point.trim());
   return readPositions(points.map(point => /^\d+(\.\d{1,2})?$/.test(point) ? Number(point) : null));
-}
-
-function readLayout(data: unknown): Layout {
-  if (!data || typeof data !== 'object' || Array.isArray(data) ||
-      Object.keys(data).some(key => key !== 'verticalDividers' && key !== 'horizontalDividers')) {
-    throw new Error('Invalid divider layout');
-  }
-  const { verticalDividers = [], horizontalDividers = [] } = data as Partial<Layout>;
-  return { verticalDividers: readPositions(verticalDividers), horizontalDividers: readPositions(horizontalDividers) };
 }
 
 function readPositions(points: unknown): number[] {

@@ -157,7 +157,6 @@ h1, h2, h3, p, strong, td { overflow-wrap: anywhere; }
 .selection-row { border: 1px solid var(--rule); border-radius: 0.6rem; padding: 0 0.7rem 0.75rem; }
 .selection-header { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .selection-header strong { font-size: 0.9rem; }
-.code-field { width: 100%; min-height: 9rem; font-family: Consolas, monospace; font-size: 0.86rem; }
 .field-error { color: var(--color-error-content); font-size: 0.86rem; }
 .quote-preview { margin-top: 0.95rem; }
 .consumption-line { font-size: 0.84rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.3rem; padding-block: 0.3rem; border-block-start: 1px solid var(--rule); }
