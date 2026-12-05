@@ -1,5 +1,5 @@
-// الهدف: فحص تاريخ المحرّر للسحب والتعديل الرقمي والنسخ والعكس.
-// Purpose: Verify editor history across drag, numeric edits, copy, and mirror.
+// الهدف: فحص تاريخ المحرّر للسحب والتعديل الرقمي والنسخ والعكس وتطبيق القوالب.
+// Purpose: Verify editor history across drag, numeric edits, copy, mirror, and template application.
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
@@ -8,8 +8,10 @@ const { deriveLayout } = require('../dist/drawing-viewer/drawing-engine/geometry
 const { findSection, sectionElementIds } = require('../dist/drawing-viewer/drawing-engine/model/section-tree.js');
 const { readLayout } = require('../dist/drawing-viewer/drawing-engine/serialization/layout-codec.js');
 const { reviewDrawingCopy, reviewDrawingMirror } = require('../dist/drawing-viewer/app/drawing-editor/drawing-transform.js');
+const { BUILT_IN_DRAWING_TEMPLATES } = require('../dist/drawing-viewer/app/drawing-editor/drawing-template-catalog.js');
+const { reviewDrawingTemplate } = require('../dist/drawing-viewer/app/drawing-editor/drawing-template-edit.js');
 const {
-  applyDrawingTransform, changeDrawingDimension, changeDrawingDrag, changeDrawingHistory, createDrawingEditSession,
+  applyDrawingTemplate, applyDrawingTransform, changeDrawingDimension, changeDrawingDrag, changeDrawingHistory, createDrawingEditSession,
   displayedDrawing, drawingHistoryAvailability,
 } = require('../dist/drawing-viewer/app/drawing-editor/drawing-edit-session.js');
 
@@ -197,4 +199,86 @@ test('mirror previews both physical axes, reverses hinges and preserves the orig
   assert.equal(reflected.hingeEdge, 'right');
   assert.equal(reflected.swing, original.swing);
   assert.equal(reviewDrawingMirror({ ...design, root: { kind: 'leaf', id: 'frame', assembly: null }, alignmentGroups: [] }, 'x').kind, 'unchanged');
+});
+
+test('starter templates are valid V2 designs and each application gets independent panel and track IDs', () => {
+  const current = displayedDrawing(openSample());
+  assert.equal(new Set(BUILT_IN_DRAWING_TEMPLATES.map(item => item.templateId)).size, 3);
+  for (const template of BUILT_IN_DRAWING_TEMPLATES) {
+    assert.equal(template.templateRevision, 1);
+    const original = structuredClone(template.design);
+    const first = reviewDrawingTemplate(current, template);
+    assert.equal(first.kind, 'ready');
+    assert.equal(first.needsConfirmation, true);
+    assert.deepEqual(first.commit.design.extent, original.extent);
+    assert.notEqual(first.commit.design.extent, template.design.extent);
+    assert.equal(first.commit.design.kind, original.kind);
+    const used = new Set([...sectionElementIds(current.root), ...sectionElementIds(original.root)]);
+    const firstIds = sectionElementIds(first.commit.design.root);
+    assert.ok(firstIds.every(id => !used.has(id)));
+    const second = reviewDrawingTemplate(first.commit.design, template);
+    assert.equal(second.kind, 'ready');
+    const secondIds = sectionElementIds(second.commit.design.root);
+    assert.ok(secondIds.every(id => !firstIds.includes(id) && !used.has(id)));
+    assert.deepEqual(template.design, original);
+
+    const assembly = second.commit.design.root.assembly;
+    assert.equal(assembly.kind, original.root.assembly.kind);
+    if (assembly.kind === 'sliding') {
+      assert.deepEqual(assembly.panels.map(item => item.panel.trackId), assembly.tracks.map(track => track.id));
+      assert.deepEqual(assembly.panels.map(item => item.panel.direction), ['positive', 'negative']);
+    }
+  }
+});
+
+test('a cloned template remaps linked dividers and preserves their exact geometry and locks', () => {
+  const current = displayedDrawing(openSample());
+  const source = linkedDesign();
+  source.root.children[0].fixedSpan = { y: 70_000_000 };
+  const original = structuredClone(source);
+  const template = { ...BUILT_IN_DRAWING_TEMPLATES[0], design: source };
+  const review = reviewDrawingTemplate(current, template);
+  assert.equal(review.kind, 'ready');
+  const result = review.commit.design;
+  const group = result.alignmentGroups[0];
+  assert.notEqual(group.id, source.alignmentGroups[0].id);
+  assert.deepEqual(group.dividerIds, [result.root.children[0].dividers[0].id, result.root.children[1].children[1].dividers[0].id]);
+  assert.deepEqual(group.dividerIds.map(id => review.geometry.dividers.find(item => item.id === id).coordinateTicks), [80_000_000, 80_000_000]);
+  assert.deepEqual(result.root.children[0].fixedSpan, source.root.children[0].fixedSpan);
+  assert.notEqual(result.root.children[0].fixedSpan, source.root.children[0].fixedSpan);
+  assert.deepEqual(source, original);
+});
+
+test('applying templates preserves undo, refuses stale plans, and confirms a change to a blank frame size', () => {
+  const template = BUILT_IN_DRAWING_TEMPLATES.find(item => item.templateId === 'hinged-door');
+  const empty = { ...template.design, root: { kind: 'leaf', id: 'empty', assembly: null } };
+  assert.equal(reviewDrawingTemplate(empty, template).needsConfirmation, false);
+  const resized = { ...empty, extent: { ...empty.extent, widthTicks: 91_000_000 } };
+  assert.equal(reviewDrawingTemplate(resized, template).needsConfirmation, true);
+
+  const initial = openSample();
+  const design = displayedDrawing(initial);
+  const prepared = reviewDrawingTemplate(design, template);
+  assert.equal(prepared.kind, 'ready');
+  assert.equal(displayedDrawing(initial), design);
+  const active = changeDrawingDrag(initial, { kind: 'begin', dividerId: 'h1' });
+  assert.equal(applyDrawingTemplate(active, prepared.commit), active);
+  const applied = applyDrawingTemplate(initial, prepared.commit);
+  assert.equal(applied.history.snapshots.length, 2);
+  assert.equal(displayedDrawing(applied), prepared.commit.design);
+  const undone = changeDrawingHistory(applied, 'undo');
+  assert.equal(displayedDrawing(undone), design);
+  assert.equal(displayedDrawing(changeDrawingHistory(undone, 'redo')), prepared.commit.design);
+  const stale = applyDrawingTemplate(applied, prepared.commit);
+  assert.equal(stale.history, applied.history);
+  assert.match(stale.message.text, /اتغيّر المخطّط/);
+});
+
+test('templates with invalid geometry or reused IDs cannot be prepared', () => {
+  const current = displayedDrawing(openSample());
+  const template = BUILT_IN_DRAWING_TEMPLATES[0];
+  const broken = { ...template, design: { ...template.design, extent: { widthTicks: 0, heightTicks: 0 } } };
+  assert.equal(reviewDrawingTemplate(current, broken).kind, 'rejected');
+  assert.equal(reviewDrawingTemplate(current, template, () => current.root.id).kind, 'rejected');
+  assert.equal(reviewDrawingTemplate(current, template, () => 'repeated-id').kind, 'rejected');
 });

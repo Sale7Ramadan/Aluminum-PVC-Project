@@ -14,7 +14,8 @@ import type { DesignV2, Id, LeafSection } from '../../drawing-engine/model/desig
 import { findSection } from '../../drawing-engine/model/section-tree';
 import { readLayout } from '../../drawing-engine/serialization/layout-codec';
 import {
-  applyDrawingAlignment, applyDrawingAssembly, applyDrawingFullSpan, applyDrawingRemoval, applyDrawingSplit, applyDrawingTransform,
+  applyDrawingAlignment, applyDrawingAssembly, applyDrawingFullSpan, applyDrawingRemoval, applyDrawingSplit,
+  applyDrawingTemplate, applyDrawingTransform,
   changeDrawingDimension, changeDrawingDimensions, changeDrawingDrag, changeDrawingHistory, changeDrawingSpanLock, createDrawingEditSession,
   displayedDrawing, displayedSnapGuide, drawingHistoryAvailability,
 } from './drawing-edit-session';
@@ -38,6 +39,8 @@ import { DrawingSvg } from './drawing-svg';
 import type { DrawingMeasurementTarget } from './drawing-svg-view-model';
 import { DrawingTransformControls } from './drawing-transform-controls';
 import type { DrawingTransformCommit, DrawingTransformOperation } from './drawing-transform';
+import { DrawingTemplateControls } from './drawing-template-controls';
+import type { DrawingTemplateCommit } from './drawing-template-edit';
 
 const leaf = (id: string): LeafSection => ({ id, kind: 'leaf', assembly: null });
 
@@ -191,7 +194,8 @@ type SampleId = keyof typeof samples;
 @Component({
   imports: [
     DrawingSvg, DrawingProperties, DrawingSplitControls, DrawingFullSpanControls,
-    DrawingAlignmentControls, DrawingDividerRemovalControls, DrawingAssemblyControls, DrawingTransformControls, Modal,
+    DrawingAlignmentControls, DrawingDividerRemovalControls, DrawingAssemblyControls, DrawingTransformControls,
+    DrawingTemplateControls, Modal,
   ],
   host: {
     '(document:click)': 'clearOutside($event)',
@@ -206,7 +210,7 @@ type SampleId = keyof typeof samples;
         <p>المشاهدة من الداخل</p>
       </div>
       <div class="sample-choice">
-        <label for="drawing-sample">التصميم التجريبي</label>
+        <label for="drawing-sample">عينة التجربة</label>
         <select id="drawing-sample" class="select" [value]="selected()" (change)="chooseSample($event)">
           @for (sample of sampleOptions; track sample.id) {
             <option [value]="sample.id">{{ sample.label }}</option>
@@ -227,6 +231,8 @@ type SampleId = keyof typeof samples;
         [attr.title]="canCopy() ? null : 'قسّم المخطّط لخانتين حتى تقدر تنسخ بينهن'" (click)="openTransform('copy')">نسخ قسم</button>
       <button #mirrorButton type="button" class="btn btn-sm btn-outline" [disabled]="editingBlocked()"
         (click)="openTransform('mirror')">عكس المخطّط</button>
+      <button #templatesButton type="button" class="btn btn-sm btn-outline" aria-haspopup="dialog" data-drawing-templates
+        [disabled]="editingBlocked()" (click)="openTemplates()">قوالب البداية</button>
     </div>
     <div class="drawing-feedback" role="status" [class.feedback-error]="feedback()?.kind === 'error'">
       {{ feedback()?.text ?? (snapGuide() ? 'التقاط محاذاة مؤقت.' : '') }}
@@ -265,6 +271,10 @@ type SampleId = keyof typeof samples;
       <workshop-drawing-transform-controls data-drawing-edit [operation]="tool" [design]="sample.design"
         [geometry]="sample.geometry" [initialSource]="copySource()"
         (confirmed)="confirmTransform($event)" (cancelled)="closeTool()"/>
+    }
+    @if (tool === 'template') {
+      <workshop-drawing-template-controls data-drawing-edit [design]="sample.design"
+        (confirmed)="confirmTemplate($event)" (cancelled)="closeTool()"/>
     }
     @if (tool === 'dimension') {
       @if (measurementRequest(); as request) {
@@ -322,8 +332,11 @@ export class DrawingPreview {
   private readonly fullSpanButton = viewChild<ElementRef<HTMLButtonElement>>('fullSpanButton');
   private readonly copyButton = viewChild<ElementRef<HTMLButtonElement>>('copyButton');
   private readonly mirrorButton = viewChild<ElementRef<HTMLButtonElement>>('mirrorButton');
+  private readonly templatesButton = viewChild<ElementRef<HTMLButtonElement>>('templatesButton');
   protected readonly selection = signal<DrawingSelection | null>(null);
-  protected readonly activeTool = signal<'split' | 'fullSpan' | 'alignment' | 'removal' | 'assembly' | 'dimension' | DrawingTransformOperation | null>(null);
+  protected readonly activeTool = signal<
+    'split' | 'fullSpan' | 'alignment' | 'removal' | 'assembly' | 'dimension' | 'template' | DrawingTransformOperation | null
+  >(null);
   protected readonly measurementRequest = signal<DrawingMeasurementTarget | null>(null);
   protected readonly copySource = computed(() => {
     const target = this.selection();
@@ -411,6 +424,10 @@ export class DrawingPreview {
     if (!this.editingBlocked() && (operation === 'mirror' || this.canCopy())) this.activeTool.set(operation);
   }
 
+  protected openTemplates(): void {
+    if (!this.editingBlocked()) this.activeTool.set('template');
+  }
+
   protected confirmSplit(preview: DrawingSplitPreview): void {
     const before = this.session();
     const after = applyDrawingSplit(before, preview);
@@ -457,6 +474,17 @@ export class DrawingPreview {
     this.closeTool();
   }
 
+  protected confirmTemplate(preview: DrawingTemplateCommit): void {
+    if (this.activeTool() !== 'template') return;
+    const before = this.session();
+    const after = applyDrawingTemplate(before, preview);
+    this.session.set(after);
+    if (after.history !== before.history) {
+      this.changeSelection({ kind: 'frame', id: preview.design.root.id });
+    }
+    this.closeTool();
+  }
+
   protected closeTool(): void {
     const tool = this.activeTool();
     const measurement = this.measurementRequest();
@@ -470,6 +498,7 @@ export class DrawingPreview {
       else if (tool === 'split') this.splitButton()?.nativeElement.focus();
       else if (tool === 'copy') this.copyButton()?.nativeElement.focus();
       else if (tool === 'mirror') this.mirrorButton()?.nativeElement.focus();
+      else if (tool === 'template') this.templatesButton()?.nativeElement.focus();
       else if (tool === 'dimension' && measurement) this.svg()?.focusMeasurement(measurement.key);
     }, { injector: this.injector });
   }

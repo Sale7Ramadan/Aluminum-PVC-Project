@@ -19,6 +19,7 @@ import type { DrawingSpanLockEdit } from './drawing-span-lock';
 import type { DrawingFullSpanCommit } from './drawing-full-span';
 import type { DrawingSplitPreview } from './drawing-split';
 import type { DrawingTransformCommit } from './drawing-transform';
+import type { DrawingTemplateCommit } from './drawing-template-edit';
 
 export interface DrawingDragPreview {
   readonly kind: 'preview';
@@ -116,6 +117,11 @@ export function applyDrawingAssembly(session: DrawingEditSession, preview: Drawi
 export function applyDrawingTransform(session: DrawingEditSession, preview: DrawingTransformCommit): DrawingEditSession {
   const message = preview.operation === 'copy' ? 'تم نسخ القسم إلى الخانة المحدّدة.' : 'تم عكس المخطّط.';
   return applyPreparedDrawing(session, preview, message, 'اتغيّر المخطّط. افتح الأداة من جديد وراجع المعاينة.');
+}
+
+export function applyDrawingTemplate(session: DrawingEditSession, preview: DrawingTemplateCommit): DrawingEditSession {
+  return applyPreparedDrawing(session, preview, 'تم تطبيق قالب البداية.',
+    'اتغيّر المخطّط. افتح قوالب البداية من جديد وراجع المعاينة.');
 }
 
 function applyPreparedDrawing(
