@@ -31,7 +31,12 @@
     <section class="surface" aria-labelledby="item-list">
       <div class="surface-header">
         <h2 id="item-list">القطع <small>{{ record.items.length }}</small></h2>
-        <button class="btn btn-primary" (click)="editItem.set('new')"><workshop-icon name="plus"/> إضافة قطعة</button>
+        <div class="row-actions">
+          <a class="btn btn-primary" [routerLink]="['/projects', project.id, 'drawing', 'new']">
+            <workshop-icon name="window"/> تصميم جديد
+          </a>
+          <button class="btn btn-outline" (click)="editItem.set('new')"><workshop-icon name="plus"/> إضافة قطعة</button>
+        </div>
       </div>
       @if (record.items.length) {
         <div class="table-scroll">

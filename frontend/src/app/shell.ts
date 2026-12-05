@@ -4,7 +4,15 @@ import { Icon } from './icon';
 
 @Component({
   selector: 'app-root',
+  imports: [RouterOutlet],
+  template: '<router-outlet/>',
+})
+export class AppRoot {}
+
+@Component({
+  selector: 'workshop-shell',
   imports: [RouterLink, RouterLinkActive, RouterOutlet, Icon],
+  styles: ':host { display: block; }',
   template: `
     <a class="skip" href="#main-content">انتقل إلى المحتوى</a>
     <div class="shell">
