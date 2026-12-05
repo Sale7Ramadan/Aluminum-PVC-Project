@@ -13,6 +13,10 @@ export type LinkDividersResult =
   | { readonly kind: 'applied'; readonly design: DesignV2 }
   | { readonly kind: 'rejected'; readonly error: DesignError };
 
+export function linksMultipleDividers(group: AlignmentGroup): boolean {
+  return group.dividerIds.length > 1;
+}
+
 /** Aligns independent dividers to a fixed reference and creates a manual group. */
 export function linkDividers(design: DesignV2, command: LinkDividersCommand): LinkDividersResult {
   try {
@@ -25,13 +29,14 @@ export function linkDividers(design: DesignV2, command: LinkDividersCommand): Li
 
     const byId = new Map(geometry.dividers.map(divider => [divider.id, divider]));
     const anchor = byId.get(anchorDividerId);
+    const selectedGroups = design.alignmentGroups.filter(group => group.dividerIds.some(id => members.has(id)));
     if (!anchor || dividerIds.some(id => byId.get(id)?.axis !== anchor.axis) ||
-        design.alignmentGroups.some(group => group.dividerIds.some(id => members.has(id)))) {
+        selectedGroups.some(linksMultipleDividers)) {
       throw new DesignError('INVALID_ALIGNMENT', groupId);
     }
 
     const group: AlignmentGroup = { id: groupId, axis: anchor.axis, source: 'manual', dividerIds: [...dividerIds] };
-    const alignmentGroups = [...design.alignmentGroups, group];
+    const alignmentGroups = [...design.alignmentGroups.filter(item => !selectedGroups.includes(item)), group];
     const result = dividerIds.every(id => byId.get(id)!.coordinateTicks === anchor.coordinateTicks)
       ? { ...design, alignmentGroups }
       : solveLayout(design, {

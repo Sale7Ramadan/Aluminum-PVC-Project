@@ -4,6 +4,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import type { DividerGeometry, LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
 import type { DesignV2, Id, Ticks } from '../../drawing-engine/model/design-v2';
+import { linksMultipleDividers } from '../../drawing-engine/operations/link-dividers';
 import { Modal } from '../modal';
 import { drawingAlignmentOptions, reviewDrawingLink, reviewDrawingUnlink } from './drawing-alignment';
 import type { DrawingAlignmentCommit } from './drawing-alignment';
@@ -157,9 +158,8 @@ export class DrawingAlignmentControls {
     const plan = this.review();
     if (!group || plan?.kind !== 'ready') return undefined;
     const remaining = plan.commit.design.alignmentGroups.find(next => next.id === group.id);
-    if (!remaining) return 'بعد الفكّ، المجموعة بتنحل وكل قواطعها بتصير مستقلة.';
-    return remaining.dividerIds.length === 1
-      ? 'بيضل عضو واحد بمجموعة القاطع كامل المدى.'
+    return !remaining || !linksMultipleDividers(remaining)
+      ? 'بعد الفكّ، كل قاطع رح يتحرّك لحاله.'
       : 'القواطع الباقية بتضل مرتبطة ببعض.';
   });
 
@@ -172,7 +172,7 @@ export class DrawingAlignmentControls {
     const commit = plan?.kind === 'ready' ? plan.commit : undefined;
     const original = this.geometry().dividers;
     const group = this.options()?.group;
-    const remaining = commit?.design.alignmentGroups.find(item => item.id === group?.id);
+    const remaining = commit?.design.alignmentGroups.find(item => item.id === group?.id && linksMultipleDividers(item));
     const members = new Set(group ? (commit ? remaining?.dividerIds : group.dividerIds) : this.selected());
     const moved = new Set(commit?.changes.map(change => change.id));
     for (const id of moved) members.add(id);

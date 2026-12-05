@@ -881,6 +881,26 @@ test('link rejects different axes, missing dividers, and existing membership', (
   }
 });
 
+test('link replaces the selected single-member records and preserves unrelated full spans', () => {
+  const design = unlinkedDividerDesign();
+  const unrelated = { id: 'unrelated-span', axis: 'x', source: 'fullSpan', dividerIds: ['row-start'] };
+  design.alignmentGroups = [
+    { id: 'top-span', axis: 'x', source: 'fullSpan', dividerIds: ['top-divider'] },
+    { id: 'bottom-span', axis: 'x', source: 'fullSpan', dividerIds: ['bottom-divider'] },
+    unrelated,
+  ];
+  const snapshot = JSON.stringify(design);
+  const linked = linkDividers(design, linkCommand);
+  assert.equal(linked.kind, 'applied');
+  assert.deepEqual(linked.design.alignmentGroups, [
+    unrelated, { id: linkCommand.groupId, axis: 'x', source: 'manual', dividerIds: linkCommand.dividerIds },
+  ]);
+  const { dividers } = readDesign(linked.design).geometry;
+  assert.deepEqual(dividers.filter(divider => linkCommand.dividerIds.includes(divider.id))
+    .map(divider => divider.coordinateTicks), [70_000_000, 70_000_000]);
+  assert.equal(JSON.stringify(design), snapshot);
+});
+
 test('link leaves the original geometry and groups intact when movement or validation fails', () => {
   const design = unlinkedDividerDesign();
   const bottom = design.root.children[1].children[1];

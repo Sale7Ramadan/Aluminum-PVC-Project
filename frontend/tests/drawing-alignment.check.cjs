@@ -99,6 +99,32 @@ test('unlinking preserves two remaining manual members or a single full-span mem
   assert.deepEqual(unlink(one, 'cut-0').commit.design.alignmentGroups, []);
 });
 
+test('a remaining full-span member can move alone and link with the detached divider in one reversible step', () => {
+  const full = workshopWindow([80_000_000, 80_000_000]);
+  full.alignmentGroups = [{ id: 'full', axis: 'x', source: 'fullSpan', dividerIds: ['cut-0', 'cut-1'] }];
+  const detached = applyDrawingAlignment(createDrawingEditSession(full), unlink(full, 'cut-1').commit);
+  const independent = move(detached, 'cut-1', '110');
+  const before = displayedDrawing(independent);
+  assert.equal(coords(before)['cut-0'], 80_000_000);
+  assert.equal(coords(before)['cut-1'], 110_000_000);
+
+  for (const [anchor, candidate] of [['cut-0', 'cut-1'], ['cut-1', 'cut-0']]) {
+    const options = drawingAlignmentOptions(before, validateDesign(before), anchor);
+    assert.equal(options.group, undefined);
+    assert.deepEqual(options.candidates.map(divider => divider.id), [candidate]);
+  }
+
+  const linked = applyDrawingAlignment(independent, link(before, 'cut-1', ['cut-0']).commit);
+  const after = displayedDrawing(linked);
+  assert.equal(linked.history.snapshots.length, independent.history.snapshots.length + 1);
+  assert.deepEqual(after.alignmentGroups, [{ id: 'alignment-1', axis: 'x', source: 'manual', dividerIds: ['cut-1', 'cut-0'] }]);
+  assert.equal(coords(after)['cut-0'], 110_000_000);
+  assert.deepEqual(coords(displayedDrawing(move(linked, 'cut-0', '120'))), { ...coords(after), 'cut-0': 120_000_000, 'cut-1': 120_000_000 });
+  const undone = changeDrawingHistory(linked, 'undo');
+  assert.equal(displayedDrawing(undone), before);
+  assert.equal(displayedDrawing(changeDrawingHistory(undone, 'redo')), after);
+});
+
 test('incompatible axes and locked dimensions reject the link and old previews cannot be applied', () => {
   const locked = workshopWindow();
   locked.root.children[1].children[0].fixedSpan = { x: 110_000_000 };
