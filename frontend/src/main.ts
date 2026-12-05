@@ -6,14 +6,22 @@ import { provideRouter, withInMemoryScrolling } from '@angular/router';
 import type { ProjectDrawing } from './app/drawing-editor/project-drawing';
 import { AppRoot, Shell } from './app/shell';
 
+const projectDrawingRoute = {
+  loadComponent: () => import('./app/drawing-editor/project-drawing').then(m => m.ProjectDrawing),
+  canDeactivate: [(editor: ProjectDrawing) => editor.confirmLeave()],
+};
+
 bootstrapApplication(AppRoot, {
   providers: [
     provideHttpClient(),
     provideRouter([
       {
         path: 'projects/:id/drawing/new', title: 'تصميم جديد | مِقياس',
-        loadComponent: () => import('./app/drawing-editor/project-drawing').then(m => m.ProjectDrawing),
-        canDeactivate: [(editor: ProjectDrawing) => editor.confirmLeave()],
+        ...projectDrawingRoute,
+      },
+      {
+        path: 'projects/:id/drawing/:itemId', title: 'تعديل الرسم | مِقياس',
+        ...projectDrawingRoute,
       },
       {
         path: '', component: Shell, children: [
