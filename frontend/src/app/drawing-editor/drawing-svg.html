@@ -39,7 +39,7 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
       <span class="measurement-hint">اضغط على رقم القياس، أو حدّد قاطع ليظهر موضعه</span>
     </div>
   }
-  <div class="drawing-viewport" [class.pan-mode]="panMode()" [class.view-moving]="viewMoving()"
+  <div #surface class="drawing-viewport" [class.pan-mode]="panMode()" [class.view-moving]="viewMoving()"
       (pointerdown)="pointerDown($event)" (pointermove)="pointerMove($event)" (pointerup)="pointerUp($event)"
       (pointercancel)="pointerInterrupted($event)" (lostpointercapture)="pointerInterrupted($event)"
       (pointerleave)="clearHover()" (click)="selectAt($event)">
@@ -97,6 +97,11 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
       }
       <rect class="frame-inner-edge" [attr.x]="frame.x" [attr.y]="frame.y"
         [attr.width]="frame.width" [attr.height]="frame.height"/>
+      @for (section of assemblyDropSections(); track section.id) {
+        <rect class="assembly-drop-highlight" [class.drop-target]="assemblyDropTarget() === section.id"
+          [attr.data-assembly-drop-section]="section.id" aria-hidden="true" vector-effect="non-scaling-stroke"
+          [attr.x]="section.x" [attr.y]="section.y" [attr.width]="section.width" [attr.height]="section.height"/>
+      }
       @if (snapLine(); as guide) {
         <line class="drawing-snap-guide" [attr.data-snap-guide]="guide.id" aria-hidden="true"
           [attr.x1]="guide.x1" [attr.y1]="guide.y1" [attr.x2]="guide.x2" [attr.y2]="guide.y2"/>

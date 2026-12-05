@@ -2,6 +2,9 @@
 // Purpose: Prepare assemblies and validate adding, editing, replacing, or removing them.
 
 import type { Bounds, LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
+import { deriveLayout } from '../../drawing-engine/geometry/derive-layout';
+import { deriveOpeningLayout } from '../../drawing-engine/geometry/derive-opening-layout';
+import { TICKS_PER_CM } from '../../drawing-engine/geometry/units';
 import type { Assembly, HingedSash, SwingPanel } from '../../drawing-engine/model/assemblies';
 import type { DesignV2, Id, Ticks } from '../../drawing-engine/model/design-v2';
 import { findSection, sectionElementIds } from '../../drawing-engine/model/section-tree';
@@ -35,6 +38,20 @@ export function prepareDrawingAssemblyPreset(
   if (preset.kind !== 'sliding') return preset;
   const draft = startSlidingDraft(widthTicks);
   return draft.panels.length === 2 ? { kind: 'sliding', draft } : undefined;
+}
+
+export function drawingAssemblyThumbnail(preset: DrawingAssemblyPresetConfiguration) {
+  const id = 'thumbnail-frame';
+  const design: DesignV2 = {
+    schemaVersion: 2, unit: 'mm', kind: 'window',
+    extent: { widthTicks: 160 * TICKS_PER_CM, heightTicks: 100 * TICKS_PER_CM },
+    root: { kind: 'leaf', id, assembly: null }, alignmentGroups: [],
+  };
+  const geometry = deriveLayout(design);
+  const configuration = prepareDrawingAssemblyPreset(preset, design.extent.widthTicks);
+  if (!configuration) return undefined;
+  const review = reviewDrawingAssembly(design, geometry, id, configuration, 'preset');
+  return review.kind === 'ready' ? { geometry, openings: deriveOpeningLayout(review.commit.design.root, geometry) } : undefined;
 }
 
 export interface DrawingAssemblyCommit {
