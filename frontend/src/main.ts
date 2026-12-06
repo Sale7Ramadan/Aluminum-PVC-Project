@@ -3,12 +3,15 @@
 import { bootstrapApplication } from '@angular/platform-browser';
 import { provideHttpClient } from '@angular/common/http';
 import { provideRouter, withInMemoryScrolling } from '@angular/router';
+import type { CanDeactivateFn } from '@angular/router';
 import type { ProjectDrawing } from './app/drawing-editor/project-drawing';
 import { AppRoot, Shell } from './app/shell';
 
+const confirmDrawingLeave: CanDeactivateFn<ProjectDrawing> = (editor, _route, _current, next) => editor.confirmLeave(next.url);
+
 const projectDrawingRoute = {
   loadComponent: () => import('./app/drawing-editor/project-drawing').then(m => m.ProjectDrawing),
-  canDeactivate: [(editor: ProjectDrawing) => editor.confirmLeave()],
+  canDeactivate: [confirmDrawingLeave],
 };
 
 bootstrapApplication(AppRoot, {

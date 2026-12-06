@@ -1,14 +1,15 @@
-// الهدف: فتح رسم المشروع واستعادة مسودته وحفظ التعديلات المعتمدة على المتصفّح.
-// Purpose: Open a project drawing, restore its draft, and persist committed edits in the browser.
+// الهدف: فتح رسم المشروع وحفظ مسودته على المتصفّح وتأكيد المغادرة بعد التعديل.
+// Purpose: Open the project drawing, save its browser draft, and confirm leaving after an edit.
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import type { WritableSignal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { catchError, map, of, startWith, switchMap } from 'rxjs';
+import { catchError, map, Observable, of, startWith, switchMap } from 'rxjs';
 import { apiError, WorkshopApi } from '../api';
 import { Icon } from '../icon';
+import { Modal } from '../modal';
 import type { ProjectDetails } from '../models';
 import { validateDesign } from '../../drawing-engine/constraints/validate-design';
 import { TICKS_PER_CM } from '../../drawing-engine/geometry/units';
@@ -33,6 +34,13 @@ interface DraftSession {
   readonly status: WritableSignal<DraftStatus>;
   pending?: Promise<void>;
   copyId?: string;
+}
+
+interface DrawingLeavePrompt {
+  readonly draft: DraftSession;
+  readonly respond: (leave: boolean) => void;
+  readonly saving: WritableSignal<boolean>;
+  readonly failed: WritableSignal<boolean>;
 }
 
 type ProjectDrawingState =
@@ -90,7 +98,7 @@ async function openProjectDrawing(
 }
 
 @Component({
-  imports: [DrawingWorkspace, Icon, RouterLink],
+  imports: [DrawingWorkspace, Icon, Modal, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(window:beforeunload)': 'warnBeforeUnload($event)' },
   template: `
@@ -146,6 +154,31 @@ async function openProjectDrawing(
         <p class="alert alert-error" role="alert">{{ drawing.message }}</p>
       }
     </main>
+    @if (leavePrompt(); as prompt) {
+      <workshop-modal class="draft-leave-dialog" title="حفظ المسودة قبل الخروج" titleId="drawing-draft-leave-title"
+        [busy]="prompt.saving()" (closed)="prompt.respond(false)">
+        <p>بدك تغادر محرّر الرسم؟ تعديلاتك رح تنحفظ كمسودة على هالمتصفّح، وبتقدر تكمّلها من قائمة القطع.</p>
+        @if (prompt.failed() || prompt.draft.status() === 'conflict') {
+          <p class="alert alert-error draft-leave-error" role="alert">
+            @if (prompt.draft.status() === 'conflict') {
+              تغيّرت المسودة بتبويب تاني. اختار «متابعة التعديل» لتحفظ شغلك بنسخة مستقلة.
+            } @else {
+              تعذّر حفظ آخر التعديلات. فيك تعيد المحاولة أو ترجع تكمّل على الرسم.
+            }
+          </p>
+        }
+        <div class="modal-action">
+          <button type="button" class="btn btn-outline" autofocus [disabled]="prompt.saving()"
+            (click)="prompt.respond(false)">متابعة التعديل</button>
+          <button type="button" class="btn btn-primary" [disabled]="prompt.saving() || prompt.draft.status() === 'conflict'"
+            (click)="saveAndLeave(prompt)">{{ prompt.saving() ? 'جارٍ حفظ المسودة…' : 'حفظ المسودة والخروج' }}</button>
+        </div>
+        @if (prompt.failed() || prompt.draft.status() === 'conflict') {
+          <button type="button" class="btn btn-ghost danger-action draft-leave-discard" [disabled]="prompt.saving()"
+            (click)="prompt.respond(true)">الخروج دون حفظ آخر التعديلات</button>
+        }
+      </workshop-modal>
+    }
   `,
   styles: `
     .draft-notice {
@@ -166,11 +199,14 @@ async function openProjectDrawing(
       background: #fff8e6;
       color: #62420b;
     }
+    .draft-leave-error { margin-block-start: 0.85rem; }
+    .draft-leave-discard { display: block; margin-block-start: 0.35rem; margin-inline-start: auto; }
   `,
 })
 export class ProjectDrawing {
   private readonly api = inject(WorkshopApi);
   private readonly workspace = viewChild(DrawingWorkspace);
+  protected readonly leavePrompt = signal<DrawingLeavePrompt | null>(null);
 
   protected readonly state = toSignal(inject(ActivatedRoute).paramMap.pipe(
     switchMap(params => {
@@ -210,12 +246,45 @@ export class ProjectDrawing {
     });
   }
 
-  async confirmLeave(): Promise<boolean> {
+  confirmLeave(nextUrl: string): boolean | Observable<boolean> {
     const drawing = this.state();
     const design = this.workspace()?.committedDesign();
     if (drawing.kind !== 'ready' || !design) return true;
-    await this.queueSave(drawing.draft, design);
-    return !this.hasUnsavedChanges() || window.confirm('في تعديلات على التصميم ما انحفظت. هل تريد مغادرة صفحة الرسم؟');
+    const { draft } = drawing;
+    const unsaved = this.hasUnsavedChanges();
+    if (!unsaved && (design === drawing.layout.design ||
+        (draft.copyId && nextUrl === `/projects/${draft.projectId}/drawing/drafts/${draft.copyId}`))) return true;
+
+    return new Observable<boolean>(subscriber => {
+      const prompt: DrawingLeavePrompt = {
+        draft, saving: signal(false), failed: signal(false),
+        respond: leave => {
+          subscriber.next(leave);
+          subscriber.complete();
+        },
+      };
+      this.leavePrompt.set(prompt);
+      return () => {
+        if (this.leavePrompt() === prompt) this.leavePrompt.set(null);
+      };
+    });
+  }
+
+  protected async saveAndLeave(prompt: DrawingLeavePrompt): Promise<void> {
+    const design = this.workspace()?.committedDesign();
+    if (!design || prompt.saving()) return;
+    if (!this.hasUnsavedChanges()) {
+      prompt.respond(true);
+      return;
+    }
+
+    prompt.saving.set(true);
+    prompt.failed.set(false);
+    await this.queueSave(prompt.draft, design, true);
+    if (this.leavePrompt() !== prompt) return;
+    prompt.saving.set(false);
+    if (this.hasUnsavedChanges()) prompt.failed.set(true);
+    else prompt.respond(true);
   }
 
   protected warnBeforeUnload(event: BeforeUnloadEvent): void {

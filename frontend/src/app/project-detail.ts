@@ -17,6 +17,35 @@ import { ProjectForm } from './project-form';
 @Component({
   imports: [CurrencyPipe, DatePipe, RouterLink, Icon, ItemEditor, Modal, PaymentForm, ProjectForm],
   templateUrl: './project-detail.html',
+  styles: `
+    .drawing-draft-row > td {
+      background: #edf8f7;
+      border-block-color: #d3ebe8;
+    }
+    .drawing-draft-row > td:first-child { border-inline-start: 4px solid #11746b; }
+    .drawing-draft-name { display: flex; align-items: center; gap: 0.55rem; }
+    .drawing-draft-icon {
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      width: 2rem;
+      height: 2rem;
+      border-radius: 0.5rem;
+      background: #cdece8;
+      color: #125852;
+    }
+    .btn.drawing-draft-resume {
+      gap: 0.4rem;
+      white-space: nowrap;
+      border-color: #11685f;
+      background: #11685f;
+      color: white;
+    }
+    .btn.drawing-draft-resume:hover {
+      border-color: #0e514a;
+      background: #0e514a;
+    }
+  `,
 })
 export class ProjectDetail {
   private readonly api = inject(WorkshopApi);

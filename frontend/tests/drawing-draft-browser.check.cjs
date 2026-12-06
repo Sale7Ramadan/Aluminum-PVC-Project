@@ -1,5 +1,5 @@
-// الهدف: اختبار حفظ مسودة حقيقية في المتصفّح واستعادتها وحماية تعديلات التبويبات.
-// Purpose: Exercise real browser draft storage, recovery, and protection against cross-tab overwrites.
+// الهدف: اختبار الحفظ والاسترجاع وتأكيد المغادرة وتمييز المسودة في قائمة القطع.
+// Purpose: Exercise draft storage, recovery, navigation confirmation, and draft row presentation.
 
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -104,6 +104,9 @@ const frameWidth = '[data-drawing-measure="frame-width"]';
 const widthInput = '#drawing-inline-measurement-width';
 const modalApply = 'dialog[open] .modal-action button';
 const draftLinks = 'a[href*="/drawing/drafts/"]';
+const leaveDialog = '.draft-leave-dialog dialog[open]';
+const confirmLeave = leaveDialog + ' .btn-primary';
+const stayInEditor = leaveDialog + ' .btn-outline';
 
 async function expectWidth(page, width) {
   await waitFor(() => page.evaluate((selector, value) =>
@@ -145,14 +148,21 @@ async function verifyDrafts(browser, origin) {
   await editor.click('button[aria-keyshortcuts*="Control+Shift+Z"]');
   await expectWidth(editor, 123.45);
   await expectNotice(editor, 'المسودة محفوظة');
+  await editor.click('main .back-link');
+  await waitFor(async () => (await editor.text(leaveDialog))?.includes('تعديلاتك رح تنحفظ كمسودة'), 'save and leave confirmation');
+  assert.equal(await editor.evaluate(() => location.href), draftUrl);
+  await editor.click(stayInEditor);
+  await waitFor(() => editor.evaluate(selector => !document.querySelector(selector), leaveDialog), 'confirmation closed');
+  assert.equal(await editor.evaluate(() => location.href), draftUrl);
+  await expectWidth(editor, 123.45);
 
   await editWidth(secondTab, 131.23);
   await expectNotice(secondTab, 'تغيّرت المسودة بتبويب ثاني');
   await secondTab.click('.draft-notice button');
   await expectNotice(secondTab, 'انحفظت نسخة مستقلة');
   await secondTab.click('.draft-notice a');
+  await waitFor(() => secondTab.evaluate(source => location.href !== source, draftUrl), 'independent draft route');
   await expectWidth(secondTab, 131.23);
-  assert.notEqual(await secondTab.evaluate(() => location.href), draftUrl);
   await editor.send('Page.reload');
   await expectWidth(editor, 123.45);
   await expectNotice(editor, 'المسودة محفوظة');
@@ -172,22 +182,30 @@ async function verifyDrafts(browser, origin) {
   });
   await editWidth(editor, 160.01);
   await expectNotice(editor, 'تعذّر حفظ التعديلات');
-  await editor.evaluate(() => {
-    window.confirm = () => { window.draftLeaveWarned = true; return false; };
-  });
   await editor.click('main .back-link');
-  await waitFor(() => editor.evaluate(() => window.draftLeaveWarned), 'unsaved leave confirmation');
+  await editor.click(confirmLeave);
+  await waitFor(async () => (await editor.text(leaveDialog + ' [role="alert"]'))?.includes('تعذّر حفظ آخر التعديلات'), 'save failure in leave confirmation');
   assert.equal(await editor.evaluate(() => location.href), draftUrl);
   await editor.evaluate(() => { indexedDB.open = window.originalDraftOpen; });
-  await editor.click('.draft-notice button');
-  await expectNotice(editor, 'المسودة محفوظة');
-  await editor.click('main .back-link');
+  await editor.click(confirmLeave);
   await waitFor(() => editor.evaluate(selector => document.querySelectorAll(selector).length === 2, draftLinks), 'both draft links');
+  assert.ok(await editor.evaluate(() => {
+    const draftCell = document.querySelector('.drawing-draft-row td');
+    const approvedCell = document.querySelector('tbody tr:not(.drawing-draft-row) td');
+    return getComputedStyle(draftCell).backgroundColor !== getComputedStyle(approvedCell).backgroundColor &&
+      getComputedStyle(draftCell).borderInlineStartWidth === '4px' &&
+      !!document.querySelector('.drawing-draft-icon svg') && !!document.querySelector('.drawing-draft-resume svg');
+  }), 'draft rows are visually distinct');
+  await editor.click('a[href="' + new URL(draftUrl).pathname + '"]');
+  await expectWidth(editor, 160.01);
+  await editor.click('main .back-link');
+  await waitFor(() => editor.evaluate(selector => document.querySelectorAll(selector).length === 2, draftLinks), 'untouched draft closes without a prompt');
   await editor.click('a[href$="/drawing/1"]');
   await expectWidth(editor, 125);
   await editWidth(editor, 129.87);
   await expectNotice(editor, 'المسودة محفوظة');
   await editor.click('main .back-link');
+  await editor.click(confirmLeave);
   await waitFor(() => editor.evaluate(selector => document.querySelectorAll(selector).length === 3, draftLinks), 'item draft and new drafts');
   assert.match(await editor.text('.detail-metrics'), /\$95\.00/);
   assert.match(await editor.text('tbody tr'), /125 × 200/);
@@ -217,7 +235,7 @@ async function main() {
     }, 'Chrome port');
     browser = await connect(debugPort);
     await verifyDrafts(browser, 'http://127.0.0.1:' + server.address().port);
-    console.log('Passed browser draft save, undo/redo, reload, API outage, conflict, retry, and project isolation.');
+    console.log('Passed browser draft save, recovery, exit confirmation, failed-save retry, draft styling, and project isolation.');
   } finally {
     browser?.close();
     if (chrome && chrome.exitCode === null && chrome.pid) {
