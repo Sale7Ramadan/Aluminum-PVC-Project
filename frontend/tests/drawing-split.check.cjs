@@ -6,6 +6,7 @@ const { test } = require('node:test');
 const reference = require('../../tests/fixtures/drawing-engine/v2-partial-divider.json');
 const { validateDesign } = require('../dist/drawing-viewer/drawing-engine/constraints/validate-design.js');
 const { findSection } = require('../dist/drawing-viewer/drawing-engine/model/section-tree.js');
+const { splitSection } = require('../dist/drawing-viewer/drawing-engine/operations/split-section.js');
 const { parseDrawingSplitCount, planDrawingSplit } = require('../dist/drawing-viewer/app/drawing-editor/drawing-split.js');
 const {
   applyDrawingSplit, changeDrawingDimension, changeDrawingDrag, changeDrawingHistory,
@@ -60,6 +61,60 @@ test('configured leaf requires a decision and keeps the original sash in the cho
   assert.notEqual(split.children[0].id, 'split-1');
   assert.equal(split.children[1].assembly.panels[0].endTicks, 70_000_000);
   assert.equal(original.assembly.panels[0].endTicks, 140_000_000);
+});
+
+test('an exact partial cut keeps its physical position, leaves other cells intact, and can be moved after one undoable insertion', () => {
+  const design = structuredClone(reference.design);
+  findSection(design.root, 'right-top').section.assembly = null;
+  findSection(design.root, 'right-bottom').section.assembly = null;
+  const initial = createDrawingEditSession(design);
+  for (const [sectionId, axis, offsetTicks, coordinateTicks] of [
+    ['right-top', 'x', 20_000_001, 90_000_001],
+    ['right-bottom', 'y', 16_000_001, 56_000_001],
+  ]) {
+    const preview = planDrawingSplit(design, sectionId, axis, { offsetTicks });
+    assert.equal(preview.kind, 'ready');
+    assert.equal(preview.dividerIds.length, 1);
+    assert.equal(preview.design.alignmentGroups, design.alignmentGroups);
+    assert.equal(findSection(preview.design.root, 'left').section, findSection(design.root, 'left').section);
+    const dividerId = preview.dividerIds[0];
+    const readCut = value => validateDesign(value).dividers.find(item => item.id === dividerId);
+    assert.equal(readCut(preview.design).coordinateTicks, coordinateTicks);
+    const applied = applyDrawingSplit(initial, preview);
+    assert.equal(applied.history.snapshots.length, 2);
+    const next = changeDrawingDimension(applied, {
+      target: { kind: 'divider', id: dividerId }, field: 'position', text: axis === 'x' ? '95.125001' : '60.125001',
+    });
+    assert.equal(readCut(displayedDrawing(next)).coordinateTicks, axis === 'x' ? 95_125_001 : 60_125_001);
+    const undone = changeDrawingHistory(applied, 'undo');
+    assert.equal(displayedDrawing(undone), design);
+    assert.equal(displayedDrawing(changeDrawingHistory(undone, 'redo')), preview.design);
+  }
+});
+
+test('an exact partial cut rejects the boundaries before asking about an assembly and binds confirmation to the position', () => {
+  const design = structuredClone(reference.design);
+  for (const offsetTicks of [-1, 0, 0.5, 140_000_000, 140_000_001]) {
+    assert.match(planDrawingSplit(design, 'left', 'y', { offsetTicks }).message, /حافتَي الخانة/);
+  }
+  const offsetTicks = 35_000_001;
+  assert.equal(planDrawingSplit(design, 'left', 'y', { offsetTicks }).kind, 'chooseAssembly');
+  const keep = planDrawingSplit(design, 'left', 'y', { offsetTicks }, 1);
+  assert.equal(keep.kind, 'ready');
+  assert.equal(keep.panes[1].bounds.topTicks, offsetTicks);
+  const children = findSection(keep.design.root, 'left').section.children;
+  assert.equal(children[0].assembly, null);
+  assert.equal(children[1].assembly.id, findSection(design.root, 'left').section.assembly.id);
+  const command = {
+    sectionId: 'left', axis: 'y', count: 2, offsetTicks, dividerIds: ['exact-cut'],
+    childIds: ['exact-first', 'exact-second'], keepAssemblyIn: 'exact-second',
+  };
+  const pending = splitSection(design, command);
+  assert.equal(pending.kind, 'confirmationRequired');
+  assert.equal(splitSection(design, { ...command, offsetTicks: offsetTicks + 1, planId: pending.planId }).error.code, 'STALE_CONFIRMATION');
+  assert.equal(splitSection(design, {
+    ...command, count: 3, dividerIds: ['exact-cut', 'another-cut'], childIds: [...command.childIds, 'third'],
+  }).error.code, 'INVALID_DIVIDER');
 });
 
 test('cancel leaves the source untouched and undo restores a removed assembly with its original IDs', () => {

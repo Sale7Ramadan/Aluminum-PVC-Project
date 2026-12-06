@@ -1,13 +1,13 @@
 // الهدف: اختيار نطاق القاطع ورؤية أجزائه الحالية والجديدة قبل اعتماد الإضافة.
 // Purpose: Select a full-span scope and preview existing and new segments before applying.
 
-import { ChangeDetectionStrategy, Component, computed, input, linkedSignal, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, linkedSignal, output } from '@angular/core';
 import { Modal } from '../modal';
 import { spanOn } from '../../drawing-engine/geometry/derive-layout';
 import type { LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
 import type { Axis, DesignV2, Id } from '../../drawing-engine/model/design-v2';
 import { drawingFullSpanScopes, reviewDrawingFullSpan } from './drawing-full-span';
-import type { DrawingFullSpanCommit, FullSpanAssemblyChoice } from './drawing-full-span';
+import type { DrawingFullSpanCommit, DrawingFullSpanPlacement, FullSpanAssemblyChoice } from './drawing-full-span';
 import { centimetres } from './drawing-measure-input';
 
 @Component({
@@ -123,19 +123,28 @@ export class DrawingFullSpanControls {
   readonly design = input.required<DesignV2>();
   readonly geometry = input.required<LayoutGeometry>();
   readonly initialScope = input<Id>();
+  readonly initialPlacement = input<DrawingFullSpanPlacement>();
   readonly confirmed = output<DrawingFullSpanCommit>();
   readonly cancelled = output<void>();
 
   protected readonly scopes = computed(() => drawingFullSpanScopes(this.design(), this.geometry()));
   protected readonly names = computed(() => new Map(this.scopes().map(({ id, name }) => [id, name])));
-  protected readonly scopeId = linkedSignal(() => this.initialScope() ?? this.design().root.id);
-  protected readonly axis = signal<Axis>('x');
+  protected readonly scopeId = linkedSignal(() => this.initialPlacement()?.scopeId ?? this.initialScope() ?? this.design().root.id);
+  protected readonly axis = linkedSignal<Axis>(() => this.initialPlacement()?.axis ?? 'x');
   private readonly scope = computed(() => this.scopes().find(scope => scope.id === this.scopeId()));
   protected readonly offsetText = linkedSignal(() => {
     const scope = this.scope();
-    return scope ? centimetres(Math.floor(spanOn(scope.bounds, this.axis()) / 2), true) : '';
+    if (!scope) return '';
+    const axis = this.axis();
+    const placement = this.initialPlacement();
+    if (placement?.scopeId === scope.id && placement.axis === axis) {
+      const originTicks = axis === 'x' ? scope.bounds.leftTicks : scope.bounds.topTicks;
+      return centimetres(placement.atTicks - originTicks, true);
+    }
+    return centimetres(Math.floor(spanOn(scope.bounds, axis) / 2), true);
   });
   protected readonly choices = linkedSignal(() => {
+    this.initialPlacement();
     this.scopeId();
     this.axis();
     this.offsetText();

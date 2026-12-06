@@ -5,12 +5,17 @@ import { deriveLayout } from '../../drawing-engine/geometry/derive-layout';
 import type { Bounds, SectionGeometry } from '../../drawing-engine/geometry/derive-layout';
 import type { DesignErrorCode } from '../../drawing-engine/model/design-error';
 import { MAX_SECTIONS } from '../../drawing-engine/model/design-v2';
-import type { Axis, DesignV2, Id } from '../../drawing-engine/model/design-v2';
+import type { Axis, DesignV2, Id, Ticks } from '../../drawing-engine/model/design-v2';
 import { findSection, sectionElementIds } from '../../drawing-engine/model/section-tree';
 import { splitSection } from '../../drawing-engine/operations/split-section';
 import type { SplitSectionCommand } from '../../drawing-engine/operations/split-section';
 
 export type DrawingSplitAssemblyChoice = 'remove' | number;
+
+export interface DrawingPartialDividerPlacement {
+  readonly axis: Axis;
+  readonly offsetTicks: Ticks;
+}
 
 export interface DrawingSplitPreview {
   readonly kind: 'ready';
@@ -18,6 +23,7 @@ export interface DrawingSplitPreview {
   readonly design: DesignV2;
   readonly bounds: Bounds;
   readonly panes: readonly SectionGeometry[];
+  readonly dividerIds: readonly Id[];
   readonly keepAssemblyIn?: Id | null;
 }
 
@@ -34,10 +40,12 @@ export function parseDrawingSplitCount(text: string): number {
 }
 
 export function planDrawingSplit(
-  design: DesignV2, sectionId: Id, axis: Axis, count: number, choice?: DrawingSplitAssemblyChoice,
+  design: DesignV2, sectionId: Id, axis: Axis,
+  division: number | Pick<DrawingPartialDividerPlacement, 'offsetTicks'>, choice?: DrawingSplitAssemblyChoice,
 ): DrawingSplitResult {
   const leaf = findSection(design.root, sectionId)?.section;
   if (leaf?.kind !== 'leaf') return rejected('INVALID_SPLIT_TARGET');
+  const count = typeof division === 'number' ? division : 2;
   if (!Number.isSafeInteger(count) || count < 2) return rejected('INVALID_SPLIT_COUNT');
   if (count > MAX_SECTIONS) return rejected('LIMIT_EXCEEDED');
 
@@ -57,6 +65,7 @@ export function planDrawingSplit(
   const keepAssemblyIn = leaf.assembly ? (choice === 'remove' ? null : childIds[choice ?? -1]) : undefined;
   const command: SplitSectionCommand = {
     sectionId, axis, count, childIds, dividerIds,
+    ...(typeof division === 'number' ? {} : { offsetTicks: division.offsetTicks }),
     ...(keepAssemblyIn !== undefined ? { keepAssemblyIn } : {}),
   };
   let result = splitSection(design, command);
@@ -72,7 +81,7 @@ export function planDrawingSplit(
   const bounds = sections.find(section => section.id === sectionId)!.bounds;
   const children = new Set(childIds);
   return {
-    kind: 'ready', base: design, design: result.design, bounds, keepAssemblyIn,
+    kind: 'ready', base: design, design: result.design, bounds, dividerIds, keepAssemblyIn,
     panes: sections.filter(section => children.has(section.id)),
   };
 }
@@ -83,10 +92,12 @@ function rejected(code?: DesignErrorCode): Extract<DrawingSplitResult, { kind: '
       return { kind: 'rejected', message: 'اختار خانة من الرسم لتقسّمها.' };
     case 'INVALID_SPLIT_COUNT':
       return { kind: 'rejected', message: 'اكتب عدداً صحيحاً من 2 وفوق يناسب قياس الخانة.' };
+    case 'INVALID_DIVIDER':
+      return { kind: 'rejected', message: 'حطّ القاطع بين حافتَي الخانة.' };
     case 'LIMIT_EXCEEDED':
       return { kind: 'rejected', message: 'هالتقسيم بيتجاوز الحد المسموح للمخطط. جرّب عدداً أصغر أو خانة بتقسيمات أقل.' };
     case 'INVALID_ASSEMBLY':
-      return { kind: 'rejected', message: 'التجميعة ما بتناسب قياس الخانة الجديدة. جرّب عدداً أقل أو اختار إزالة التجميعة.' };
+      return { kind: 'rejected', message: 'التجميعة ما بتناسب قياس الخانة الجديدة. جرّب خياراً آخر للاحتفاظ فيها أو اختار إزالتها.' };
     default:
       return { kind: 'rejected', message: 'تعذّر تقسيم الخانة بهالخيارات. جرّب تغيير الاتجاه أو العدد.' };
   }
