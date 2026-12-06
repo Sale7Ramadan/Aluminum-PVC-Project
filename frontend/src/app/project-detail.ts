@@ -1,9 +1,11 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
-import { Component, DestroyRef, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { finalize, forkJoin, map } from 'rxjs';
+import { catchError, finalize, forkJoin, from, map, of, startWith, switchMap } from 'rxjs';
 import { apiError, WorkshopApi } from './api';
+import { listDrawingDrafts } from './drawing-editor/persistence/drawing-draft-store';
+import type { DrawingDraftSummary } from './drawing-editor/persistence/drawing-draft-store';
 import { Icon } from './icon';
 import { ItemEditor } from './item-editor';
 import { statusLabels } from './labels';
@@ -22,6 +24,22 @@ export class ProjectDetail {
   private readonly route = inject(ActivatedRoute);
   readonly statusNames = statusLabels;
   readonly data = signal<ProjectDetails | null>(null);
+  private readonly localDrafts = toSignal(this.route.paramMap.pipe(
+    switchMap(params => {
+      const projectId = Number(params.get('id'));
+      return from(listDrawingDrafts(projectId)).pipe(
+        catchError(() => of(null)),
+        startWith([] as DrawingDraftSummary[]),
+      );
+    }),
+  ));
+  protected readonly draftReadFailed = computed(() => this.localDrafts() === null);
+  protected readonly draftRows = computed(() => {
+    const names = new Map(this.data()?.items.map(item => [item.id, item.itemName]));
+    return (this.localDrafts() ?? []).map(draft => ({
+      ...draft, itemName: draft.itemId === null ? null : names.get(draft.itemId) ?? 'قطعة محذوفة',
+    }));
+  });
   readonly customers = signal<Customer[]>([]);
   readonly materials = signal<Material[]>([]);
   readonly loading = signal(true);
