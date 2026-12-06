@@ -202,15 +202,33 @@ async function verifyDrafts(browser, origin) {
   await waitFor(() => editor.evaluate(selector => document.querySelectorAll(selector).length === 2, draftLinks), 'untouched draft closes without a prompt');
   await editor.click('a[href$="/drawing/1"]');
   await expectWidth(editor, 125);
+  assert.match(await editor.text('main h1'), /مسودة تعديل رسم باب الورشة/);
   await editWidth(editor, 129.87);
   await expectNotice(editor, 'المسودة محفوظة');
+  assert.equal(await editor.text('.save-draft'), 'حفظ المسودة');
+  await editor.click('.save-draft');
+  await expectNotice(editor, 'تم حفظ المسودة');
   await editor.click('main .back-link');
-  await editor.click(confirmLeave);
   await waitFor(() => editor.evaluate(selector => document.querySelectorAll(selector).length === 3, draftLinks), 'item draft and new drafts');
   assert.match(await editor.text('.detail-metrics'), /\$95\.00/);
   assert.match(await editor.text('tbody tr'), /125 × 200/);
+  assert.equal(await editor.evaluate(() => document.querySelectorAll('.drawing-draft-row').length), 2);
+  assert.match(await editor.text('tbody tr .attached-draft'), /استئناف التعديل/);
+  assert.equal(await editor.evaluate(() => !!document.querySelector('a[href$="/drawing/1"]')), false);
+
+  await editor.click('a[href$="/drawing/1/approved"]');
+  await waitFor(async () => (await editor.text('main h1'))?.includes('الرسم المعتمد'), 'approved drawing heading');
+  assert.match(await editor.text('.draft-notice'), /125 × 200/);
+  assert.match(await editor.text('.approved-drawing .drawing-dimension text'), /125 سم/);
+  assert.equal(await editor.evaluate(() => !!document.querySelector('workshop-drawing-workspace, .save-draft')), false);
+  await editor.click('main .back-link');
   await editor.click('a[href$="/drawing/drafts/item-1"]');
   await expectWidth(editor, 129.87);
+  assert.match(await editor.text('main h1'), /مسودة تعديل رسم باب الورشة/);
+  await editWidth(editor, 130.12);
+  await editor.click('main .back-link');
+  await editor.click(stayInEditor);
+  await expectWidth(editor, 130.12);
 
   const otherProject = await openPage(browser, origin + '/projects/43');
   await otherProject.click('a[href$="/drawing/1"]');
@@ -235,7 +253,7 @@ async function main() {
     }, 'Chrome port');
     browser = await connect(debugPort);
     await verifyDrafts(browser, 'http://127.0.0.1:' + server.address().port);
-    console.log('Passed browser draft save, recovery, exit confirmation, failed-save retry, draft styling, and project isolation.');
+    console.log('Passed browser draft recovery, manual and exit save, approved drawing isolation, and view grouping.');
   } finally {
     browser?.close();
     if (chrome && chrome.exitCode === null && chrome.pid) {

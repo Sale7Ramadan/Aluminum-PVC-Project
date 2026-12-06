@@ -1,5 +1,5 @@
-// الهدف: فتح رسم المشروع وحفظ مسودته على المتصفّح وتأكيد المغادرة بعد التعديل.
-// Purpose: Open the project drawing, save its browser draft, and confirm leaving after an edit.
+// الهدف: عرض الرسم المعتمد وتحرير مسودة منفصلة مع حفظها على المتصفّح.
+// Purpose: Show the approved drawing and edit and save a separate browser draft.
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, effect, inject, signal, untracked, viewChild } from '@angular/core';
@@ -12,11 +12,13 @@ import { Icon } from '../icon';
 import { Modal } from '../modal';
 import type { ProjectDetails } from '../models';
 import { validateDesign } from '../../drawing-engine/constraints/validate-design';
+import { deriveOpeningLayout } from '../../drawing-engine/geometry/derive-opening-layout';
 import { TICKS_PER_CM } from '../../drawing-engine/geometry/units';
 import { DesignError } from '../../drawing-engine/model/design-error';
 import type { DesignV2 } from '../../drawing-engine/model/design-v2';
 import { readItemDrawing } from '../../drawing-engine/serialization/legacy-item-drawing';
 import { readLayout } from '../../drawing-engine/serialization/layout-codec';
+import { DrawingSvg } from './drawing-svg';
 import { DrawingWorkspace } from './drawing-workspace';
 import {
   createDrawingDraftId, DrawingDraftConflict, isDrawingDraftId, readDrawingDraft, writeDrawingDraft,
@@ -30,7 +32,9 @@ interface DraftSession {
   draftId: string;
   revision: number;
   saved: DesignV2;
-  latest: DesignV2;
+  readonly latest: WritableSignal<DesignV2>;
+  // The last snapshot explicitly saved in this editor session, or the opening snapshot.
+  readonly confirmed: WritableSignal<DesignV2>;
   readonly status: WritableSignal<DraftStatus>;
   pending?: Promise<void>;
   copyId?: string;
@@ -46,6 +50,8 @@ interface DrawingLeavePrompt {
 type ProjectDrawingState =
   | { kind: 'loading' }
   | { kind: 'ready'; projectTitle?: string; layout: ReturnType<typeof createInitialLayout>; draft: DraftSession; itemName?: string }
+  | { kind: 'approved'; projectId: number; projectTitle: string; item: ProjectDetails['items'][number];
+      geometry: ReturnType<typeof readItemDrawing>['geometry']; openings: ReturnType<typeof deriveOpeningLayout> }
   | { kind: 'error'; message: string; projectId?: number };
 
 function createInitialLayout() {
@@ -58,6 +64,26 @@ function createInitialLayout() {
     alignmentGroups: [],
   };
   return { design, geometry: validateDesign(design) };
+}
+
+function itemDrawingError(error: DesignError): string {
+  return error.code === 'LIMIT_EXCEEDED'
+    ? 'تقسيمات هالقطعة أكثر من سعة محرّر الرسم. ارجع للمشروع واضغط على اسم القطعة لتعدّلها بالمحرّر الحالي.'
+    : 'تعذّر فتح رسم القطعة. ارجع للمشروع واضغط على اسمها لمراجعة تقسيماتها.';
+}
+
+function openApprovedDrawing({ project, items }: ProjectDetails, itemId: number): ProjectDrawingState {
+  const projectId = project.id;
+  const item = items.find(candidate => candidate.id === itemId);
+  if (!item) return { kind: 'error', projectId, message: 'ما لقينا القطعة ضمن المشروع.' };
+  try {
+    const { design, geometry } = readItemDrawing(JSON.stringify(item.layoutJson), item);
+    return { kind: 'approved', projectId, projectTitle: project.title, item, geometry,
+      openings: deriveOpeningLayout(design.root, geometry) };
+  } catch (error) {
+    if (!(error instanceof DesignError)) throw error;
+    return { kind: 'error', projectId, message: itemDrawingError(error) };
+  }
 }
 
 async function openProjectDrawing(
@@ -83,22 +109,19 @@ async function openProjectDrawing(
       kind: 'ready', projectTitle: project?.project.title, layout, itemName: item?.itemName,
       draft: {
         projectId, itemId, draftId, revision: stored?.revision ?? 0,
-        saved: layout.design, latest: layout.design,
+        saved: layout.design, latest: signal(layout.design), confirmed: signal(layout.design),
         status: signal<DraftStatus>(stored ? 'saved' : stored === null ? 'unavailable' : 'empty'),
       },
     };
   } catch (error) {
     if (!(error instanceof DesignError)) throw error;
     if (stored) return { kind: 'error', projectId, message: 'تعذّر قراءة المسودة المحفوظة على هالمتصفّح.' };
-    const message = error.code === 'LIMIT_EXCEEDED'
-      ? 'تقسيمات هالقطعة أكثر من سعة محرّر الرسم. ارجع للمشروع واضغط على اسم القطعة لتعدّلها بالمحرّر الحالي.'
-      : 'تعذّر فتح رسم القطعة. ارجع للمشروع واضغط على اسمها لمراجعة تقسيماتها.';
-    return { kind: 'error', projectId, message };
+    return { kind: 'error', projectId, message: itemDrawingError(error) };
   }
 }
 
 @Component({
-  imports: [DrawingWorkspace, Icon, Modal, RouterLink],
+  imports: [DrawingSvg, DrawingWorkspace, Icon, Modal, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(window:beforeunload)': 'warnBeforeUnload($event)' },
   template: `
@@ -106,16 +129,22 @@ async function openProjectDrawing(
       @let drawing = state();
       @if (drawing.kind === 'ready') {
         @let draft = drawing.draft;
+        @let status = draft.status();
         <a class="back-link" [routerLink]="['/projects', draft.projectId]">
           <workshop-icon class="back-arrow" name="arrow"/> رجوع للمشروع
         </a>
         <header class="page-heading">
           <div>
-            <h1>{{ drawing.itemName ? 'تعديل رسم ' + drawing.itemName : draft.status() === 'empty' ? 'تصميم جديد' : 'مسودة الرسم' }}</h1>
+            <h1>{{ drawing.itemName ? 'مسودة تعديل رسم ' + drawing.itemName : draft.itemId !== null ? 'مسودة تعديل قطعة' : 'مسودة تصميم جديد' }}</h1>
             <p>{{ drawing.projectTitle ?? ('المشروع رقم ' + draft.projectId) }} · المشاهدة من الداخل</p>
           </div>
+          <button class="btn btn-primary save-draft" type="button" [disabled]="!canSaveDraft(draft)" (click)="saveDraft(draft)">
+            {{ status === 'saving' ? 'جارٍ حفظ المسودة…' : 'حفظ المسودة' }}
+          </button>
         </header>
-        @let status = draft.status();
+        @if (drawing.itemName) {
+          <p class="draft-identity">هالتعديلات تخص المسودة. الرسم المعتمد وسعر القطعة بيضلّوا محفوظين بالمشروع.</p>
+        }
         <div class="draft-notice" [class.draft-warning]="status === 'failed' || status === 'conflict' || status === 'unavailable'">
           <p role="status">
             @switch (status) {
@@ -123,6 +152,7 @@ async function openProjectDrawing(
               @case ('saving') { جارٍ حفظ المسودة على هالمتصفّح… }
               @case ('saved') {
                 @if (draft.copyId) { انحفظت نسخة مستقلة على هالمتصفّح. }
+                @else if (isDraftConfirmed(draft, drawing.layout.design)) { تم حفظ المسودة. فيك تكمّل التعديل أو ترجع للمشروع. }
                 @else { المسودة محفوظة على هالمتصفّح. }
               }
               @case ('unavailable') { تعذّر تحميل المسودة من هالمتصفّح. }
@@ -131,7 +161,7 @@ async function openProjectDrawing(
             }
           </p>
           @if (status === 'failed') {
-            <button type="button" class="btn btn-sm" (click)="retrySave(draft)">إعادة محاولة الحفظ</button>
+            <button type="button" class="btn btn-sm" (click)="saveDraft(draft)">إعادة محاولة الحفظ</button>
           }
           @if (status === 'conflict') {
             <button type="button" class="btn btn-sm" (click)="saveCopy(draft)">حفظ نسخة مستقلة</button>
@@ -141,6 +171,18 @@ async function openProjectDrawing(
           }
         </div>
         <workshop-drawing-workspace [initialLayout]="drawing.layout"/>
+      } @else if (drawing.kind === 'approved') {
+        <a class="back-link" [routerLink]="['/projects', drawing.projectId]">
+          <workshop-icon class="back-arrow" name="arrow"/> رجوع للمشروع
+        </a>
+        <header class="page-heading">
+          <div>
+            <h1>الرسم المعتمد · {{ drawing.item.itemName }}</h1>
+            <p>{{ drawing.projectTitle }} · المشاهدة من الداخل</p>
+          </div>
+        </header>
+        <p class="draft-notice">هالرسم هو النسخة المحفوظة للقطعة بالمشروع. القياسات <bdi>{{ drawing.item.widthCm }} × {{ drawing.item.heightCm }}</bdi> سم.</p>
+        <workshop-drawing-svg class="approved-drawing" [previewOnly]="true" [geometry]="drawing.geometry" [openings]="drawing.openings"/>
       } @else if (drawing.kind === 'loading') {
         <p class="plain-state" role="status">جارٍ تحميل المشروع…</p>
       } @else {
@@ -194,6 +236,9 @@ async function openProjectDrawing(
       color: #20495d;
     }
     .draft-notice p { margin: 0; }
+    .draft-identity { margin-block: -0.35rem 0.75rem; color: var(--muted); }
+    .save-draft { flex-shrink: 0; }
+    .approved-drawing { display: block; }
     .draft-warning {
       border-color: #a37219;
       background: #fff8e6;
@@ -205,10 +250,11 @@ async function openProjectDrawing(
 })
 export class ProjectDrawing {
   private readonly api = inject(WorkshopApi);
+  private readonly route = inject(ActivatedRoute);
   private readonly workspace = viewChild(DrawingWorkspace);
   protected readonly leavePrompt = signal<DrawingLeavePrompt | null>(null);
 
-  protected readonly state = toSignal(inject(ActivatedRoute).paramMap.pipe(
+  protected readonly state = toSignal(this.route.paramMap.pipe(
     switchMap(params => {
       const id = Number(params.get('id'));
       if (!Number.isSafeInteger(id) || id < 1) {
@@ -218,6 +264,13 @@ export class ProjectDrawing {
       const itemId = itemParam === null ? null : Number(itemParam);
       if (itemId !== null && (!Number.isSafeInteger(itemId) || itemId < 1)) {
         return of<ProjectDrawingState>({ kind: 'error', projectId: id, message: 'رقم القطعة غير صالح.' });
+      }
+      if (this.route.snapshot.data['approvedDrawing'] && itemId !== null) {
+        return this.api.project(id).pipe(
+          map(record => openApprovedDrawing(record, itemId)),
+          catchError((error: unknown) => of<ProjectDrawingState>({ kind: 'error', projectId: id, message: apiError(error) })),
+          startWith({ kind: 'loading' } as const),
+        );
       }
       const draftId = itemId !== null ? `item-${itemId}` : params.get('draftId');
       if (!draftId || !isDrawingDraftId(draftId)) {
@@ -252,7 +305,7 @@ export class ProjectDrawing {
     if (drawing.kind !== 'ready' || !design) return true;
     const { draft } = drawing;
     const unsaved = this.hasUnsavedChanges();
-    if (!unsaved && (design === drawing.layout.design ||
+    if (!unsaved && (design === draft.confirmed() ||
         (draft.copyId && nextUrl === `/projects/${draft.projectId}/drawing/drafts/${draft.copyId}`))) return true;
 
     return new Observable<boolean>(subscriber => {
@@ -280,10 +333,10 @@ export class ProjectDrawing {
 
     prompt.saving.set(true);
     prompt.failed.set(false);
-    await this.queueSave(prompt.draft, design, true);
+    const saved = await this.saveDraft(prompt.draft);
     if (this.leavePrompt() !== prompt) return;
     prompt.saving.set(false);
-    if (this.hasUnsavedChanges()) prompt.failed.set(true);
+    if (!saved) prompt.failed.set(true);
     else prompt.respond(true);
   }
 
@@ -293,8 +346,22 @@ export class ProjectDrawing {
     event.returnValue = true;
   }
 
-  protected retrySave(draft: DraftSession): void {
-    this.queueSave(draft, this.workspace()?.committedDesign() ?? draft.latest, true);
+  protected canSaveDraft(draft: DraftSession): boolean {
+    return draft.latest() !== draft.confirmed() && draft.status() !== 'saving' && draft.status() !== 'conflict';
+  }
+
+  protected isDraftConfirmed(draft: DraftSession, initialDesign: DesignV2): boolean {
+    const confirmed = draft.confirmed();
+    return confirmed !== initialDesign && confirmed === draft.latest();
+  }
+
+  protected async saveDraft(draft: DraftSession): Promise<boolean> {
+    const design = this.workspace()?.committedDesign();
+    if (!design) return false;
+    await this.queueSave(draft, design, true);
+    if (this.hasUnsavedChanges()) return false;
+    draft.confirmed.set(design);
+    return true;
   }
 
   protected saveCopy(draft: DraftSession): void {
@@ -302,7 +369,7 @@ export class ProjectDrawing {
     draft.copyId = draft.draftId;
     draft.revision = 0;
     draft.status.set('saving');
-    this.retrySave(draft);
+    void this.saveDraft(draft);
   }
 
   private hasUnsavedChanges(): boolean {
@@ -312,8 +379,8 @@ export class ProjectDrawing {
   }
 
   private queueSave(draft: DraftSession, design: DesignV2, retry = false): Promise<void> | undefined {
-    const changed = design !== draft.latest;
-    draft.latest = design;
+    const changed = design !== draft.latest();
+    draft.latest.set(design);
     if (draft.pending || draft.status() === 'conflict' || (!changed && !retry)) return draft.pending;
     if (design === draft.saved && !draft.copyId) {
       draft.status.set(draft.revision ? 'saved' : 'empty');
@@ -327,8 +394,8 @@ export class ProjectDrawing {
   private async flushDraft(draft: DraftSession): Promise<void> {
     try {
       // Keep only the latest pending snapshot while a transaction is in progress.
-      while (draft.latest !== draft.saved || (draft.copyId && draft.revision === 0)) {
-        const snapshot = draft.latest;
+      while (draft.latest() !== draft.saved || (draft.copyId && draft.revision === 0)) {
+        const snapshot = draft.latest();
         draft.revision = await writeDrawingDraft({ projectId: draft.projectId, draftId: draft.draftId }, draft.itemId, draft.revision, snapshot);
         draft.saved = snapshot;
       }
