@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Workshop.Business;
+using Workshop.Business.Contracts.Projects;
 
 namespace Workshop.Api.Controllers;
 
