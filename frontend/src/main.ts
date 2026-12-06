@@ -17,6 +17,13 @@ bootstrapApplication(AppRoot, {
     provideRouter([
       {
         path: 'projects/:id/drawing/new', title: 'تصميم جديد | مِقياس',
+        redirectTo: async ({ params }) => {
+          const { createDrawingDraftId } = await import('./app/drawing-editor/persistence/drawing-draft-store');
+          return `/projects/${params['id']}/drawing/drafts/${createDrawingDraftId()}`;
+        },
+      },
+      {
+        path: 'projects/:id/drawing/drafts/:draftId', title: 'مسودة رسم | مِقياس',
         ...projectDrawingRoute,
       },
       {

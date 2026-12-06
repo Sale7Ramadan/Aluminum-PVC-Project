@@ -12,7 +12,6 @@ import { deriveOpeningLayout } from '../../drawing-engine/geometry/derive-openin
 import { currentDesign } from '../../drawing-engine/history/design-history';
 import type { DesignV2, Id } from '../../drawing-engine/model/design-v2';
 import { findSection } from '../../drawing-engine/model/section-tree';
-import { snapshotKey } from '../../drawing-engine/model/snapshot';
 import {
   applyDrawingAlignment, applyDrawingAssembly, applyDrawingFullSpan, applyDrawingRemoval, applyDrawingSplit,
   applyDrawingTemplate, applyDrawingTransform,
@@ -200,11 +199,7 @@ export class DrawingWorkspace implements OnChanges {
   }>();
 
   private readonly session = linkedSignal(() => createDrawingEditSession(this.initialLayout().design));
-  private readonly initialKey = computed(() => snapshotKey(this.initialLayout().design));
-  readonly hasChanges = computed(() => {
-    const design = currentDesign(this.session().history);
-    return design !== this.initialLayout().design && snapshotKey(design) !== this.initialKey();
-  });
+  readonly committedDesign = computed(() => currentDesign(this.session().history));
   private readonly shownDesign = computed(() => displayedDrawing(this.session()));
   protected readonly drawing = computed(() => {
     const design = this.shownDesign();
