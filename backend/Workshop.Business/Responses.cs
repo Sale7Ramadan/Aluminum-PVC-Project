@@ -1,20 +1,5 @@
 namespace Workshop.Business;
 
-/// <summary>Customer contact information returned by the API.</summary>
-/// <param name="Id">Customer identifier.</param>
-/// <param name="Name">Display name.</param>
-/// <param name="Phone">Telephone number.</param>
-/// <param name="Address">Contact or installation address.</param>
-/// <param name="Notes">Workshop notes.</param>
-/// <param name="CreatedAt">UTC creation time.</param>
-public sealed record CustomerDto(
-    long Id,
-    string Name,
-    string? Phone,
-    string? Address,
-    string? Notes,
-    DateTime CreatedAt);
-
 /// <summary>A priced material in the catalog.</summary>
 /// <param name="Id">Material identifier.</param>
 /// <param name="Name">Display name.</param>
