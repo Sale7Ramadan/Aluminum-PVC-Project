@@ -5,10 +5,10 @@ import { Icon } from './icon';
   selector: 'workshop-modal',
   imports: [Icon],
   template: `
-    <dialog #dialog class="modal workshop-modal" aria-labelledby="modal-title" (cancel)="cancel($event)">
+    <dialog #dialog class="modal workshop-modal" [attr.aria-labelledby]="titleId()" (cancel)="cancel($event)">
       <div class="modal-box" [class.modal-wide]="wide()">
         <header class="modal-heading">
-          <h2 id="modal-title">{{ title() }}</h2>
+          <h2 [id]="titleId()">{{ title() }}</h2>
           <button type="button" class="btn btn-ghost icon-button" aria-label="إغلاق" [disabled]="busy()" (click)="closed.emit()">
             <workshop-icon name="close"/>
           </button>
@@ -20,6 +20,7 @@ import { Icon } from './icon';
 })
 export class Modal {
   readonly title = input.required<string>();
+  readonly titleId = input('modal-title');
   readonly wide = input(false);
   readonly busy = input(false);
   readonly closed = output<void>();

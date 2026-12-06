@@ -58,15 +58,22 @@
                 </tr>
               }
               @for (draft of draftRows(); track draft.draftId) {
-                <tr>
+                <tr class="drawing-draft-row">
                   <td>
-                    <strong>{{ draft.itemName ? 'مسودة رسم ' + draft.itemName : 'مسودة تصميم جديد' }}</strong>
-                    <small>محفوظة على هالمتصفّح · <bdi>{{ draft.updatedAt | date:'dd/MM/yyyy HH:mm:ss' }}</bdi></small>
+                    <div class="drawing-draft-name">
+                      <span class="drawing-draft-icon" aria-hidden="true"><workshop-icon name="edit"/></span>
+                      <div>
+                        <strong>{{ draft.itemName ? 'مسودة رسم ' + draft.itemName : 'مسودة تصميم جديد' }}</strong>
+                        <small>محفوظة على هالمتصفّح · <bdi>{{ draft.updatedAt | date:'dd/MM/yyyy HH:mm:ss' }}</bdi></small>
+                      </div>
+                    </div>
                   </td>
                   <td aria-label="العدد غير محدّد">—</td><td aria-label="لم تُسعّر">—</td>
                   <td>
                     <div class="row-actions">
-                      <a class="btn btn-ghost" [routerLink]="['/projects', project.id, 'drawing', 'drafts', draft.draftId]">استئناف المسودة</a>
+                      <a class="btn drawing-draft-resume" [routerLink]="['/projects', project.id, 'drawing', 'drafts', draft.draftId]">
+                        استئناف المسودة <workshop-icon name="arrow"/>
+                      </a>
                     </div>
                   </td>
                 </tr>
