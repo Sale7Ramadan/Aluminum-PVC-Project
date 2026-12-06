@@ -9,6 +9,7 @@
 @if (data(); as record) {
   @let project = record.project;
   @let totals = project.totals;
+  @let drafts = draftGroups();
   <header class="page-heading detail-heading">
     <div>
       <div class="detail-title"><h1>{{ project.title }}</h1><span class="badge" [attr.data-status]="project.status">{{ statusNames[project.status] }}</span></div>
@@ -39,31 +40,48 @@
         </div>
       </div>
       @if (draftReadFailed()) { <p class="plain-state" role="status">تعذّر تحميل المسودات من هالمتصفّح.</p> }
-      @if (record.items.length || draftRows().length) {
+      @if (record.items.length || drafts.standalone.length) {
         <div class="table-scroll">
           <table class="table workshop-table">
             <thead><tr><th scope="col">القطعة</th><th scope="col">العدد</th><th scope="col">السعر الإجمالي</th><th scope="col">الإجراءات</th></tr></thead>
             <tbody>
               @for (item of record.items; track item.id) {
+                @let itemDrafts = drafts.byItem.get(item.id) ?? [];
                 <tr>
-                  <td><button class="row-link" (click)="editItem.set(item)">{{ item.itemName }}</button><small><bdi>{{ item.widthCm }} × {{ item.heightCm }}</bdi> سم</small></td>
+                  <td>
+                    <button class="row-link" (click)="editItem.set(item)">{{ item.itemName }}</button>
+                    <small><bdi>{{ item.widthCm }} × {{ item.heightCm }}</bdi> سم</small>
+                    @for (draft of itemDrafts; track draft.draftId) {
+                      <div class="attached-draft">
+                        <a class="btn btn-sm drawing-draft-resume" [routerLink]="['/projects', project.id, 'drawing', 'drafts', draft.draftId]"
+                          [attr.aria-label]="'استئناف مسودة تعديل ' + item.itemName" [attr.aria-describedby]="'draft-date-' + draft.draftId">
+                          <workshop-icon name="edit"/> استئناف التعديل
+                        </a>
+                        <small [id]="'draft-date-' + draft.draftId">مسودة تعديل · <bdi>{{ draft.updatedAt | date:'dd/MM/yyyy HH:mm:ss' }}</bdi></small>
+                      </div>
+                    }
+                  </td>
                   <td>{{ item.quantity }}</td><td><bdi>{{ item.lineFinalPrice | currency:'USD' }}</bdi></td>
                   <td>
                     <div class="row-actions">
-                      <a class="btn btn-ghost" [routerLink]="['/projects', project.id, 'drawing', item.id]"
-                        [attr.aria-label]="'تعديل رسم ' + item.itemName">تعديل الرسم</a>
+                      <a class="btn btn-ghost" [routerLink]="['/projects', project.id, 'drawing', item.id, 'approved']"
+                        [attr.aria-label]="'عرض الرسم المعتمد للقطعة ' + item.itemName">عرض الرسم المعتمد</a>
+                      @if (itemDrafts.length === 0) {
+                        <a class="btn btn-ghost" [routerLink]="['/projects', project.id, 'drawing', item.id]"
+                          [attr.aria-label]="'تعديل رسم ' + item.itemName">تعديل الرسم</a>
+                      }
                       <button class="btn btn-ghost danger-action" [attr.aria-label]="'حذف ' + item.itemName" (click)="confirmRemoval('item', item.id, item.itemName)">حذف</button>
                     </div>
                   </td>
                 </tr>
               }
-              @for (draft of draftRows(); track draft.draftId) {
+              @for (draft of drafts.standalone; track draft.draftId) {
                 <tr class="drawing-draft-row">
                   <td>
                     <div class="drawing-draft-name">
                       <span class="drawing-draft-icon" aria-hidden="true"><workshop-icon name="edit"/></span>
                       <div>
-                        <strong>{{ draft.itemName ? 'مسودة رسم ' + draft.itemName : 'مسودة تصميم جديد' }}</strong>
+                        <strong>{{ draft.itemId === null ? 'مسودة تصميم جديد' : 'مسودة تعديل لقطعة محذوفة' }}</strong>
                         <small>محفوظة على هالمتصفّح · <bdi>{{ draft.updatedAt | date:'dd/MM/yyyy HH:mm:ss' }}</bdi></small>
                       </div>
                     </div>

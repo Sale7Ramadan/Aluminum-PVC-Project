@@ -30,7 +30,12 @@ bootstrapApplication(AppRoot, {
         ...projectDrawingRoute,
       },
       {
-        path: 'projects/:id/drawing/:itemId', title: 'تعديل الرسم | مِقياس',
+        path: 'projects/:id/drawing/:itemId/approved', title: 'الرسم المعتمد | مِقياس',
+        data: { approvedDrawing: true },
+        ...projectDrawingRoute,
+      },
+      {
+        path: 'projects/:id/drawing/:itemId', title: 'مسودة تعديل الرسم | مِقياس',
         ...projectDrawingRoute,
       },
       {

@@ -23,6 +23,18 @@ import { ProjectForm } from './project-form';
       border-block-color: #d3ebe8;
     }
     .drawing-draft-row > td:first-child { border-inline-start: 4px solid #11746b; }
+    .attached-draft {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.3rem 0.6rem;
+      width: fit-content;
+      margin-block-start: 0.5rem;
+      padding: 0.3rem 0.55rem;
+      border-inline-start: 4px solid #11746b;
+      border-radius: 0.45rem;
+      background: #edf8f7;
+    }
     .drawing-draft-name { display: flex; align-items: center; gap: 0.55rem; }
     .drawing-draft-icon {
       display: grid;
@@ -63,11 +75,20 @@ export class ProjectDetail {
     }),
   ));
   protected readonly draftReadFailed = computed(() => this.localDrafts() === null);
-  protected readonly draftRows = computed(() => {
-    const names = new Map(this.data()?.items.map(item => [item.id, item.itemName]));
-    return (this.localDrafts() ?? []).map(draft => ({
-      ...draft, itemName: draft.itemId === null ? null : names.get(draft.itemId) ?? 'قطعة محذوفة',
-    }));
+  protected readonly draftGroups = computed(() => {
+    const itemIds = new Set(this.data()?.items.map(item => item.id));
+    const byItem = new Map<number, DrawingDraftSummary[]>();
+    const standalone: DrawingDraftSummary[] = [];
+    for (const draft of this.localDrafts() ?? []) {
+      if (draft.itemId === null || !itemIds.has(draft.itemId)) {
+        standalone.push(draft);
+        continue;
+      }
+      const drafts = byItem.get(draft.itemId);
+      if (drafts) drafts.push(draft);
+      else byItem.set(draft.itemId, [draft]);
+    }
+    return { byItem, standalone };
   });
   readonly customers = signal<Customer[]>([]);
   readonly materials = signal<Material[]>([]);
