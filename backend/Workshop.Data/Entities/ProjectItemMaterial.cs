@@ -1,3 +1,6 @@
+// الهدف: استهلاك مادة القطعة ولقطات أسعارها.
+// Purpose: An item's material consumption and price snapshots.
+
 namespace Workshop.Data;
 
 /// <summary>A material's consumption and price snapshots for an entire item line.</summary>
@@ -29,23 +32,4 @@ public sealed class ProjectItemMaterial
 
     /// <summary>Base selling amount across all copies using the captured price.</summary>
     public decimal SubtotalSell { get; set; }
-}
-
-/// <summary>A payment credited to a project in its primary currency.</summary>
-public sealed class Payment
-{
-    /// <summary>Payment identifier.</summary>
-    public long Id { get; set; }
-
-    /// <summary>Project credited with the payment.</summary>
-    public long ProjectId { get; set; }
-
-    /// <summary>Positive amount in USD.</summary>
-    public decimal Amount { get; set; }
-
-    /// <summary>Calendar date entered by the workshop.</summary>
-    public DateOnly PaymentDate { get; set; }
-
-    /// <summary>Optional payment reference or note.</summary>
-    public string? Note { get; set; }
 }
