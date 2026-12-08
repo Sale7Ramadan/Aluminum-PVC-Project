@@ -1,16 +1,16 @@
-// الهدف: عرض الرسم المعتمد وتحرير مسودة منفصلة مع حفظها على المتصفّح.
-// Purpose: Show the approved drawing and edit and save a separate browser draft.
+// الهدف: عرض الرسم المعتمد وتحرير مسودات V2 وحفظها على الخادم مع نسخة استرداد محلية.
+// Purpose: Show the approved drawing and edit V2 drafts with server saves and local recovery.
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import type { WritableSignal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { catchError, map, Observable, of, startWith, switchMap } from 'rxjs';
+import { catchError, combineLatest, firstValueFrom, map, Observable, of, startWith, Subject, switchMap } from 'rxjs';
 import { apiError, WorkshopApi } from '../api';
 import { Icon } from '../icon';
 import { Modal } from '../modal';
-import type { ProjectDetails } from '../models';
+import type { ProjectDetails, SavedDrawingDraft } from '../models';
 import { validateDesign } from '../../drawing-engine/constraints/validate-design';
 import { deriveOpeningLayout } from '../../drawing-engine/geometry/derive-opening-layout';
 import { TICKS_PER_CM } from '../../drawing-engine/geometry/units';
@@ -21,7 +21,8 @@ import { readLayout } from '../../drawing-engine/serialization/layout-codec';
 import { DrawingSvg } from './drawing-svg';
 import { DrawingWorkspace } from './drawing-workspace';
 import {
-  createDrawingDraftId, DrawingDraftConflict, isDrawingDraftId, readDrawingDraft, writeDrawingDraft,
+  createDrawingDraftId, DrawingDraftConflict, isDrawingDraftId, markDrawingDraftUploaded,
+  readDrawingDraft, sameDrawingDesign, writeDrawingDraft,
 } from './persistence/drawing-draft-store';
 
 type DraftStatus = 'empty' | 'saving' | 'saved' | 'unavailable' | 'failed' | 'conflict';
@@ -30,7 +31,13 @@ interface DraftSession {
   readonly projectId: number;
   readonly itemId: number | null;
   draftId: string;
+  localId: string;
   revision: number;
+  serverRevision?: number;
+  readonly savingOnServer: WritableSignal<boolean>;
+  readonly serverDesign: WritableSignal<DesignV2 | null>;
+  readonly serverError: WritableSignal<string>;
+  readonly serverConflict: WritableSignal<boolean>;
   saved: DesignV2;
   readonly latest: WritableSignal<DesignV2>;
   // The last snapshot explicitly saved in this editor session, or the opening snapshot.
@@ -87,30 +94,46 @@ function openApprovedDrawing({ project, items }: ProjectDetails, itemId: number)
 }
 
 async function openProjectDrawing(
-  projectId: number, project: ProjectDetails | null, routeItemId: number | null, draftId: string, loadError?: string,
+  projectId: number, project: ProjectDetails | null, routeItemId: number | null, draftId: string,
+  remote: SavedDrawingDraft | undefined, source: 'local' | 'server' | null, loadError?: string,
 ): Promise<ProjectDrawingState> {
   const stored = await readDrawingDraft({ projectId, draftId }).catch(() => null);
-  if (!project && !stored) {
+  if (source === 'server' && !remote) {
+    return { kind: 'error', projectId, message: loadError ?? 'المسودة غير موجودة على الخادم.' };
+  }
+  if (source === 'local' && !stored) {
+    return { kind: 'error', projectId, message: 'تعذّر فتح نسخة المسودة على هالمتصفّح.' };
+  }
+  if (!project && !stored && !remote) {
     const message = stored === null ? 'تعذّر تحميل المشروع وقراءة المسودة من هالمتصفّح.'
       : loadError ?? 'تعذّر تحميل المشروع.';
     return { kind: 'error', projectId, message };
   }
-  const itemId = stored ? stored.itemId : routeItemId;
+  const useRemote = !!remote && source !== 'local';
+  const local = useRemote ? undefined : stored;
+  const itemId = useRemote ? remote.itemId : local ? local.itemId : routeItemId;
   const item = project?.items.find(candidate => candidate.id === itemId);
-  if (!stored && !item && (itemId !== null || draftId.startsWith('item-'))) {
+  if (!useRemote && !local && !item && (itemId !== null || draftId.startsWith('item-'))) {
     return { kind: 'error', projectId, message: 'ما لقينا القطعة أو مسودتها ضمن المشروع.' };
   }
 
   try {
-    const restored = stored && readLayout(stored.designJson);
+    const restored = useRemote ? readLayout(JSON.stringify(remote.design)) : local && readLayout(local.designJson);
     if (restored && restored.schemaVersion !== 2) throw new DesignError('UNSUPPORTED_VERSION');
     const layout = restored || (item ? readItemDrawing(JSON.stringify(item.layoutJson), item) : createInitialLayout());
+    // A different local recovery snapshot stays available from the project list.
+    const preserveLocal = useRemote && !!stored && !stored.uploaded;
     return {
       kind: 'ready', projectTitle: project?.project.title, layout, itemName: item?.itemName,
       draft: {
-        projectId, itemId, draftId, revision: stored?.revision ?? 0,
+        projectId, itemId: project && !item ? null : itemId, draftId,
+        localId: preserveLocal ? createDrawingDraftId() : draftId,
+        revision: preserveLocal ? 0 : stored?.revision ?? 0,
+        serverRevision: useRemote ? remote.revision : local?.serverRevision,
+        savingOnServer: signal(false), serverDesign: signal(useRemote ? layout.design : null),
+        serverError: signal(''), serverConflict: signal(false),
         saved: layout.design, latest: signal(layout.design), confirmed: signal(layout.design),
-        status: signal<DraftStatus>(stored ? 'saved' : stored === null ? 'unavailable' : 'empty'),
+        status: signal<DraftStatus>(local ? 'saved' : stored === null ? 'unavailable' : 'empty'),
       },
     };
   } catch (error) {
@@ -139,7 +162,7 @@ async function openProjectDrawing(
             <p>{{ drawing.projectTitle ?? ('المشروع رقم ' + draft.projectId) }} · المشاهدة من الداخل</p>
           </div>
           <button class="btn btn-primary save-draft" type="button" [disabled]="!canSaveDraft(draft)" (click)="saveDraft(draft)">
-            {{ status === 'saving' ? 'جارٍ حفظ المسودة…' : 'حفظ المسودة' }}
+            {{ draft.savingOnServer() ? 'جارٍ حفظ المسودة…' : 'حفظ المسودة' }}
           </button>
         </header>
         @if (drawing.itemName) {
@@ -147,23 +170,30 @@ async function openProjectDrawing(
         }
         <div class="draft-notice" [class.draft-warning]="status === 'failed' || status === 'conflict' || status === 'unavailable'">
           <p role="status">
+            @if (draft.savingOnServer()) { جارٍ حفظ المسودة على الخادم… }
+            @else if (draft.serverError()) { {{ draft.serverError() }} }
+            @else if (draft.serverDesign() === draft.latest()) { المسودة محفوظة على الخادم. }
+            @else {
             @switch (status) {
               @case ('empty') { التعديلات بتنحفظ تلقائياً كمسودة على هالمتصفّح. }
               @case ('saving') { جارٍ حفظ المسودة على هالمتصفّح… }
               @case ('saved') {
                 @if (draft.copyId) { انحفظت نسخة مستقلة على هالمتصفّح. }
-                @else if (isDraftConfirmed(draft, drawing.layout.design)) { تم حفظ المسودة. فيك تكمّل التعديل أو ترجع للمشروع. }
-                @else { المسودة محفوظة على هالمتصفّح. }
+                @else { المسودة محفوظة على هالمتصفّح. اضغط «حفظ المسودة» لتفتحها من جهاز آخر. }
               }
               @case ('unavailable') { تعذّر تحميل المسودة من هالمتصفّح. }
               @case ('failed') { تعذّر حفظ التعديلات على هالمتصفّح. جرّب تحفظ مرة ثانية قبل ما تطلع. }
               @case ('conflict') { تغيّرت المسودة بتبويب ثاني. احفظ شغلك بنسخة مستقلة لتحافظ على النسختين. }
             }
+            }
           </p>
-          @if (status === 'failed') {
+          @if (draft.serverConflict() && !draft.savingOnServer()) {
+            <button type="button" class="btn btn-sm" (click)="openLatest(draft)">فتح النسخة الأحدث</button>
+          }
+          @if (status === 'failed' || (draft.serverError() && !draft.serverConflict())) {
             <button type="button" class="btn btn-sm" (click)="saveDraft(draft)">إعادة محاولة الحفظ</button>
           }
-          @if (status === 'conflict') {
+          @if ((status === 'conflict' || draft.serverConflict()) && !draft.savingOnServer()) {
             <button type="button" class="btn btn-sm" (click)="saveCopy(draft)">حفظ نسخة مستقلة</button>
           }
           @if (status === 'saved' && draft.copyId) {
@@ -199,11 +229,11 @@ async function openProjectDrawing(
     @if (leavePrompt(); as prompt) {
       <workshop-modal class="draft-leave-dialog" title="حفظ المسودة قبل الخروج" titleId="drawing-draft-leave-title"
         [busy]="prompt.saving()" (closed)="prompt.respond(false)">
-        <p>بدك تغادر محرّر الرسم؟ تعديلاتك رح تنحفظ كمسودة على هالمتصفّح، وبتقدر تكمّلها من قائمة القطع.</p>
-        @if (prompt.failed() || prompt.draft.status() === 'conflict') {
+        <p>بدك تغادر محرّر الرسم؟ احفظ المسودة على الخادم لتكمّلها من قائمة القطع على أي جهاز.</p>
+        @if (prompt.failed() || prompt.draft.status() === 'conflict' || prompt.draft.serverConflict()) {
           <p class="alert alert-error draft-leave-error" role="alert">
-            @if (prompt.draft.status() === 'conflict') {
-              تغيّرت المسودة بتبويب تاني. اختار «متابعة التعديل» لتحفظ شغلك بنسخة مستقلة.
+            @if (prompt.draft.status() === 'conflict' || prompt.draft.serverConflict()) {
+              في نسخة أحدث من المسودة. فيك تتابع التعديل وتحفظ نسخة مستقلة.
             } @else {
               تعذّر حفظ آخر التعديلات. فيك تعيد المحاولة أو ترجع تكمّل على الرسم.
             }
@@ -212,10 +242,13 @@ async function openProjectDrawing(
         <div class="modal-action">
           <button type="button" class="btn btn-outline" autofocus [disabled]="prompt.saving()"
             (click)="prompt.respond(false)">متابعة التعديل</button>
-          <button type="button" class="btn btn-primary" [disabled]="prompt.saving() || prompt.draft.status() === 'conflict'"
+          <button type="button" class="btn btn-primary" [disabled]="prompt.saving() || prompt.draft.savingOnServer() || prompt.draft.serverConflict()"
             (click)="saveAndLeave(prompt)">{{ prompt.saving() ? 'جارٍ حفظ المسودة…' : 'حفظ المسودة والخروج' }}</button>
+          @if (prompt.failed()) {
+            <button type="button" class="btn btn-outline" [disabled]="prompt.saving()" (click)="saveLocalAndLeave(prompt)">حفظ على هذا الجهاز والخروج</button>
+          }
         </div>
-        @if (prompt.failed() || prompt.draft.status() === 'conflict') {
+        @if (prompt.failed() || prompt.draft.status() === 'conflict' || prompt.draft.serverConflict()) {
           <button type="button" class="btn btn-ghost danger-action draft-leave-discard" [disabled]="prompt.saving()"
             (click)="prompt.respond(true)">الخروج دون حفظ آخر التعديلات</button>
         }
@@ -252,10 +285,13 @@ export class ProjectDrawing {
   private readonly api = inject(WorkshopApi);
   private readonly route = inject(ActivatedRoute);
   private readonly workspace = viewChild(DrawingWorkspace);
+  private readonly reload = new Subject<{ projectId: number; draftId: string }>();
   protected readonly leavePrompt = signal<DrawingLeavePrompt | null>(null);
 
-  protected readonly state = toSignal(this.route.paramMap.pipe(
-    switchMap(params => {
+  protected readonly state = toSignal(combineLatest([
+    this.route.paramMap, this.route.queryParamMap, this.reload.pipe(startWith(null)),
+  ]).pipe(
+    switchMap(([params, query, reloadServer]) => {
       const id = Number(params.get('id'));
       if (!Number.isSafeInteger(id) || id < 1) {
         return of<ProjectDrawingState>({ kind: 'error', message: 'رقم المشروع غير صالح.' });
@@ -276,13 +312,24 @@ export class ProjectDrawing {
       if (!draftId || !isDrawingDraftId(draftId)) {
         return of<ProjectDrawingState>({ kind: 'error', projectId: id, message: 'معرّف المسودة غير صالح.' });
       }
-      return this.api.project(id).pipe(
-        map(record => ({ record })),
-        catchError((error: unknown) => {
+      const forceServer = reloadServer?.projectId === id && reloadServer.draftId === draftId;
+      const source = forceServer || query.get('source') === 'server' ? 'server' :
+        query.get('source') === 'local' ? 'local' : null;
+      return combineLatest([
+        this.api.project(id).pipe(catchError((error: unknown) => {
           if (!(error instanceof HttpErrorResponse) || (error.status !== 0 && error.status < 500)) throw error;
-          return of({ record: null, loadError: apiError(error) });
-        }),
-        switchMap(result => openProjectDrawing(id, result.record, itemId, draftId, 'loadError' in result ? result.loadError : undefined)),
+          return of(null);
+        })),
+        source === 'local' ? of(undefined) : this.api.drawingDraft(id, draftId).pipe(
+          catchError((error: unknown) => {
+            if (error instanceof HttpErrorResponse && error.status === 404) return of(undefined);
+            if (source !== 'server' && error instanceof HttpErrorResponse &&
+                (error.status === 0 || error.status >= 500)) return of(undefined);
+            throw error;
+          }),
+        ),
+      ]).pipe(
+        switchMap(([project, remote]) => openProjectDrawing(id, project, itemId, draftId, remote, source)),
         catchError((error: unknown) => of<ProjectDrawingState>({ kind: 'error', projectId: id, message: apiError(error) })),
         startWith({ kind: 'loading' } as const),
       );
@@ -326,17 +373,23 @@ export class ProjectDrawing {
   protected async saveAndLeave(prompt: DrawingLeavePrompt): Promise<void> {
     const design = this.workspace()?.committedDesign();
     if (!design || prompt.saving()) return;
-    if (!this.hasUnsavedChanges()) {
-      prompt.respond(true);
-      return;
-    }
-
     prompt.saving.set(true);
     prompt.failed.set(false);
     const saved = await this.saveDraft(prompt.draft);
     if (this.leavePrompt() !== prompt) return;
     prompt.saving.set(false);
     if (!saved) prompt.failed.set(true);
+    else prompt.respond(true);
+  }
+
+  protected async saveLocalAndLeave(prompt: DrawingLeavePrompt): Promise<void> {
+    const design = this.workspace()?.committedDesign();
+    if (!design || prompt.saving()) return;
+    prompt.saving.set(true);
+    await this.queueSave(prompt.draft, design, true);
+    if (this.leavePrompt() !== prompt) return;
+    prompt.saving.set(false);
+    if (this.hasUnsavedChanges()) prompt.failed.set(true);
     else prompt.respond(true);
   }
 
@@ -347,29 +400,74 @@ export class ProjectDrawing {
   }
 
   protected canSaveDraft(draft: DraftSession): boolean {
-    return draft.latest() !== draft.confirmed() && draft.status() !== 'saving' && draft.status() !== 'conflict';
-  }
-
-  protected isDraftConfirmed(draft: DraftSession, initialDesign: DesignV2): boolean {
-    const confirmed = draft.confirmed();
-    return confirmed !== initialDesign && confirmed === draft.latest();
+    return draft.latest() !== draft.serverDesign() && !draft.savingOnServer() && !draft.serverConflict();
   }
 
   protected async saveDraft(draft: DraftSession): Promise<boolean> {
     const design = this.workspace()?.committedDesign();
-    if (!design) return false;
-    await this.queueSave(draft, design, true);
-    if (this.hasUnsavedChanges()) return false;
-    draft.confirmed.set(design);
-    return true;
+    if (!design || draft.savingOnServer() || draft.serverConflict()) return false;
+    draft.savingOnServer.set(true);
+    draft.serverError.set('');
+    void this.queueSave(draft, design, true);
+    try {
+      const request = draft.serverRevision === undefined
+        ? this.api.createDrawingDraft(draft.projectId, draft.draftId, draft.itemId, design)
+        : this.api.updateDrawingDraft(draft.projectId, draft.draftId, draft.serverRevision, design);
+      const saved = await firstValueFrom(request).catch(async (error: unknown) => {
+        if (!(error instanceof HttpErrorResponse) || error.status !== 409) throw error;
+        // A previous save may have succeeded even if the browser did not receive its response.
+        const current = await firstValueFrom(this.api.drawingDraft(draft.projectId, draft.draftId)).catch(() => null);
+        if (current && current.itemId === draft.itemId && sameDrawingDesign(current.design, design)) return current;
+        throw error;
+      });
+      draft.serverRevision = saved.revision;
+      draft.serverDesign.set(design);
+      draft.confirmed.set(design);
+      await draft.pending;
+      if (draft.saved === design && draft.revision > 0 && draft.status() === 'saved') {
+        await markDrawingDraftUploaded({ projectId: draft.projectId, draftId: draft.localId }, draft.revision).catch(() => {});
+      }
+      return this.workspace()?.committedDesign() === design;
+    } catch (error: unknown) {
+      const conflict = error instanceof HttpErrorResponse &&
+        (error.status === 409 || (error.status === 404 && draft.serverRevision !== undefined));
+      draft.serverConflict.set(conflict);
+      draft.serverError.set(conflict
+        ? 'المسودة تغيّرت أو انحذفت على الخادم. افتح أحدث نسخة أو احفظ تعديلاتك كنسخة مستقلة.'
+        : apiError(error));
+      return false;
+    } finally {
+      draft.savingOnServer.set(false);
+    }
   }
 
-  protected saveCopy(draft: DraftSession): void {
+  protected async saveCopy(draft: DraftSession): Promise<void> {
+    await draft.pending;
+    if (draft.savingOnServer()) return;
     draft.draftId = createDrawingDraftId();
+    draft.localId = draft.draftId;
     draft.copyId = draft.draftId;
     draft.revision = 0;
-    draft.status.set('saving');
-    void this.saveDraft(draft);
+    draft.serverRevision = undefined;
+    draft.serverDesign.set(null);
+    draft.serverConflict.set(false);
+    draft.status.set('empty');
+    await this.saveDraft(draft);
+  }
+
+  protected async openLatest(draft: DraftSession): Promise<void> {
+    const design = this.workspace()?.committedDesign();
+    if (!design) return;
+    await this.queueSave(draft, design, true);
+    if (draft.saved !== design || draft.status() === 'conflict') {
+      try {
+        await writeDrawingDraft({ projectId: draft.projectId, draftId: createDrawingDraftId() }, draft.itemId, 0, design);
+      } catch {
+        draft.serverError.set('تعذّر حفظ نسخة محلية من تعديلاتك. احفظها كمسودة مستقلة قبل فتح أحدث نسخة.');
+        return;
+      }
+    }
+    this.reload.next({ projectId: draft.projectId, draftId: draft.draftId });
   }
 
   private hasUnsavedChanges(): boolean {
@@ -396,7 +494,10 @@ export class ProjectDrawing {
       // Keep only the latest pending snapshot while a transaction is in progress.
       while (draft.latest() !== draft.saved || (draft.copyId && draft.revision === 0)) {
         const snapshot = draft.latest();
-        draft.revision = await writeDrawingDraft({ projectId: draft.projectId, draftId: draft.draftId }, draft.itemId, draft.revision, snapshot);
+        const serverRevision = draft.localId === draft.draftId ? draft.serverRevision : undefined;
+        draft.revision = await writeDrawingDraft(
+          { projectId: draft.projectId, draftId: draft.localId }, draft.itemId, draft.revision, snapshot, serverRevision,
+        );
         draft.saved = snapshot;
       }
       draft.status.set('saved');

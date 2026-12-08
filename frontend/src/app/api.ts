@@ -1,8 +1,9 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
+import type { DesignV2 } from '../drawing-engine/model/design-v2';
 import {
   Customer, CustomerInput, Item, ItemInput, Material, MaterialInput, Payment,
-  PaymentInput, Project, ProjectDetails, ProjectInput,
+  PaymentInput, Project, ProjectDetails, ProjectInput, SavedDrawingDraft, SavedDrawingDraftSummary,
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -33,6 +34,26 @@ export class WorkshopApi {
       : this.http.post<ProjectDetails>(this.base + '/projects', body);
   }
 
+  drawingDrafts(projectId: number) {
+    return this.http.get<SavedDrawingDraftSummary[]>(this.drawingDraftUrl(projectId));
+  }
+
+  drawingDraft(projectId: number, draftId: string) {
+    return this.http.get<SavedDrawingDraft>(this.drawingDraftUrl(projectId, draftId));
+  }
+
+  createDrawingDraft(projectId: number, draftId: string, itemId: number | null, design: DesignV2) {
+    return this.http.post<SavedDrawingDraft>(this.drawingDraftUrl(projectId), { draftId, itemId, design });
+  }
+
+  updateDrawingDraft(projectId: number, draftId: string, revision: number, design: DesignV2) {
+    return this.http.put<SavedDrawingDraft>(this.drawingDraftUrl(projectId, draftId), { revision, design });
+  }
+
+  deleteDrawingDraft(projectId: number, draftId: string, revision: number) {
+    return this.http.delete<void>(this.drawingDraftUrl(projectId, draftId), { params: { revision } });
+  }
+
   previewItem(projectId: number, body: ItemInput, id?: number) {
     return this.http.post<Item>(this.itemUrl(projectId, id) + '/preview', body);
   }
@@ -53,6 +74,11 @@ export class WorkshopApi {
   }
 
   private projectUrl(id: number) { return this.base + '/projects/' + id; }
+  private drawingDraftUrl(projectId: number, draftId?: string) {
+    const url = this.projectUrl(projectId) + '/drawing-drafts';
+    return draftId ? url + '/' + encodeURIComponent(draftId) : url;
+  }
+
   private itemUrl(projectId: number, id?: number) {
     return this.projectUrl(projectId) + '/items' + (id ? '/' + id : '');
   }

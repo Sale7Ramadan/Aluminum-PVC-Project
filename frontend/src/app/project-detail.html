@@ -39,7 +39,8 @@
           <button class="btn btn-outline" (click)="editItem.set('new')"><workshop-icon name="plus"/> إضافة قطعة</button>
         </div>
       </div>
-      @if (draftReadFailed()) { <p class="plain-state" role="status">تعذّر تحميل المسودات من هالمتصفّح.</p> }
+      @if (draftReadFailed()) { <p class="plain-state" role="status">تعذّر تحميل بعض المسودات. حدّث الصفحة وحاول مجدداً.</p> }
+      @if (draftError()) { <p class="alert alert-error" role="alert">{{ draftError() }}</p> }
       @if (record.items.length || drafts.standalone.length) {
         <div class="table-scroll">
           <table class="table workshop-table">
@@ -51,13 +52,18 @@
                   <td>
                     <button class="row-link" (click)="editItem.set(item)">{{ item.itemName }}</button>
                     <small><bdi>{{ item.widthCm }} × {{ item.heightCm }}</bdi> سم</small>
-                    @for (draft of itemDrafts; track draft.draftId) {
+                    @for (draft of itemDrafts; track draft.source + draft.draftId) {
                       <div class="attached-draft">
                         <a class="btn btn-sm drawing-draft-resume" [routerLink]="['/projects', project.id, 'drawing', 'drafts', draft.draftId]"
-                          [attr.aria-label]="'استئناف مسودة تعديل ' + item.itemName" [attr.aria-describedby]="'draft-date-' + draft.draftId">
+                          [queryParams]="{ source: draft.source }"
+                          [attr.aria-label]="'استئناف مسودة تعديل ' + item.itemName" [attr.aria-describedby]="'draft-date-' + draft.source + draft.draftId">
                           <workshop-icon name="edit"/> استئناف التعديل
                         </a>
-                        <small [id]="'draft-date-' + draft.draftId">مسودة تعديل · <bdi>{{ draft.updatedAt | date:'dd/MM/yyyy HH:mm:ss' }}</bdi></small>
+                        <small [id]="'draft-date-' + draft.source + draft.draftId">
+                          {{ draft.source === 'server' ? 'محفوظة على الخادم' : 'مسودة على هذا الجهاز' }} ·
+                          <bdi>{{ draft.updatedAt | date:'dd/MM/yyyy HH:mm:ss' }}</bdi>
+                        </small>
+                        <ng-container [ngTemplateOutlet]="draftActions" [ngTemplateOutletContext]="{ $implicit: draft }"/>
                       </div>
                     }
                   </td>
@@ -75,23 +81,26 @@
                   </td>
                 </tr>
               }
-              @for (draft of drafts.standalone; track draft.draftId) {
+              @for (draft of drafts.standalone; track draft.source + draft.draftId) {
                 <tr class="drawing-draft-row">
                   <td>
                     <div class="drawing-draft-name">
                       <span class="drawing-draft-icon" aria-hidden="true"><workshop-icon name="edit"/></span>
                       <div>
                         <strong>{{ draft.itemId === null ? 'مسودة تصميم جديد' : 'مسودة تعديل لقطعة محذوفة' }}</strong>
-                        <small>محفوظة على هالمتصفّح · <bdi>{{ draft.updatedAt | date:'dd/MM/yyyy HH:mm:ss' }}</bdi></small>
+                        <small>{{ draft.source === 'server' ? 'محفوظة على الخادم' : 'مسودة على هذا الجهاز' }} ·
+                          <bdi>{{ draft.updatedAt | date:'dd/MM/yyyy HH:mm:ss' }}</bdi></small>
                       </div>
                     </div>
                   </td>
                   <td aria-label="العدد غير محدّد">—</td><td aria-label="لم تُسعّر">—</td>
                   <td>
                     <div class="row-actions">
-                      <a class="btn drawing-draft-resume" [routerLink]="['/projects', project.id, 'drawing', 'drafts', draft.draftId]">
+                      <a class="btn drawing-draft-resume" [routerLink]="['/projects', project.id, 'drawing', 'drafts', draft.draftId]"
+                        [queryParams]="{ source: draft.source }">
                         استئناف المسودة <workshop-icon name="arrow"/>
                       </a>
+                      <ng-container [ngTemplateOutlet]="draftActions" [ngTemplateOutletContext]="{ $implicit: draft }"/>
                     </div>
                   </td>
                 </tr>
@@ -154,13 +163,28 @@
     <workshop-payment-form [projectId]="project.id" [payment]="payment === 'new' ? undefined : payment" (closed)="editPayment.set(null)" (saved)="paymentSaved()"/>
   }
   @if (removal(); as target) {
-    <workshop-modal [title]="target.kind === 'item' ? 'حذف القطعة' : 'حذف الدفعة'" [busy]="removing()" (closed)="removal.set(null)">
+    <workshop-modal [title]="target.kind === 'draft' ? 'حذف المسودة' : target.kind === 'item' ? 'حذف القطعة' : 'حذف الدفعة'"
+      [busy]="removing()" (closed)="removal.set(null)">
       <form class="form-stack" (submit)="$event.preventDefault(); remove()">
         @if (removalError()) { <div class="alert alert-error" role="alert">{{ removalError() }}</div> }
-        <p>سيُحذف «{{ target.label }}» ويُحدّث رصيد المشروع.</p>
+        @if (target.kind === 'draft') {
+          <p>رح تنحذف المسودة المحفوظة على الخادم.</p>
+        } @else {
+          <p>سيُحذف «{{ target.label }}» ويُحدّث رصيد المشروع.</p>
+        }
         <footer class="form-actions"><button class="btn btn-error" [disabled]="removing()">تأكيد الحذف</button>
           <button type="button" class="btn btn-ghost" [disabled]="removing()" (click)="removal.set(null)">إلغاء</button></footer>
       </form>
     </workshop-modal>
   }
 }
+
+<ng-template #draftActions let-draft>
+  @if (draft.source === 'server') {
+    <button type="button" class="btn btn-ghost danger-action" (click)="confirmDraftRemoval(draft)">حذف المسودة</button>
+  } @else {
+    <button type="button" class="btn btn-outline draft-upload" [disabled]="draftUpload() !== null" (click)="uploadLocalDraft(draft)">
+      {{ draftUpload() === draft.draftId ? 'جارٍ الحفظ…' : 'حفظ على الخادم' }}
+    </button>
+  }
+</ng-template>

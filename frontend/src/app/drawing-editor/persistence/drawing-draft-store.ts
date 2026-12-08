@@ -12,11 +12,13 @@ export interface DrawingDraftKey {
 export interface DrawingDraftSummary extends DrawingDraftKey {
   readonly itemId: number | null;
   readonly updatedAt: number;
+  readonly uploaded?: boolean;
 }
 
 interface DrawingDraftRecord extends DrawingDraftSummary {
   readonly revision: number;
   readonly designJson: string;
+  readonly serverRevision?: number;
 }
 
 const databaseName = 'workshop-drawing-drafts';
@@ -40,11 +42,11 @@ export function readDrawingDraft({ projectId, draftId }: DrawingDraftKey): Promi
 export async function listDrawingDrafts(projectId: number): Promise<DrawingDraftSummary[]> {
   const records = await read<DrawingDraftRecord[]>(store => store.index('projectId').getAll(projectId));
   return records.sort((a, b) => b.updatedAt - a.updatedAt)
-    .map(({ draftId, itemId, updatedAt }) => ({ projectId, draftId, itemId, updatedAt }));
+    .map(({ draftId, itemId, updatedAt, uploaded }) => ({ projectId, draftId, itemId, updatedAt, uploaded }));
 }
 
 export async function writeDrawingDraft(
-  key: DrawingDraftKey, itemId: number | null, expectedRevision: number, design: DesignV2,
+  key: DrawingDraftKey, itemId: number | null, expectedRevision: number, design: DesignV2, serverRevision?: number,
 ): Promise<number> {
   const designJson = writeDesignV2(design);
   const db = await openDatabase();
@@ -62,7 +64,7 @@ export async function writeDrawingDraft(
           transaction.abort();
           return;
         }
-        const record: DrawingDraftRecord = { ...key, itemId, revision, designJson, updatedAt: Date.now() };
+        const record: DrawingDraftRecord = { ...key, itemId, revision, designJson, serverRevision, updatedAt: Date.now() };
         store.put(record);
       };
       transaction.oncomplete = () => resolve();
@@ -72,6 +74,37 @@ export async function writeDrawingDraft(
   } finally {
     db.close();
   }
+}
+
+export async function markDrawingDraftUploaded(key: DrawingDraftKey, revision: number): Promise<void> {
+  const db = await openDatabase();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(storeName, 'readwrite');
+      const store = transaction.objectStore(storeName);
+      const request = store.get([key.projectId, key.draftId]);
+      request.onsuccess = () => {
+        const current: DrawingDraftRecord | undefined = request.result;
+        if (current?.revision === revision) {
+          store.put({ ...current, uploaded: true });
+        }
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export function sameDrawingDesign(left: DesignV2, right: DesignV2): boolean {
+  const ordered = (_key: string, value: unknown): unknown => {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      return Object.fromEntries(Object.entries(value).sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey)));
+    }
+    return value;
+  };
+  return JSON.stringify(left, ordered) === JSON.stringify(right, ordered);
 }
 
 async function read<T>(query: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
