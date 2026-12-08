@@ -112,11 +112,19 @@ public sealed class PricingService
 
     public ProjectTotalsResponse Summarize(Project project, decimal cost, decimal baseSell, decimal itemTotal, decimal paid)
     {
-        decimal markup = Markup(itemTotal, project.ProjectProfitType, project.ProjectProfitValue);
+        return Summarize(project.ProjectProfitType, project.ProjectProfitValue, project.DiscountAmount,
+            cost, baseSell, itemTotal, paid);
+    }
+
+    internal ProjectTotalsResponse Summarize(
+        string projectProfitType, decimal projectProfitValue, decimal requestedDiscount,
+        decimal cost, decimal baseSell, decimal itemTotal, decimal paid)
+    {
+        decimal markup = Markup(itemTotal, projectProfitType, projectProfitValue);
         decimal gross = itemTotal + markup;
 
         // Cap the discount at the available quote. A negative balance indicates an overpayment.
-        decimal discount = Math.Min(gross, project.DiscountAmount);
+        decimal discount = Math.Min(gross, requestedDiscount);
         decimal final = gross - discount;
         return new ProjectTotalsResponse(cost, baseSell, itemTotal, markup, discount, final, final - cost, paid, final - paid);
     }

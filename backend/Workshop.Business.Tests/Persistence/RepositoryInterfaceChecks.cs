@@ -1,6 +1,7 @@
 // الهدف: التحقق من أن خدمات الزبائن والمواد والمشاريع تعمل عبر الواجهات ووحدة الحفظ.
 // Purpose: Verify that customer, material and project services work through the persistence interfaces.
 
+using Workshop.Business.Abstractions;
 using Workshop.Business.DTO.Customers;
 using Workshop.Business.DTO.Items;
 using Workshop.Business.DTO.Materials;
@@ -19,6 +20,8 @@ internal static class RepositoryInterfaceChecks
         Console.WriteLine($"PASS {nameof(CatalogUsesPersistenceContracts)}");
         await ProjectUsesPersistenceContracts();
         Console.WriteLine($"PASS {nameof(ProjectUsesPersistenceContracts)}");
+        await ProjectListUsesProjectedValues();
+        Console.WriteLine($"PASS {nameof(ProjectListUsesProjectedValues)}");
     }
 
     private static async Task CustomerUsesPersistenceContracts()
@@ -81,6 +84,32 @@ internal static class RepositoryInterfaceChecks
         await ExpectMissing(() => projects.GetPaymentAsync(other.Project.Id, payment.Id, default), "payment lookup is project scoped");
         var details = await projects.DetailsAsync(project.Project.Id, default);
         Check(details.Project.Totals.Remaining == 18m && store.SaveCount == saves + 2, "payment and item share project totals");
+    }
+
+    private static async Task ProjectListUsesProjectedValues()
+    {
+        var createdAt = new DateTime(2026, 1, 2, 12, 0, 0, DateTimeKind.Utc);
+        var priced = new ProjectReadModel(
+            Id: 2, CustomerId: 1, CustomerName: "Client", Title: "Door", Status: "in_progress",
+            Currency: "USD", ExchangeRate: 0.92m, SecondaryCurrency: "EUR",
+            ProjectProfitType: "percent", ProjectProfitValue: 10m, DiscountAmount: 3m, Notes: "Delivery",
+            CreatedAt: createdAt, ItemCount: 2, Cost: 12m, BaseSell: 25m, ItemTotal: 40m, Paid: 18m);
+        var empty = priced with
+        {
+            Id = 1, Title = "Empty", ItemCount = 0, Cost = 0m, BaseSell = 0m, ItemTotal = 0m, Paid = 0m,
+        };
+        var store = new FakeWorkshopStore { ProjectList = [priced, empty] };
+        var service = new ProjectService(store, store, store, store, new PricingService());
+
+        var list = await service.ListAsync(default);
+        var expectedTotals = new ProjectTotalsResponse(12m, 25m, 40m, 4m, 3m, 41m, 29m, 18m, 23m);
+        var expected = new ProjectSummaryResponse(2, 1, "Client", "Door", "in_progress", "USD", 0.92m, "EUR",
+            "percent", 10m, 3m, "Delivery", createdAt, 2, expectedTotals);
+
+        Check(list.Length == 2 && list[0] == expected, "project summaries keep projected fields and pricing rules");
+        Check(list[1].Id == 1 && list[1].Totals.FinalPrice == 0m && list[1].Totals.Remaining == 0m,
+            "empty projects keep list order and cap the discount at the quote");
+        Check(store.SaveCount == 0, "listing never commits changes");
     }
 
     private static async Task ExpectMissing(Func<Task> operation, string scenario)

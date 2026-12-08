@@ -13,9 +13,11 @@ public sealed class ProjectService(
     IProjectRepository repository, ICustomerRepository customers, IMaterialRepository materials,
     IWorkshopUnitOfWork work, PricingService pricing)
 {
-    public async Task<ProjectSummaryResponse[]> ListAsync(CancellationToken ct) =>
-        (await repository.ListAsync(ct)).Select(x => ToSummary(x.Project, x.ItemCount,
-            pricing.Summarize(x.Project, x.Cost, x.BaseSell, x.ItemTotal, x.Paid))).ToArray();
+    public async Task<ProjectSummaryResponse[]> ListAsync(CancellationToken ct)
+    {
+        var projects = await repository.ListAsync(ct);
+        return projects.Select(ToSummary).ToArray();
+    }
 
     public async Task<ProjectDetailsResponse> DetailsAsync(long id, CancellationToken ct)
     {
@@ -202,6 +204,16 @@ public sealed class ProjectService(
         await repository.PaymentAsync(projectId, paymentId, ct) ?? throw new MissingResourceException("الدفعة غير موجودة في هذا المشروع.");
 
     private static PaymentResponse ToPayment(Payment x) => new(x.Id, x.Amount, x.PaymentDate, x.Note);
+
+    private ProjectSummaryResponse ToSummary(ProjectReadModel project)
+    {
+        var totals = pricing.Summarize(project.ProjectProfitType, project.ProjectProfitValue, project.DiscountAmount,
+            project.Cost, project.BaseSell, project.ItemTotal, project.Paid);
+
+        return new ProjectSummaryResponse(project.Id, project.CustomerId, project.CustomerName, project.Title,
+            project.Status, project.Currency, project.ExchangeRate, project.SecondaryCurrency, project.ProjectProfitType,
+            project.ProjectProfitValue, project.DiscountAmount, project.Notes, project.CreatedAt, project.ItemCount, totals);
+    }
 
     private static ProjectSummaryResponse ToSummary(Project project, int itemCount, ProjectTotalsResponse totals) =>
         new(project.Id, project.CustomerId, project.Customer.Name, project.Title, project.Status, project.Currency,
