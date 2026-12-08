@@ -24,6 +24,7 @@ builder.Services.AddScoped<ICustomerRepository, CustomerRepository>();
 builder.Services.AddScoped<IMaterialRepository, MaterialRepository>();
 builder.Services.AddScoped<IProjectRepository, ProjectRepository>();
 builder.Services.AddScoped<IWorkshopUnitOfWork, WorkshopUnitOfWork>();
+builder.Services.AddScoped<CustomerService>();
 builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<DemoDataSeeder>();

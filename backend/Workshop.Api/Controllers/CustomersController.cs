@@ -9,7 +9,7 @@ namespace Workshop.Api.Controllers;
 [ApiController]
 [Route("api/[controller]")]
 [Produces("application/json")]
-public sealed class CustomersController(CatalogService service) : ControllerBase
+public sealed class CustomersController(CustomerService service) : ControllerBase
 {
     /// <summary>List customers</summary>
     /// <remarks>Returns all customers in name order.</remarks>
