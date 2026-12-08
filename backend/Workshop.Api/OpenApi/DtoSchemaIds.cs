@@ -13,6 +13,8 @@ internal static class DtoSchemaIds
         [typeof(CustomerResponse)] = "CustomerDto",
         [typeof(MaterialResponse)] = "MaterialDto",
         [typeof(PaymentResponse)] = "PaymentDto",
+        [typeof(ProjectDetailsResponse)] = "ProjectDetailsDto",
+        [typeof(ProjectResponse)] = "ProjectDto",
         [typeof(ProjectTotalsResponse)] = "ProjectTotalsDto",
     };
 
