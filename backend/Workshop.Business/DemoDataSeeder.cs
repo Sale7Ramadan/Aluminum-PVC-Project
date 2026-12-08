@@ -1,7 +1,7 @@
 using Workshop.Business.Abstractions;
 using Workshop.Business.DTO.Items;
 using Workshop.Business.DTO.Projects;
-using Workshop.Data;
+using Workshop.Business.Entities;
 
 namespace Workshop.Business;
 

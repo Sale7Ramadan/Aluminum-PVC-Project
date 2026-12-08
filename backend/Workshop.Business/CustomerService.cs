@@ -3,7 +3,7 @@
 
 using Workshop.Business.Abstractions;
 using Workshop.Business.DTO.Customers;
-using Workshop.Data;
+using Workshop.Business.Entities;
 
 namespace Workshop.Business;
 

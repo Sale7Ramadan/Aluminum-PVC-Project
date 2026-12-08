@@ -1,10 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Entities/bin/**;Entities/obj/**</DefaultItemExcludes>
-  </PropertyGroup>
   <ItemGroup>
-    <Compile Remove="Entities/**/*.cs" />
-    <None Include="Entities/*.cs" />
     <ProjectReference Include="../Workshop.Business/Workshop.Business.csproj" />
   </ItemGroup>
   <ItemGroup>

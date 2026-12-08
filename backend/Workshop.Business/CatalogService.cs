@@ -1,6 +1,6 @@
 using Workshop.Business.Abstractions;
 using Workshop.Business.DTO.Materials;
-using Workshop.Data;
+using Workshop.Business.Entities;
 
 namespace Workshop.Business;
 

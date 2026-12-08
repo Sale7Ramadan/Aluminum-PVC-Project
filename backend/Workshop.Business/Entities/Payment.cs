@@ -1,7 +1,7 @@
 // الهدف: دفعة مالية مسجّلة ضمن المشروع.
 // Purpose: A payment recorded for a project.
 
-namespace Workshop.Data;
+namespace Workshop.Business.Entities;
 
 /// <summary>A payment credited to a project in its primary currency.</summary>
 public sealed class Payment

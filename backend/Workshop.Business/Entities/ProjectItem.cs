@@ -3,7 +3,7 @@
 
 using System.Text.Json;
 
-namespace Workshop.Data;
+namespace Workshop.Business.Entities;
 
 /// <summary>A priced design repeated one or more times in a project.</summary>
 public sealed class ProjectItem
