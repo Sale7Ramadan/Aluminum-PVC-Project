@@ -23,7 +23,7 @@ namespace Workshop.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.Entity("Workshop.Data.Customer", b =>
+            modelBuilder.Entity("Workshop.Business.Entities.Customer", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
@@ -70,7 +70,7 @@ namespace Workshop.Data.Migrations
                     b.ToTable("customers", (string)null);
                 });
 
-            modelBuilder.Entity("Workshop.Data.Material", b =>
+            modelBuilder.Entity("Workshop.Business.Entities.Material", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
@@ -144,7 +144,7 @@ namespace Workshop.Data.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Workshop.Data.Payment", b =>
+            modelBuilder.Entity("Workshop.Business.Entities.Payment", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
@@ -187,7 +187,7 @@ namespace Workshop.Data.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Workshop.Data.Project", b =>
+            modelBuilder.Entity("Workshop.Business.Entities.Project", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
@@ -287,7 +287,7 @@ namespace Workshop.Data.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Workshop.Data.ProjectItem", b =>
+            modelBuilder.Entity("Workshop.Business.Entities.ProjectItem", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
@@ -374,7 +374,7 @@ namespace Workshop.Data.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Workshop.Data.ProjectItemMaterial", b =>
+            modelBuilder.Entity("Workshop.Business.Entities.ProjectItemMaterial", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
@@ -432,18 +432,18 @@ namespace Workshop.Data.Migrations
                     b.ToTable("project_item_materials", (string)null);
                 });
 
-            modelBuilder.Entity("Workshop.Data.Payment", b =>
+            modelBuilder.Entity("Workshop.Business.Entities.Payment", b =>
                 {
-                    b.HasOne("Workshop.Data.Project", null)
+                    b.HasOne("Workshop.Business.Entities.Project", null)
                         .WithMany("Payments")
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Workshop.Data.Project", b =>
+            modelBuilder.Entity("Workshop.Business.Entities.Project", b =>
                 {
-                    b.HasOne("Workshop.Data.Customer", "Customer")
+                    b.HasOne("Workshop.Business.Entities.Customer", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -452,24 +452,24 @@ namespace Workshop.Data.Migrations
                     b.Navigation("Customer");
                 });
 
-            modelBuilder.Entity("Workshop.Data.ProjectItem", b =>
+            modelBuilder.Entity("Workshop.Business.Entities.ProjectItem", b =>
                 {
-                    b.HasOne("Workshop.Data.Project", null)
+                    b.HasOne("Workshop.Business.Entities.Project", null)
                         .WithMany("Items")
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Workshop.Data.ProjectItemMaterial", b =>
+            modelBuilder.Entity("Workshop.Business.Entities.ProjectItemMaterial", b =>
                 {
-                    b.HasOne("Workshop.Data.Material", "Material")
+                    b.HasOne("Workshop.Business.Entities.Material", "Material")
                         .WithMany()
                         .HasForeignKey("MaterialId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("Workshop.Data.ProjectItem", null)
+                    b.HasOne("Workshop.Business.Entities.ProjectItem", null)
                         .WithMany("Materials")
                         .HasForeignKey("ProjectItemId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -478,14 +478,14 @@ namespace Workshop.Data.Migrations
                     b.Navigation("Material");
                 });
 
-            modelBuilder.Entity("Workshop.Data.Project", b =>
+            modelBuilder.Entity("Workshop.Business.Entities.Project", b =>
                 {
                     b.Navigation("Items");
 
                     b.Navigation("Payments");
                 });
 
-            modelBuilder.Entity("Workshop.Data.ProjectItem", b =>
+            modelBuilder.Entity("Workshop.Business.Entities.ProjectItem", b =>
                 {
                     b.Navigation("Materials");
                 });

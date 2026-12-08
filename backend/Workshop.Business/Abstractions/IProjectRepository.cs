@@ -1,7 +1,7 @@
 // الهدف: تعريف عمليات تخزين المشاريع وقطعها ودفعاتها ضمن حدود المشروع.
 // Purpose: Define project persistence and project-scoped item and payment operations.
 
-using Workshop.Data;
+using Workshop.Business.Entities;
 
 namespace Workshop.Business.Abstractions;
 

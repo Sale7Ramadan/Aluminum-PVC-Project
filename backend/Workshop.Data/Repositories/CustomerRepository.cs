@@ -3,6 +3,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using Workshop.Business.Abstractions;
+using Workshop.Business.Entities;
 
 namespace Workshop.Data.Repositories;
 

@@ -1,7 +1,7 @@
 // الهدف: بيانات المشروع وعلاقته بالزبون والقطع والدفعات.
 // Purpose: The project and its customer, items, and payments.
 
-namespace Workshop.Data;
+namespace Workshop.Business.Entities;
 
 /// <summary>A customer job with quote adjustments and payment tracking.</summary>
 public sealed class Project

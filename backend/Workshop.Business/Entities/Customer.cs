@@ -1,7 +1,7 @@
 // الهدف: بيانات زبون الورشة ووسائل التواصل معه.
 // Purpose: The workshop customer's contact data.
 
-namespace Workshop.Data;
+namespace Workshop.Business.Entities;
 
 /// <summary>A workshop customer and their contact details.</summary>
 public sealed class Customer

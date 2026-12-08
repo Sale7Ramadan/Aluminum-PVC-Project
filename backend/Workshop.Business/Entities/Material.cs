@@ -1,7 +1,7 @@
 // الهدف: مادة الكتالوج وأسعارها ووحدة تسعيرها.
 // Purpose: A catalog material, its prices, and its pricing unit.
 
-namespace Workshop.Data;
+namespace Workshop.Business.Entities;
 
 /// <summary>A catalog material with current USD prices and a purchasing conversion.</summary>
 public sealed class Material

@@ -1,7 +1,7 @@
 // الهدف: تعريف عمليات تخزين الزبائن التي تحتاجها خدمات الورشة.
 // Purpose: Define the customer persistence operations required by workshop services.
 
-using Workshop.Data;
+using Workshop.Business.Entities;
 
 namespace Workshop.Business.Abstractions;
 

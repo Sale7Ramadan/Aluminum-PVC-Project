@@ -2,7 +2,7 @@
 // Purpose: Supply in-memory test implementations of the persistence interfaces.
 
 using Workshop.Business.Abstractions;
-using Workshop.Data;
+using Workshop.Business.Entities;
 
 namespace Workshop.Business.Tests.Persistence;
 

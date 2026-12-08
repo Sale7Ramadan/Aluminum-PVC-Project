@@ -1,7 +1,7 @@
 // الهدف: استهلاك مادة القطعة ولقطات أسعارها.
 // Purpose: An item's material consumption and price snapshots.
 
-namespace Workshop.Data;
+namespace Workshop.Business.Entities;
 
 /// <summary>A material's consumption and price snapshots for an entire item line.</summary>
 public sealed class ProjectItemMaterial

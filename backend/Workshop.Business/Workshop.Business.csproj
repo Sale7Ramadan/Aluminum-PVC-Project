@@ -1,6 +1,2 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <!-- Compile the entity definitions once alongside the contracts that use them. -->
-    <Compile Include="../Workshop.Data/Entities/*.cs" Visible="false" />
-  </ItemGroup>
 </Project>

@@ -1,7 +1,7 @@
 // الهدف: تعريف عمليات تخزين مواد الكتالوج وقراءة المواد اللازمة للتسعير.
 // Purpose: Define catalog material persistence and the material lookups used by pricing.
 
-using Workshop.Data;
+using Workshop.Business.Entities;
 
 namespace Workshop.Business.Abstractions;
 
