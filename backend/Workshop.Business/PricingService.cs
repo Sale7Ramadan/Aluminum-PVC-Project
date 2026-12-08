@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Workshop.Business.DTO.Projects;
 using Workshop.Business.DTO.Requests;
 using Workshop.Business.DTO.Responses;
 using Workshop.Business.DTO.Shared;
@@ -127,7 +128,7 @@ public sealed class PricingService
     /// <param name="itemTotal">Sum of item final prices times their quantities.</param>
     /// <param name="paid">Total recorded payments.</param>
     /// <returns>Project figures expressed in its primary currency.</returns>
-    public ProjectTotalsDto Summarize(Project project, decimal cost, decimal baseSell, decimal itemTotal, decimal paid)
+    public ProjectTotalsResponse Summarize(Project project, decimal cost, decimal baseSell, decimal itemTotal, decimal paid)
     {
         decimal markup = Markup(itemTotal, project.ProjectProfitType, project.ProjectProfitValue);
         decimal gross = itemTotal + markup;
@@ -135,7 +136,7 @@ public sealed class PricingService
         // Cap the discount at the available quote. A negative balance indicates an overpayment.
         decimal discount = Math.Min(gross, project.DiscountAmount);
         decimal final = gross - discount;
-        return new ProjectTotalsDto(cost, baseSell, itemTotal, markup, discount, final, final - cost, paid, final - paid);
+        return new ProjectTotalsResponse(cost, baseSell, itemTotal, markup, discount, final, final - cost, paid, final - paid);
     }
 
     private static SavedLayout ReadLayout(ProjectItem item) =>

@@ -17,7 +17,7 @@ public sealed class ProjectService(
     /// <summary>Lists projects with their latest financial and payment totals.</summary>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>Project summaries ordered newest first.</returns>
-    public async Task<ProjectDto[]> ListAsync(CancellationToken ct) =>
+    public async Task<ProjectSummaryResponse[]> ListAsync(CancellationToken ct) =>
         (await repository.ListAsync(ct)).Select(x => ToSummary(x.Project, x.ItemCount,
             pricing.Summarize(x.Project, x.Cost, x.BaseSell, x.ItemTotal, x.Paid))).ToArray();
 
@@ -25,14 +25,14 @@ public sealed class ProjectService(
     /// <param name="id">Project identifier.</param>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>Project details from a consistent read.</returns>
-    public async Task<ProjectDetailsDto> DetailsAsync(long id, CancellationToken ct)
+    public async Task<ProjectDetailsResponse> DetailsAsync(long id, CancellationToken ct)
     {
         var project = await repository.DetailsAsync(id, ct)
             ?? throw new MissingResourceException("المشروع غير موجود.");
         var totals = pricing.Summarize(project, project.Items.Sum(x => x.UnitCostTotal * x.Quantity),
             project.Items.Sum(x => x.UnitBaseSellTotal * x.Quantity),
             project.Items.Sum(x => x.UnitFinalPrice * x.Quantity), project.Payments.Sum(x => x.Amount));
-        return new ProjectDetailsDto(ToSummary(project, project.Items.Count, totals),
+        return new ProjectDetailsResponse(ToSummary(project, project.Items.Count, totals),
             project.Items.Select(pricing.Read).ToArray(), project.Payments.Select(ToPayment).ToArray());
     }
 
@@ -40,7 +40,7 @@ public sealed class ProjectService(
     /// <param name="request">Project settings and optional initial item designs.</param>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The complete new project with calculated totals.</returns>
-    public async Task<ProjectDetailsDto> CreateAsync(ProjectCreateRequest request, CancellationToken ct)
+    public async Task<ProjectDetailsResponse> CreateAsync(ProjectCreateRequest request, CancellationToken ct)
     {
         var project = await StageCreateAsync(request, ct);
         await work.SaveAsync(ct);
@@ -77,7 +77,7 @@ public sealed class ProjectService(
     /// <param name="request">Validated project settings.</param>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The updated project and recalculated totals.</returns>
-    public async Task<ProjectDetailsDto> UpdateAsync(long id, ProjectRequest request, CancellationToken ct)
+    public async Task<ProjectDetailsResponse> UpdateAsync(long id, ProjectRequest request, CancellationToken ct)
     {
         var project = await RequireProjectAsync(id, ct);
         await ApplyProjectAsync(project, request, ct);
@@ -264,7 +264,7 @@ public sealed class ProjectService(
 
     private static PaymentResponse ToPayment(Payment x) => new(x.Id, x.Amount, x.PaymentDate, x.Note);
 
-    private static ProjectDto ToSummary(Project project, int itemCount, ProjectTotalsDto totals) =>
+    private static ProjectSummaryResponse ToSummary(Project project, int itemCount, ProjectTotalsResponse totals) =>
         new(project.Id, project.CustomerId, project.Customer.Name, project.Title, project.Status, project.Currency,
             project.ExchangeRate, project.SecondaryCurrency, project.ProjectProfitType, project.ProjectProfitValue,
             project.DiscountAmount, project.Notes, project.CreatedAt, itemCount, totals);
