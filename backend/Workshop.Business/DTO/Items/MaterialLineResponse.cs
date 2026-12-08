@@ -1,7 +1,7 @@
 // الهدف: تعريف كمية مادة القطعة ولقطات أسعارها ومبالغها المحسوبة.
 // Purpose: Define quantity, price snapshots, and calculated amounts for an item material line.
 
-namespace Workshop.Business.DTO.Responses;
+namespace Workshop.Business.DTO.Items;
 
 /// <summary>Quantity, rules, and price snapshots for a material line.</summary>
 /// <param name="MaterialId">Catalog identifier.</param>
@@ -15,7 +15,7 @@ namespace Workshop.Business.DTO.Responses;
 /// <param name="SellPriceSnapshot">Captured sale price per pricing unit.</param>
 /// <param name="SubtotalCost">Material cost across all copies.</param>
 /// <param name="SubtotalSell">Base sale amount across all copies.</param>
-public sealed record MaterialLineDto(
+public sealed record MaterialLineResponse(
     long MaterialId,
     string MaterialName,
     string Unit,

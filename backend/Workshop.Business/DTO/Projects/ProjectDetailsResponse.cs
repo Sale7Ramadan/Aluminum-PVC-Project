@@ -1,8 +1,8 @@
 // الهدف: تعريف رد تفاصيل المشروع الذي يجمع ملخصه وقطعه ودفعاته.
 // Purpose: Define the project details response with its summary, items, and payments.
 
+using Workshop.Business.DTO.Items;
 using Workshop.Business.DTO.Payments;
-using Workshop.Business.DTO.Responses;
 
 namespace Workshop.Business.DTO.Projects;
 
@@ -12,5 +12,5 @@ namespace Workshop.Business.DTO.Projects;
 /// <param name="Payments">Recorded payments in descending date order.</param>
 public sealed record ProjectDetailsResponse(
     ProjectSummaryResponse Project,
-    IReadOnlyList<ItemDto> Items,
+    IReadOnlyList<ItemResponse> Items,
     IReadOnlyList<PaymentResponse> Payments);

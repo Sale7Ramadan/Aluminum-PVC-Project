@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Mvc;
 using Workshop.Business.DTO.Items;
 using Workshop.Business.DTO.Payments;
 using Workshop.Business.DTO.Projects;
-using Workshop.Business.DTO.Responses;
 using Workshop.Business;
 
 namespace Workshop.Api.Controllers;
@@ -85,9 +84,9 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpGet("{id:long}/items/{itemId:long}")]
-    [ProducesResponseType<ItemDto>(200)]
+    [ProducesResponseType<ItemResponse>(200)]
     [ProducesResponseType<ProblemDetails>(404)]
-    public async Task<ActionResult<ItemDto>> GetItem(long id, long itemId, CancellationToken ct) =>
+    public async Task<ActionResult<ItemResponse>> GetItem(long id, long itemId, CancellationToken ct) =>
         Ok(await service.GetItemAsync(id, itemId, ct));
 
     /// <summary>Preview a new item</summary>
@@ -97,10 +96,10 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpPost("{id:long}/items/preview")]
-    [ProducesResponseType<ItemDto>(200)]
+    [ProducesResponseType<ItemResponse>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(404)]
-    public async Task<ActionResult<ItemDto>> PreviewNewItem(long id, ItemRequest request, CancellationToken ct) =>
+    public async Task<ActionResult<ItemResponse>> PreviewNewItem(long id, ItemRequest request, CancellationToken ct) =>
         Ok(await service.PreviewAsync(id, null, request, ct));
 
     /// <summary>Preview edits to an item</summary>
@@ -111,10 +110,10 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpPost("{id:long}/items/{itemId:long}/preview")]
-    [ProducesResponseType<ItemDto>(200)]
+    [ProducesResponseType<ItemResponse>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(404)]
-    public async Task<ActionResult<ItemDto>> PreviewItem(long id, long itemId, ItemRequest request, CancellationToken ct) =>
+    public async Task<ActionResult<ItemResponse>> PreviewItem(long id, long itemId, ItemRequest request, CancellationToken ct) =>
         Ok(await service.PreviewAsync(id, itemId, request, ct));
 
     /// <summary>Add a priced item</summary>
@@ -124,11 +123,11 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The created resource and its location.</returns>
     [HttpPost("{id:long}/items")]
-    [ProducesResponseType<ItemDto>(201)]
+    [ProducesResponseType<ItemResponse>(201)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(409)]
-    public async Task<ActionResult<ItemDto>> CreateItem(long id, ItemRequest request, CancellationToken ct)
+    public async Task<ActionResult<ItemResponse>> CreateItem(long id, ItemRequest request, CancellationToken ct)
     {
         var item = await service.SaveItemAsync(id, null, request, ct);
         return CreatedAtAction(nameof(GetItem), new { id, itemId = item.Id }, item);
@@ -142,11 +141,11 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpPut("{id:long}/items/{itemId:long}")]
-    [ProducesResponseType<ItemDto>(200)]
+    [ProducesResponseType<ItemResponse>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(409)]
-    public async Task<ActionResult<ItemDto>> UpdateItem(long id, long itemId, ItemRequest request, CancellationToken ct) =>
+    public async Task<ActionResult<ItemResponse>> UpdateItem(long id, long itemId, ItemRequest request, CancellationToken ct) =>
         Ok(await service.SaveItemAsync(id, itemId, request, ct));
 
     /// <summary>Remove a priced item</summary>

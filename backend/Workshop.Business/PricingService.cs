@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Workshop.Business.DTO.Items;
 using Workshop.Business.DTO.Projects;
-using Workshop.Business.DTO.Responses;
 using Workshop.Data;
 
 namespace Workshop.Business;
@@ -23,7 +22,7 @@ public sealed class PricingService
     /// <param name="catalog">Current material rows for the requested identifiers.</param>
     /// <param name="existing">Saved item being edited, when applicable.</param>
     /// <returns>Calculated quantities and unit prices without modifying tracked entities.</returns>
-    public ItemDto Calculate(ItemRequest request, IReadOnlyDictionary<long, Material> catalog, ProjectItem? existing)
+    public ItemResponse Calculate(ItemRequest request, IReadOnlyDictionary<long, Material> catalog, ProjectItem? existing)
     {
         decimal[] vertical = ValidateDividers(request.LayoutJson.VerticalDividers);
         decimal[] horizontal = ValidateDividers(request.LayoutJson.HorizontalDividers);
@@ -51,7 +50,7 @@ public sealed class PricingService
             ["piece"] = ("piece", 1m),
             ["panels"] = ("piece", (vertical.Length + 1) * (horizontal.Length + 1))
         };
-        var lines = new List<MaterialLineDto>();
+        var lines = new List<MaterialLineResponse>();
         foreach (var selection in request.Materials)
         {
             if (!catalog.TryGetValue(selection.MaterialId, out var material))
@@ -79,7 +78,7 @@ public sealed class PricingService
             if (quantity == 0)
                 throw new InvalidWorkshopRequestException($"كمية «{material.Name}» أصغر من دقة القياس المدعومة.");
 
-            lines.Add(new MaterialLineDto(material.Id, material.Name, unit, selection.Usage, selection.Multiplier, divisor,
+            lines.Add(new MaterialLineResponse(material.Id, material.Name, unit, selection.Usage, selection.Multiplier, divisor,
                 quantity, costPrice, sellPrice, Money(quantity * costPrice), Money(quantity * sellPrice)));
         }
 
@@ -88,7 +87,7 @@ public sealed class PricingService
         decimal markupValue = request.ItemProfitType == "none" ? 0 : request.ItemProfitValue;
         decimal final = baseSell + Markup(baseSell, request.ItemProfitType, markupValue);
         var layout = new LayoutDto { VerticalDividers = vertical, HorizontalDividers = horizontal };
-        return new ItemDto(existing?.Id ?? 0, request.ItemName.Trim(), request.Quantity, request.WidthCm, request.HeightCm,
+        return new ItemResponse(existing?.Id ?? 0, request.ItemName.Trim(), request.Quantity, request.WidthCm, request.HeightCm,
             layout, request.ItemProfitType, markupValue, unitCost, baseSell, final, final - unitCost,
             final * request.Quantity, lines);
     }
@@ -96,18 +95,18 @@ public sealed class PricingService
     /// <summary>Restores a saved item view using persisted values and measurement snapshots.</summary>
     /// <param name="item">Stored item with its material lines and current catalog names.</param>
     /// <returns>Item geometry, exact saved prices, and material breakdown.</returns>
-    public ItemDto Read(ProjectItem item)
+    public ItemResponse Read(ProjectItem item)
     {
         var layout = ReadLayout(item);
         var materials = item.Materials.ToDictionary(x => x.MaterialId);
         var lines = layout.MaterialRules.Select(rule =>
         {
             var line = materials[rule.MaterialId];
-            return new MaterialLineDto(rule.MaterialId, line.Material.Name, rule.Unit, rule.Usage, rule.Multiplier,
+            return new MaterialLineResponse(rule.MaterialId, line.Material.Name, rule.Unit, rule.Usage, rule.Multiplier,
                 rule.CalculationDivisor, line.CalculatedQuantity, line.CostPriceSnapshot, line.SellPriceSnapshot,
                 line.SubtotalCost, line.SubtotalSell);
         }).ToArray();
-        return new ItemDto(item.Id, item.ItemName, item.Quantity, item.WidthCm, item.HeightCm, layout.Geometry(),
+        return new ItemResponse(item.Id, item.ItemName, item.Quantity, item.WidthCm, item.HeightCm, layout.Geometry(),
             item.ItemProfitType, item.ItemProfitValue, item.UnitCostTotal, item.UnitBaseSellTotal, item.UnitFinalPrice,
             item.UnitFinalPrice - item.UnitCostTotal, item.UnitFinalPrice * item.Quantity, lines);
     }
@@ -115,7 +114,7 @@ public sealed class PricingService
     /// <summary>Serializes the item geometry and the measurement rules required for future edits.</summary>
     /// <param name="item">Calculated item and material rules.</param>
     /// <returns>JSON persisted in project_items.layout_json as JSONB.</returns>
-    public JsonElement SerializeLayout(ItemDto item) =>
+    public JsonElement SerializeLayout(ItemResponse item) =>
         JsonSerializer.SerializeToElement(new SavedLayout(item.LayoutJson.VerticalDividers, item.LayoutJson.HorizontalDividers,
             item.Materials.Select(x => new MaterialRule(x.MaterialId, x.Usage, x.Multiplier, x.Unit, x.CalculationDivisor)).ToArray()),
             JsonOptions);
