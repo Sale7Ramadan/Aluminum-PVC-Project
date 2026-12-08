@@ -55,14 +55,3 @@ public sealed record ItemDto(
     decimal UnitProfit,
     decimal LineFinalPrice,
     IReadOnlyList<MaterialLineDto> Materials);
-
-/// <summary>A stored project payment in its primary currency.</summary>
-/// <param name="Id">Payment identifier.</param>
-/// <param name="Amount">Amount credited to the project.</param>
-/// <param name="PaymentDate">Payment date.</param>
-/// <param name="Note">Optional reference.</param>
-public sealed record PaymentDto(
-    long Id,
-    decimal Amount,
-    DateOnly PaymentDate,
-    string? Note);

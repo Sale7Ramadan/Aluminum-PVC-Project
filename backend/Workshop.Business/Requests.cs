@@ -68,22 +68,6 @@ public sealed class ItemRequest
     public MaterialSelection[] Materials { get; init; } = [];
 }
 
-/// <summary>A payment applied to a single project.</summary>
-public sealed class PaymentRequest
-{
-    /// <summary>Positive payment amount in USD.</summary>
-    [Range(typeof(decimal), "0.01", "1000000000"), DecimalPlaces(2)]
-    public decimal Amount { get; init; }
-
-    /// <summary>Payment calendar date.</summary>
-    [JsonRequired]
-    public DateOnly PaymentDate { get; init; }
-
-    /// <summary>Optional payment reference.</summary>
-    [StringLength(500)]
-    public string? Note { get; init; }
-}
-
 /// <summary>Rejects decimal input beyond the precision the feature supports.</summary>
 /// <param name="places">Maximum count of meaningful decimal places.</param>
 [AttributeUsage(AttributeTargets.Property)]
