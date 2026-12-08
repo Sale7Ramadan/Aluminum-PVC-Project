@@ -4,7 +4,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
-namespace Workshop.Business.Contracts.Payments;
+namespace Workshop.Business.DTO.Requests;
 
 /// <summary>A payment applied to a single project.</summary>
 public sealed class PaymentRequest

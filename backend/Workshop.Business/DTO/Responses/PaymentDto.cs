@@ -1,7 +1,7 @@
 // الهدف: تعريف بيانات الدفعة المحفوظة التي يرجعها الخادم.
 // Purpose: Define the saved payment data returned by the API.
 
-namespace Workshop.Business.Contracts.Payments;
+namespace Workshop.Business.DTO.Responses;
 
 /// <summary>A stored project payment in its primary currency.</summary>
 /// <param name="Id">Payment identifier.</param>

@@ -3,7 +3,7 @@
 
 using System.ComponentModel.DataAnnotations;
 
-namespace Workshop.Business.Contracts.Materials;
+namespace Workshop.Business.DTO.Requests;
 
 /// <summary>Current catalog prices and calculation settings.</summary>
 public sealed class MaterialRequest

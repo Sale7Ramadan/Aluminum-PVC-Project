@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
+using Workshop.Business.DTO.Requests;
+using Workshop.Business.DTO.Responses;
 using Workshop.Business;
-using Workshop.Business.Contracts.Materials;
 
 namespace Workshop.Api.Controllers;
 
