@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
+using Workshop.Business.DTO.Items;
 using Workshop.Business.DTO.Payments;
 using Workshop.Business.DTO.Projects;
-using Workshop.Business.DTO.Requests;
 using Workshop.Business.DTO.Responses;
 using Workshop.Business;
 
