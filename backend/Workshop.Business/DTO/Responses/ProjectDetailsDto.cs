@@ -4,7 +4,7 @@
 using Workshop.Business.Contracts.Items;
 using Workshop.Business.Contracts.Payments;
 
-namespace Workshop.Business.Contracts.Projects;
+namespace Workshop.Business.DTO.Responses;
 
 /// <summary>Complete project backed by a consistent database snapshot.</summary>
 /// <param name="Project">Project metadata and totals.</param>

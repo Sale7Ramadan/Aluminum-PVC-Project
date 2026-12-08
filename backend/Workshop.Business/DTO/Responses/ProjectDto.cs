@@ -1,9 +1,7 @@
 // الهدف: تعريف ملخص المشروع مع بيانات الزبون وعدد القطع والمجاميع.
 // Purpose: Define the project summary with customer details, item count, and totals.
 
-using Workshop.Business.DTO.Responses;
-
-namespace Workshop.Business.Contracts.Projects;
+namespace Workshop.Business.DTO.Responses;
 
 /// <summary>Project list entry with customer and financial totals.</summary>
 /// <param name="Id">Project identifier.</param>
