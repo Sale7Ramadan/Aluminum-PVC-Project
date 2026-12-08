@@ -4,6 +4,7 @@
 using Swashbuckle.AspNetCore.SwaggerGen;
 using Workshop.Business.DTO.Customers;
 using Workshop.Business.DTO.Materials;
+using Workshop.Business.DTO.Payments;
 
 namespace Workshop.Api.OpenApi;
 
@@ -13,6 +14,7 @@ internal static class DtoSchemaIds
     {
         [typeof(CustomerResponse)] = "CustomerDto",
         [typeof(MaterialResponse)] = "MaterialDto",
+        [typeof(PaymentResponse)] = "PaymentDto",
     };
 
     internal static void Configure(SwaggerGenOptions options)

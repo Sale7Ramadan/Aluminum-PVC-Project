@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Workshop.Business.DTO.Payments;
 using Workshop.Business.DTO.Requests;
 using Workshop.Business.DTO.Responses;
 using Workshop.Business;
@@ -170,9 +171,9 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpGet("{id:long}/payments/{paymentId:long}")]
-    [ProducesResponseType<PaymentDto>(200)]
+    [ProducesResponseType<PaymentResponse>(200)]
     [ProducesResponseType<ProblemDetails>(404)]
-    public async Task<ActionResult<PaymentDto>> GetPayment(long id, long paymentId, CancellationToken ct) =>
+    public async Task<ActionResult<PaymentResponse>> GetPayment(long id, long paymentId, CancellationToken ct) =>
         Ok(await service.GetPaymentAsync(id, paymentId, ct));
 
     /// <summary>Record a payment</summary>
@@ -182,11 +183,11 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The created resource and its location.</returns>
     [HttpPost("{id:long}/payments")]
-    [ProducesResponseType<PaymentDto>(201)]
+    [ProducesResponseType<PaymentResponse>(201)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(409)]
-    public async Task<ActionResult<PaymentDto>> CreatePayment(long id, PaymentRequest request, CancellationToken ct)
+    public async Task<ActionResult<PaymentResponse>> CreatePayment(long id, PaymentRequest request, CancellationToken ct)
     {
         var payment = await service.SavePaymentAsync(id, null, request, ct);
         return CreatedAtAction(nameof(GetPayment), new { id, paymentId = payment.Id }, payment);
@@ -200,11 +201,11 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpPut("{id:long}/payments/{paymentId:long}")]
-    [ProducesResponseType<PaymentDto>(200)]
+    [ProducesResponseType<PaymentResponse>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(409)]
-    public async Task<ActionResult<PaymentDto>> UpdatePayment(long id, long paymentId, PaymentRequest request, CancellationToken ct) =>
+    public async Task<ActionResult<PaymentResponse>> UpdatePayment(long id, long paymentId, PaymentRequest request, CancellationToken ct) =>
         Ok(await service.SavePaymentAsync(id, paymentId, request, ct));
 
     /// <summary>Remove a payment</summary>
