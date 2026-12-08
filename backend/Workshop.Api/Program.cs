@@ -31,6 +31,7 @@ builder.Services.AddExceptionHandler<Workshop.Api.WorkshopExceptionHandler>();
 builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new() { Title = "Workshop Pricing API", Version = "v1" });
+    Workshop.Api.OpenApi.DtoSchemaIds.Configure(options);
     foreach (var name in new[] { "Workshop.Api", "Workshop.Business", "Workshop.Data" })
         options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, $"{name}.xml"), includeControllerXmlComments: true);
 });

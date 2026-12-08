@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
-using Workshop.Business.DTO.Requests;
-using Workshop.Business.DTO.Responses;
+using Workshop.Business.DTO.Items;
+using Workshop.Business.DTO.Payments;
+using Workshop.Business.DTO.Projects;
 using Workshop.Business;
 
 namespace Workshop.Api.Controllers;
@@ -17,8 +18,8 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpGet]
-    [ProducesResponseType<ProjectDto[]>(200)]
-    public async Task<ActionResult<ProjectDto[]>> List(CancellationToken ct) =>
+    [ProducesResponseType<ProjectSummaryResponse[]>(200)]
+    public async Task<ActionResult<ProjectSummaryResponse[]>> List(CancellationToken ct) =>
         Ok(await service.ListAsync(ct));
 
     /// <summary>Get project details</summary>
@@ -27,9 +28,9 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpGet("{id:long}")]
-    [ProducesResponseType<ProjectDetailsDto>(200)]
+    [ProducesResponseType<ProjectDetailsResponse>(200)]
     [ProducesResponseType<ProblemDetails>(404)]
-    public async Task<ActionResult<ProjectDetailsDto>> Get(long id, CancellationToken ct) =>
+    public async Task<ActionResult<ProjectDetailsResponse>> Get(long id, CancellationToken ct) =>
         Ok(await service.DetailsAsync(id, ct));
 
     /// <summary>Create a project</summary>
@@ -38,10 +39,10 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The created resource and its location.</returns>
     [HttpPost]
-    [ProducesResponseType<ProjectDetailsDto>(201)]
+    [ProducesResponseType<ProjectDetailsResponse>(201)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(409)]
-    public async Task<ActionResult<ProjectDetailsDto>> Create(ProjectCreateRequest request, CancellationToken ct)
+    public async Task<ActionResult<ProjectDetailsResponse>> Create(ProjectCreateRequest request, CancellationToken ct)
     {
         var result = await service.CreateAsync(request, ct);
         return CreatedAtAction(nameof(Get), new { id = result.Project.Id }, result);
@@ -54,11 +55,11 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpPut("{id:long}")]
-    [ProducesResponseType<ProjectDetailsDto>(200)]
+    [ProducesResponseType<ProjectDetailsResponse>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(409)]
-    public async Task<ActionResult<ProjectDetailsDto>> Update(long id, ProjectRequest request, CancellationToken ct) =>
+    public async Task<ActionResult<ProjectDetailsResponse>> Update(long id, ProjectRequest request, CancellationToken ct) =>
         Ok(await service.UpdateAsync(id, request, ct));
 
     /// <summary>Delete a project</summary>
@@ -83,9 +84,9 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpGet("{id:long}/items/{itemId:long}")]
-    [ProducesResponseType<ItemDto>(200)]
+    [ProducesResponseType<ItemResponse>(200)]
     [ProducesResponseType<ProblemDetails>(404)]
-    public async Task<ActionResult<ItemDto>> GetItem(long id, long itemId, CancellationToken ct) =>
+    public async Task<ActionResult<ItemResponse>> GetItem(long id, long itemId, CancellationToken ct) =>
         Ok(await service.GetItemAsync(id, itemId, ct));
 
     /// <summary>Preview a new item</summary>
@@ -95,10 +96,10 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpPost("{id:long}/items/preview")]
-    [ProducesResponseType<ItemDto>(200)]
+    [ProducesResponseType<ItemResponse>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(404)]
-    public async Task<ActionResult<ItemDto>> PreviewNewItem(long id, ItemRequest request, CancellationToken ct) =>
+    public async Task<ActionResult<ItemResponse>> PreviewNewItem(long id, ItemRequest request, CancellationToken ct) =>
         Ok(await service.PreviewAsync(id, null, request, ct));
 
     /// <summary>Preview edits to an item</summary>
@@ -109,10 +110,10 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpPost("{id:long}/items/{itemId:long}/preview")]
-    [ProducesResponseType<ItemDto>(200)]
+    [ProducesResponseType<ItemResponse>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(404)]
-    public async Task<ActionResult<ItemDto>> PreviewItem(long id, long itemId, ItemRequest request, CancellationToken ct) =>
+    public async Task<ActionResult<ItemResponse>> PreviewItem(long id, long itemId, ItemRequest request, CancellationToken ct) =>
         Ok(await service.PreviewAsync(id, itemId, request, ct));
 
     /// <summary>Add a priced item</summary>
@@ -122,11 +123,11 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The created resource and its location.</returns>
     [HttpPost("{id:long}/items")]
-    [ProducesResponseType<ItemDto>(201)]
+    [ProducesResponseType<ItemResponse>(201)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(409)]
-    public async Task<ActionResult<ItemDto>> CreateItem(long id, ItemRequest request, CancellationToken ct)
+    public async Task<ActionResult<ItemResponse>> CreateItem(long id, ItemRequest request, CancellationToken ct)
     {
         var item = await service.SaveItemAsync(id, null, request, ct);
         return CreatedAtAction(nameof(GetItem), new { id, itemId = item.Id }, item);
@@ -140,11 +141,11 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpPut("{id:long}/items/{itemId:long}")]
-    [ProducesResponseType<ItemDto>(200)]
+    [ProducesResponseType<ItemResponse>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(409)]
-    public async Task<ActionResult<ItemDto>> UpdateItem(long id, long itemId, ItemRequest request, CancellationToken ct) =>
+    public async Task<ActionResult<ItemResponse>> UpdateItem(long id, long itemId, ItemRequest request, CancellationToken ct) =>
         Ok(await service.SaveItemAsync(id, itemId, request, ct));
 
     /// <summary>Remove a priced item</summary>
@@ -170,9 +171,9 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpGet("{id:long}/payments/{paymentId:long}")]
-    [ProducesResponseType<PaymentDto>(200)]
+    [ProducesResponseType<PaymentResponse>(200)]
     [ProducesResponseType<ProblemDetails>(404)]
-    public async Task<ActionResult<PaymentDto>> GetPayment(long id, long paymentId, CancellationToken ct) =>
+    public async Task<ActionResult<PaymentResponse>> GetPayment(long id, long paymentId, CancellationToken ct) =>
         Ok(await service.GetPaymentAsync(id, paymentId, ct));
 
     /// <summary>Record a payment</summary>
@@ -182,11 +183,11 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The created resource and its location.</returns>
     [HttpPost("{id:long}/payments")]
-    [ProducesResponseType<PaymentDto>(201)]
+    [ProducesResponseType<PaymentResponse>(201)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(409)]
-    public async Task<ActionResult<PaymentDto>> CreatePayment(long id, PaymentRequest request, CancellationToken ct)
+    public async Task<ActionResult<PaymentResponse>> CreatePayment(long id, PaymentRequest request, CancellationToken ct)
     {
         var payment = await service.SavePaymentAsync(id, null, request, ct);
         return CreatedAtAction(nameof(GetPayment), new { id, paymentId = payment.Id }, payment);
@@ -200,11 +201,11 @@ public sealed class ProjectsController(ProjectService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpPut("{id:long}/payments/{paymentId:long}")]
-    [ProducesResponseType<PaymentDto>(200)]
+    [ProducesResponseType<PaymentResponse>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(409)]
-    public async Task<ActionResult<PaymentDto>> UpdatePayment(long id, long paymentId, PaymentRequest request, CancellationToken ct) =>
+    public async Task<ActionResult<PaymentResponse>> UpdatePayment(long id, long paymentId, PaymentRequest request, CancellationToken ct) =>
         Ok(await service.SavePaymentAsync(id, paymentId, request, ct));
 
     /// <summary>Remove a payment</summary>

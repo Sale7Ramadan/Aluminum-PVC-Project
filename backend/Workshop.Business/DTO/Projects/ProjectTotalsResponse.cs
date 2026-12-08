@@ -1,7 +1,7 @@
 // الهدف: تعريف المجاميع المالية التي يعرضها الخادم للمشروع.
 // Purpose: Define the project financial totals returned by the server.
 
-namespace Workshop.Business.DTO.Responses;
+namespace Workshop.Business.DTO.Projects;
 
 /// <summary>Project-level quote, profit and payment figures in USD.</summary>
 /// <param name="CostTotal">Cost of all items.</param>
@@ -13,7 +13,7 @@ namespace Workshop.Business.DTO.Responses;
 /// <param name="NetProfit">Final quote less total cost.</param>
 /// <param name="PaidTotal">Total credited payments.</param>
 /// <param name="Remaining">Final price less paid amount. Negative values represent overpayment.</param>
-public sealed record ProjectTotalsDto(
+public sealed record ProjectTotalsResponse(
     decimal CostTotal,
     decimal BaseSellTotal,
     decimal ItemTotal,

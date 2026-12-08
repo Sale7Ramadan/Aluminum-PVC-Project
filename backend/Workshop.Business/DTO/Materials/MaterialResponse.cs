@@ -1,7 +1,7 @@
 // الهدف: تعريف بيانات مادة الكتالوج وأسعارها الحالية في ردّ واجهة برمجة التطبيق.
 // Purpose: Define the catalog material and current prices returned by the API.
 
-namespace Workshop.Business.DTO.Responses;
+namespace Workshop.Business.DTO.Materials;
 
 /// <summary>A priced material in the catalog.</summary>
 /// <param name="Id">Material identifier.</param>
@@ -13,7 +13,7 @@ namespace Workshop.Business.DTO.Responses;
 /// <param name="CalculationDivisor">Current measurement divisor.</param>
 /// <param name="IsActive">Availability for new designs.</param>
 /// <param name="CreatedAt">UTC creation time.</param>
-public sealed record MaterialDto(
+public sealed record MaterialResponse(
     long Id,
     string Name,
     string Category,

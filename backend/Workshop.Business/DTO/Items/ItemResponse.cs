@@ -1,9 +1,7 @@
 // الهدف: تعريف ردّ القطعة مع رسمها وأسعارها وتفاصيل موادها.
 // Purpose: Define the item response with its geometry, prices, and material breakdown.
 
-using Workshop.Business.DTO.Shared;
-
-namespace Workshop.Business.DTO.Responses;
+namespace Workshop.Business.DTO.Items;
 
 /// <summary>A calculated item design and its material breakdown.</summary>
 /// <param name="Id">Saved identifier or zero for a new preview.</param>
@@ -20,7 +18,7 @@ namespace Workshop.Business.DTO.Responses;
 /// <param name="UnitProfit">Selling price less cost for one unit.</param>
 /// <param name="LineFinalPrice">Final selling price times copy count.</param>
 /// <param name="Materials">Material lines with price snapshots.</param>
-public sealed record ItemDto(
+public sealed record ItemResponse(
     long Id,
     string ItemName,
     int Quantity,
@@ -34,4 +32,4 @@ public sealed record ItemDto(
     decimal UnitFinalPrice,
     decimal UnitProfit,
     decimal LineFinalPrice,
-    IReadOnlyList<MaterialLineDto> Materials);
+    IReadOnlyList<MaterialLineResponse> Materials);

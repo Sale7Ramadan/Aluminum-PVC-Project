@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
-using Workshop.Business.DTO.Requests;
-using Workshop.Business.DTO.Responses;
+using Workshop.Business.DTO.Materials;
 using Workshop.Business;
 
 namespace Workshop.Api.Controllers;
@@ -17,8 +16,8 @@ public sealed class MaterialsController(CatalogService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpGet]
-    [ProducesResponseType<MaterialDto[]>(200)]
-    public async Task<ActionResult<MaterialDto[]>> List(CancellationToken ct) =>
+    [ProducesResponseType<MaterialResponse[]>(200)]
+    public async Task<ActionResult<MaterialResponse[]>> List(CancellationToken ct) =>
         Ok(await service.ListMaterialsAsync(ct));
 
     /// <summary>Get a material</summary>
@@ -27,9 +26,9 @@ public sealed class MaterialsController(CatalogService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpGet("{id:long}")]
-    [ProducesResponseType<MaterialDto>(200)]
+    [ProducesResponseType<MaterialResponse>(200)]
     [ProducesResponseType<ProblemDetails>(404)]
-    public async Task<ActionResult<MaterialDto>> Get(long id, CancellationToken ct) =>
+    public async Task<ActionResult<MaterialResponse>> Get(long id, CancellationToken ct) =>
         Ok(await service.GetMaterialAsync(id, ct));
 
     /// <summary>Create a material</summary>
@@ -38,10 +37,10 @@ public sealed class MaterialsController(CatalogService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The created resource and its location.</returns>
     [HttpPost]
-    [ProducesResponseType<MaterialDto>(201)]
+    [ProducesResponseType<MaterialResponse>(201)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(409)]
-    public async Task<ActionResult<MaterialDto>> Create(MaterialRequest request, CancellationToken ct)
+    public async Task<ActionResult<MaterialResponse>> Create(MaterialRequest request, CancellationToken ct)
     {
         var entry = await service.CreateMaterialAsync(request, ct);
         return CreatedAtAction(nameof(Get), new { id = entry.Id }, entry);
@@ -54,11 +53,11 @@ public sealed class MaterialsController(CatalogService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpPut("{id:long}")]
-    [ProducesResponseType<MaterialDto>(200)]
+    [ProducesResponseType<MaterialResponse>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(409)]
-    public async Task<ActionResult<MaterialDto>> Update(long id, MaterialRequest request, CancellationToken ct) =>
+    public async Task<ActionResult<MaterialResponse>> Update(long id, MaterialRequest request, CancellationToken ct) =>
         Ok(await service.UpdateMaterialAsync(id, request, ct));
 
     /// <summary>Delete a material</summary>
@@ -83,10 +82,10 @@ public sealed class MaterialsController(CatalogService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpPatch("{id:long}/status")]
-    [ProducesResponseType<MaterialDto>(200)]
+    [ProducesResponseType<MaterialResponse>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(409)]
-    public async Task<ActionResult<MaterialDto>> SetStatus(long id, MaterialStatusRequest request, CancellationToken ct) =>
+    public async Task<ActionResult<MaterialResponse>> SetStatus(long id, MaterialStatusRequest request, CancellationToken ct) =>
         Ok(await service.SetMaterialStatusAsync(id, request, ct));
 }

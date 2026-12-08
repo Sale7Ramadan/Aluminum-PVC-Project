@@ -2,9 +2,8 @@
 // Purpose: Define and validate the fields for previewing or saving a project item.
 
 using System.ComponentModel.DataAnnotations;
-using Workshop.Business.DTO.Shared;
 
-namespace Workshop.Business.DTO.Requests;
+namespace Workshop.Business.DTO.Items;
 
 /// <summary>Input for previewing or saving a project item.</summary>
 public sealed class ItemRequest
@@ -39,5 +38,5 @@ public sealed class ItemRequest
 
     /// <summary>Selected materials with a measurement and multiplier.</summary>
     [Required, MinLength(1), MaxLength(100)]
-    public MaterialSelection[] Materials { get; init; } = [];
+    public MaterialSelectionRequest[] Materials { get; init; } = [];
 }
