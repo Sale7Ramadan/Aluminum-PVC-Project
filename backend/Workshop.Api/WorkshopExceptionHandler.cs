@@ -1,12 +1,12 @@
 using Microsoft.AspNetCore.Diagnostics;
-using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Workshop.Business;
 
 namespace Workshop.Api;
 
-internal sealed class WorkshopExceptionHandler(IProblemDetailsService problemDetails) : IExceptionHandler
+internal sealed class WorkshopExceptionHandler(ProblemDetailsFactory problemDetails) : IExceptionHandler
 {
-    public ValueTask<bool> TryHandleAsync(HttpContext http, Exception exception, CancellationToken cancellationToken)
+    public async ValueTask<bool> TryHandleAsync(HttpContext http, Exception exception, CancellationToken cancellationToken)
     {
         var status = exception switch
         {
@@ -16,13 +16,10 @@ internal sealed class WorkshopExceptionHandler(IProblemDetailsService problemDet
             _ => 0
         };
         if (status == 0)
-            return ValueTask.FromResult(false);
+            return false;
 
-        http.Response.StatusCode = status;
-        return problemDetails.TryWriteAsync(new ProblemDetailsContext
-        {
-            HttpContext = http,
-            ProblemDetails = new ProblemDetails { Status = status, Detail = exception.Message }
-        });
+        var problem = problemDetails.CreateProblemDetails(http, status, detail: exception.Message);
+        await Results.Problem(problem).ExecuteAsync(http);
+        return true;
     }
 }
