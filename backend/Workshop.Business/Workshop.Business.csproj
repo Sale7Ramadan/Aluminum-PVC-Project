@@ -2,6 +2,5 @@
   <ItemGroup>
     <ProjectReference Include="../Workshop.Business.Abstractions/Workshop.Business.Abstractions.csproj" />
     <ProjectReference Include="../Workshop.Data/Entities/Workshop.Entities.csproj" />
-    <ProjectReference Include="../Workshop.Data/Workshop.Data.csproj" />
   </ItemGroup>
 </Project>
