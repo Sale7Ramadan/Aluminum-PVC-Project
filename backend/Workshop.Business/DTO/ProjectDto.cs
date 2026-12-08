@@ -1,9 +1,10 @@
-// الهدف: تعريف حقول المشروع المشتركة بين الإنشاء والتعديل وقواعد التحقق منها.
-// Purpose: Define and validate the project fields shared by creation and editing.
+// الهدف: عقود إنشاء المشاريع وتعديلها وردود الملخص والتفاصيل والمجاميع.
+// Purpose: Project creation and update requests, summaries, details, and totals.
 
 using System.ComponentModel.DataAnnotations;
+using Workshop.Business.DTO.Requests;
 
-namespace Workshop.Business.DTO.Requests;
+namespace Workshop.Business.DTO;
 
 /// <summary>Project details and quote-wide price adjustments.</summary>
 public class ProjectRequest
@@ -47,4 +48,12 @@ public class ProjectRequest
     /// <summary>Optional job notes.</summary>
     [StringLength(2000)]
     public string? Notes { get; init; }
+}
+
+/// <summary>Creates a job and optionally prices its initial items in the same database transaction.</summary>
+public sealed class ProjectCreateRequest : ProjectRequest
+{
+    /// <summary>Initial item designs to price and save with the project.</summary>
+    [Required, MaxLength(100)]
+    public ItemRequest[] Items { get; init; } = [];
 }

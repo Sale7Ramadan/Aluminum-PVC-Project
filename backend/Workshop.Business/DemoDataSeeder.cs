@@ -1,5 +1,6 @@
 using Workshop.Business.DTO.Requests;
 using Workshop.Business.DTO.Shared;
+using Workshop.Business.DTO;
 using Workshop.Data;
 
 namespace Workshop.Business;
