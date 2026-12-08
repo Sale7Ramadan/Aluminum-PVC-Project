@@ -11,27 +11,21 @@
 
 ## التشغيل المحلي
 
-تحتاج إلى .NET 10 SDK وPostgreSQL وNode.js 22.12 أو 24. اضبط `ConnectionStrings:Workshop` في `backend/Workshop.Api/appsettings.json` أو عبر متغير البيئة `ConnectionStrings__Workshop`. يبدأ التطبيق بتطبيق ترحيلات EF Core قبل استقبال الطلبات. يحتاج حساب الاتصال إلى صلاحية إنشاء قاعدة البيانات إذا كانت غير موجودة، أو إلى صلاحيات الترحيل على القاعدة الموجودة.
+تحتاج إلى .NET 10 SDK وPostgreSQL وNode.js 22.12 أو 24. اضبط `ConnectionStrings:Workshop` محلياً عبر متغير البيئة `ConnectionStrings__Workshop` أو إعدادات الخادم. عند الإقلاع يطبّق الخادم ترحيلات EF Core على قاعدة البيانات التي ضبطتها.
 
-من مجلد `workshop-mvp`، ابنِ الواجهة ثم شغّل الخادم في PowerShell.
+على الجهاز لأول مرة، وثّق شهادة التطوير وأنشئ حساب المعلم بحسب [خطوات إعداد الحساب](docs/backend/workshop-authentication.md#التشغيل-المحلي).
 
-```powershell
-npm --prefix frontend ci
-npm --prefix frontend run build
-dotnet run --project backend/Workshop.Api
-```
-
-افتح [واجهة الورشة](http://localhost:5098) و[Swagger](http://localhost:5098/swagger/) من الخادم نفسه. تُقدّم نسخة Angular المبنية من `frontend/dist/workshop/browser`، وتصل طلبات `/api` إلى ASP.NET مباشرة. بعد تغيير كود الواجهة، أعد بناء Angular وحدّث الصفحة. هذه النسخة مخصصة للاستخدام المحلي.
-
-إذا كانت القاعدة فارغة، يضيف التشغيل زبوناً تجريبياً وثلاث مواد ومشروع نافذة مسعّراً مع دفعة جزئية. لتشغيل قاعدة فارغة بلا أمثلة، اضبط `$env:Workshop__SeedDemoData = 'false'` قبل أمر التشغيل.
-
-للتطوير مع التحديث التلقائي، اترك خادم ASP.NET يعمل على المنفذ 5098، ثم نفّذ الأمر التالي من مجلد `workshop-mvp` في نافذة أخرى.
+شغّل الأمر التالي من مجلد `workshop-mvp` في PowerShell.
 
 ```powershell
-npm --prefix frontend start
+.\start-workshop.ps1
 ```
 
-افتح [خادم Angular للتطوير](http://localhost:4200). يستخدم `ng serve` إعدادات تمرير `/api` تلقائياً. لاختبار الاتصال، افتح [قائمة المشاريع من الـ API](http://localhost:5098/api/projects). عند نجاح الاتصال بقاعدة البيانات يظهر رد JSON.
+يجهّز الأمر نسخة Angular الحالية ويشغّل ASP.NET ويفتح [واجهة الورشة](https://localhost:7098/) تلقائياً. يعرض الخادم نفسه [Swagger](https://localhost:7098/swagger/). لإيقاف المشروع، اضغط `Ctrl+C` في طرفية التشغيل.
+
+البيانات التجريبية معطلة افتراضياً. لتفعيلها على قاعدة تطوير فارغة، اضبط `$env:Workshop__SeedDemoData = 'true'` قبل التشغيل.
+
+أثناء تطوير Angular بالتحديث الفوري، اترك ASP.NET يعمل على المنفذ 7098 وشغّل `npm --prefix frontend start` لفتح الواجهة على [خادم تطوير Angular](https://localhost:4200). يمرّر خادم التطوير طلبات `/api` إلى ASP.NET.
 
 ## قواعد التسعير
 

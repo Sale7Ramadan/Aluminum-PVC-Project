@@ -52,7 +52,11 @@ internal static class RepositoryInterfaceChecks
         var service = new CatalogService(store, store);
         var material = await service.CreateMaterialAsync(new MaterialRequest { Name = "Profile", SellPrice = 6m }, default);
         await service.SetMaterialStatusAsync(material.Id, new MaterialStatusRequest { IsActive = false }, default);
-        Check(!(await service.GetMaterialAsync(material.Id, default)).IsActive, "material status uses the material repository");
+        var read = await service.GetMaterialAsync(material.Id, default);
+        var listed = (await service.ListMaterialsAsync(default)).Single();
+        var expected = material with { IsActive = false };
+        Check(read == expected && listed == read,
+            "material details and listing preserve inactive entries and catalog fields");
         Check(store.SaveCount == 2, "catalog writes commit once per operation");
     }
 
@@ -84,6 +88,14 @@ internal static class RepositoryInterfaceChecks
         await ExpectMissing(() => projects.GetPaymentAsync(other.Project.Id, payment.Id, default), "payment lookup is project scoped");
         var details = await projects.DetailsAsync(project.Project.Id, default);
         Check(details.Project.Totals.Remaining == 18m && store.SaveCount == saves + 2, "payment and item share project totals");
+
+        await catalog.UpdateMaterialAsync(material.Id,
+            new MaterialRequest { Name = "Updated profile", CostPrice = 100m, SellPrice = 200m, IsActive = false }, default);
+        var editPreview = await projects.PreviewAsync(project.Project.Id, saved.Id, item, default);
+        var retained = editPreview.Materials.Single();
+        Check(retained.MaterialName == "Updated profile" && retained.CostPriceSnapshot == 4m &&
+            retained.SellPriceSnapshot == 6m && editPreview.LineFinalPrice == saved.LineFinalPrice,
+            "pricing projection retains saved prices after catalog changes");
     }
 
     private static async Task ProjectListUsesProjectedValues()

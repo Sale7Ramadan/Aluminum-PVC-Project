@@ -13,15 +13,13 @@ dotnet run --project backend/Workshop.Api --no-launch-profile -- create-owner
 
 يدخل المعلم اسم المستخدم وكلمة مرور من 15 محرفاً على الأقل، ثم يعيد إدخالها للتأكيد. يطبّق الأمر ترحيلات قاعدة البيانات قبل إنشاء الحساب. إنشاء الحساب مستقل عن تفعيل البيانات التجريبية.
 
-لبناء الواجهة وتقديمها من نفس الخادم:
+للتشغيل اليومي من جذر المشروع:
 
 ```powershell
-npm --prefix frontend ci
-npm --prefix frontend run build
-dotnet run --project backend/Workshop.Api
+.\start-workshop.ps1
 ```
 
-افتح [مِقياس على HTTPS محلياً](https://localhost:7098). أثناء تطوير الواجهة بالتحديث المباشر، شغّل خادم Angular من مجلد `frontend` باستخدام `npm start -- --ssl`. يحوّل وكيل التطوير طلبات `/api` إلى خادم .NET المحلي على المنفذ 7098.
+يبني الأمر الواجهة ويشغّل `Workshop.Api` ويفتح [مِقياس على HTTPS](https://localhost:7098). ويمكن استخدام `npm --prefix frontend start` في نافذة أخرى عند الحاجة إلى التحديث المباشر في Angular.
 
 عند نشر نسخة الورشة، قدّم الواجهة والـAPI من عنوان HTTPS واحد. شغّل `dotnet Workshop.Api.dll create-owner` من مجلد النشر وعلى اتصال قاعدة هذه النسخة. استخدم حساب خدمة ثابتاً ومكان تخزين مفاتيح ASP.NET Core Data Protection يدوم بعد إعادة التشغيل حتى تظل الجلسات القائمة قابلة للقراءة. إذا انتهى HTTPS عند وكيل عكسي، اضبط الخادم ليستقبل مخطط الطلب وعنوان العميل من ذلك الوكيل الموثوق.
 
