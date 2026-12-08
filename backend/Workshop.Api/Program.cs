@@ -3,6 +3,7 @@ using Microsoft.Extensions.FileProviders;
 using Workshop.Business;
 using Workshop.Business.Abstractions;
 using Workshop.Data;
+using Workshop.Data.Repositories;
 
 var builder = WebApplication.CreateBuilder(args);
 var connection = builder.Configuration.GetConnectionString("Workshop")
@@ -20,6 +21,8 @@ builder.Services.AddDbContext<WorkshopDbContext>((services, options) =>
     }
 });
 builder.Services.AddScoped<CatalogRepository>();
+builder.Services.AddScoped<ICustomerRepository, CustomerRepository>();
+builder.Services.AddScoped<IMaterialRepository, MaterialRepository>();
 builder.Services.AddScoped<ProjectRepository>();
 builder.Services.AddScoped<IWorkshopUnitOfWork, WorkshopUnitOfWork>();
 builder.Services.AddScoped<CatalogService>();

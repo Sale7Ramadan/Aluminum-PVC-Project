@@ -6,15 +6,16 @@ using Workshop.Data;
 namespace Workshop.Business;
 
 /// <summary>Manages customer contact records and the current material catalog.</summary>
-/// <param name="repository">Customer and material persistence.</param>
-/// <param name="work">Unit of work shared with the catalog repository.</param>
-public sealed class CatalogService(CatalogRepository repository, IWorkshopUnitOfWork work)
+/// <param name="customers">Customer persistence.</param>
+/// <param name="materials">Material persistence.</param>
+/// <param name="work">Unit of work shared by both repositories.</param>
+public sealed class CatalogService(ICustomerRepository customers, IMaterialRepository materials, IWorkshopUnitOfWork work)
 {
     /// <summary>Lists workshop customers.</summary>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>Catalog entries ordered by name.</returns>
     public async Task<CustomerResponse[]> ListCustomersAsync(CancellationToken ct) =>
-        (await repository.CustomersAsync(ct)).Select(ToDto).ToArray();
+        (await customers.ListAsync(ct)).Select(ToDto).ToArray();
 
     /// <summary>Reads an existing customer.</summary>
     /// <param name="id">Entry identifier.</param>
@@ -31,7 +32,7 @@ public sealed class CatalogService(CatalogRepository repository, IWorkshopUnitOf
     {
         var entry = new Customer();
         Apply(entry, request);
-        repository.Add(entry);
+        customers.Add(entry);
         await work.SaveAsync(ct);
         return ToDto(entry);
     }
@@ -55,12 +56,12 @@ public sealed class CatalogService(CatalogRepository repository, IWorkshopUnitOf
     /// <returns>A task completing after deletion.</returns>
     public async Task DeleteCustomerAsync(long id, CancellationToken ct)
     {
-        repository.Remove(await RequireCustomerAsync(id, ct));
+        customers.Remove(await RequireCustomerAsync(id, ct));
         await work.SaveAsync(ct);
     }
 
     private async Task<Customer> RequireCustomerAsync(long id, CancellationToken ct) =>
-        await repository.CustomerAsync(id, ct) ?? throw new MissingResourceException("الزبون غير موجود.");
+        await customers.FindAsync(id, ct) ?? throw new MissingResourceException("الزبون غير موجود.");
 
     private static void Apply(Customer entry, CustomerRequest request)
     {
@@ -77,7 +78,7 @@ public sealed class CatalogService(CatalogRepository repository, IWorkshopUnitOf
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>Catalog entries ordered by name.</returns>
     public async Task<MaterialResponse[]> ListMaterialsAsync(CancellationToken ct) =>
-        (await repository.MaterialsAsync(ct)).Select(ToDto).ToArray();
+        (await materials.ListAsync(ct)).Select(ToDto).ToArray();
 
     /// <summary>Reads an existing material.</summary>
     /// <param name="id">Entry identifier.</param>
@@ -94,7 +95,7 @@ public sealed class CatalogService(CatalogRepository repository, IWorkshopUnitOf
     {
         var entry = new Material();
         Apply(entry, request);
-        repository.Add(entry);
+        materials.Add(entry);
         await work.SaveAsync(ct);
         return ToDto(entry);
     }
@@ -118,12 +119,12 @@ public sealed class CatalogService(CatalogRepository repository, IWorkshopUnitOf
     /// <returns>A task completing after deletion.</returns>
     public async Task DeleteMaterialAsync(long id, CancellationToken ct)
     {
-        repository.Remove(await RequireMaterialAsync(id, ct));
+        materials.Remove(await RequireMaterialAsync(id, ct));
         await work.SaveAsync(ct);
     }
 
     private async Task<Material> RequireMaterialAsync(long id, CancellationToken ct) =>
-        await repository.MaterialAsync(id, ct) ?? throw new MissingResourceException("المادة غير موجودة.");
+        await materials.FindAsync(id, ct) ?? throw new MissingResourceException("المادة غير موجودة.");
 
     private static void Apply(Material entry, MaterialRequest request)
     {
