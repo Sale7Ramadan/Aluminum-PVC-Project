@@ -3,7 +3,7 @@
 
 using System.ComponentModel.DataAnnotations;
 
-namespace Workshop.Business.Contracts.Projects;
+namespace Workshop.Business.DTO.Requests;
 
 /// <summary>Project details and quote-wide price adjustments.</summary>
 public class ProjectRequest

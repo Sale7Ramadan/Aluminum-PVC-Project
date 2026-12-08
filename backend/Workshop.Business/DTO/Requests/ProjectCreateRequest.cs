@@ -4,7 +4,7 @@
 using System.ComponentModel.DataAnnotations;
 using Workshop.Business.Contracts.Items;
 
-namespace Workshop.Business.Contracts.Projects;
+namespace Workshop.Business.DTO.Requests;
 
 /// <summary>Creates a job and optionally prices its initial items in the same database transaction.</summary>
 public sealed class ProjectCreateRequest : ProjectRequest
