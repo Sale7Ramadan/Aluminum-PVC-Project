@@ -1,5 +1,6 @@
 using Workshop.Business.DTO.Requests;
 using Workshop.Business.DTO.Responses;
+using Workshop.Business.DTO;
 using Workshop.Data;
 
 namespace Workshop.Business;
@@ -158,7 +159,7 @@ public sealed class ProjectService(
     /// <param name="paymentId">Payment identifier.</param>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The recorded payment.</returns>
-    public async Task<PaymentDto> GetPaymentAsync(long projectId, long paymentId, CancellationToken ct) =>
+    public async Task<PaymentResponse> GetPaymentAsync(long projectId, long paymentId, CancellationToken ct) =>
         ToPayment(await RequirePaymentAsync(projectId, paymentId, ct));
 
     /// <summary>Creates or corrects a payment credited to a project.</summary>
@@ -167,7 +168,7 @@ public sealed class ProjectService(
     /// <param name="request">Amount, calendar date and optional note.</param>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The persisted payment in USD.</returns>
-    public async Task<PaymentDto> SavePaymentAsync(long projectId, long? paymentId, PaymentRequest request, CancellationToken ct)
+    public async Task<PaymentResponse> SavePaymentAsync(long projectId, long? paymentId, PaymentRequest request, CancellationToken ct)
     {
         if (request.PaymentDate == default)
             throw new InvalidWorkshopRequestException("أدخل تاريخ الدفعة.");
@@ -260,7 +261,7 @@ public sealed class ProjectService(
     private async Task<Payment> RequirePaymentAsync(long projectId, long paymentId, CancellationToken ct) =>
         await repository.PaymentAsync(projectId, paymentId, ct) ?? throw new MissingResourceException("الدفعة غير موجودة في هذا المشروع.");
 
-    private static PaymentDto ToPayment(Payment x) => new(x.Id, x.Amount, x.PaymentDate, x.Note);
+    private static PaymentResponse ToPayment(Payment x) => new(x.Id, x.Amount, x.PaymentDate, x.Note);
 
     private static ProjectDto ToSummary(Project project, int itemCount, ProjectTotalsDto totals) =>
         new(project.Id, project.CustomerId, project.Customer.Name, project.Title, project.Status, project.Currency,
