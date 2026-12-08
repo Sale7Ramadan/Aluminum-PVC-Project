@@ -7,3 +7,8 @@ public sealed class MissingResourceException(string message) : Exception(message
 /// <summary>Indicates a request that breaks a pricing or data integrity rule.</summary>
 /// <param name="message">Localized explanation of how the input should be corrected.</param>
 public sealed class InvalidWorkshopRequestException(string message) : Exception(message);
+
+/// <summary>Records an expected conflict while saving workshop data.</summary>
+/// <param name="message">Conflict explanation.</param>
+/// <param name="innerException">Original persistence exception.</param>
+public sealed class PersistenceConflictException(string message, Exception innerException) : Exception(message, innerException);

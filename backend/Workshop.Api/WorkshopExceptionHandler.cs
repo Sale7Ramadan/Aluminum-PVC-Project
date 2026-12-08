@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Workshop.Business;
-using Workshop.Data;
 
 namespace Workshop.Api;
 
