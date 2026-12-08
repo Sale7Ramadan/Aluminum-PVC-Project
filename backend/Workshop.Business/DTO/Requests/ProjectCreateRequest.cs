@@ -2,7 +2,6 @@
 // Purpose: Define the project creation request, including its optional initial items.
 
 using System.ComponentModel.DataAnnotations;
-using Workshop.Business.Contracts.Items;
 
 namespace Workshop.Business.DTO.Requests;
 

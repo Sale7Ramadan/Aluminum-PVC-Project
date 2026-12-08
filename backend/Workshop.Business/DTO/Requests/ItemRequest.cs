@@ -2,10 +2,9 @@
 // Purpose: Define and validate the fields for previewing or saving a project item.
 
 using System.ComponentModel.DataAnnotations;
-using Workshop.Business.DTO.Requests;
 using Workshop.Business.DTO.Shared;
 
-namespace Workshop.Business.Contracts.Items;
+namespace Workshop.Business.DTO.Requests;
 
 /// <summary>Input for previewing or saving a project item.</summary>
 public sealed class ItemRequest

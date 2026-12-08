@@ -1,4 +1,3 @@
-using Workshop.Business.Contracts.Items;
 using Workshop.Business.Contracts.Payments;
 using Workshop.Business.DTO.Requests;
 using Workshop.Business.DTO.Responses;
