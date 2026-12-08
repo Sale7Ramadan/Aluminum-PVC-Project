@@ -6,27 +6,17 @@ using Workshop.Data;
 
 namespace Workshop.Business;
 
+#pragma warning disable CS1591
+
 /// <summary>Coordinates project editing, price snapshots and payment recording.</summary>
-/// <param name="repository">Project, item and payment persistence.</param>
-/// <param name="customers">Finds the customer for a project.</param>
-/// <param name="materials">Supplies catalog materials for pricing.</param>
-/// <param name="work">Commits staged changes for the current use case.</param>
-/// <param name="pricing">Shared calculation engine for previews and saves.</param>
 public sealed class ProjectService(
     IProjectRepository repository, ICustomerRepository customers, IMaterialRepository materials,
     IWorkshopUnitOfWork work, PricingService pricing)
 {
-    /// <summary>Lists projects with their latest financial and payment totals.</summary>
-    /// <param name="ct">Request cancellation token.</param>
-    /// <returns>Project summaries ordered newest first.</returns>
     public async Task<ProjectSummaryResponse[]> ListAsync(CancellationToken ct) =>
         (await repository.ListAsync(ct)).Select(x => ToSummary(x.Project, x.ItemCount,
             pricing.Summarize(x.Project, x.Cost, x.BaseSell, x.ItemTotal, x.Paid))).ToArray();
 
-    /// <summary>Reads a job with all its material lines and payments.</summary>
-    /// <param name="id">Project identifier.</param>
-    /// <param name="ct">Request cancellation token.</param>
-    /// <returns>Project details from a consistent read.</returns>
     public async Task<ProjectDetailsResponse> DetailsAsync(long id, CancellationToken ct)
     {
         var project = await repository.DetailsAsync(id, ct)
@@ -38,10 +28,6 @@ public sealed class ProjectService(
             project.Items.Select(pricing.Read).ToArray(), project.Payments.Select(ToPayment).ToArray());
     }
 
-    /// <summary>Creates a project and optionally saves its initial calculated items in one transaction.</summary>
-    /// <param name="request">Project settings and optional initial item designs.</param>
-    /// <param name="ct">Request cancellation token.</param>
-    /// <returns>The complete new project with calculated totals.</returns>
     public async Task<ProjectDetailsResponse> CreateAsync(ProjectCreateRequest request, CancellationToken ct)
     {
         var project = await StageCreateAsync(request, ct);
@@ -49,10 +35,7 @@ public sealed class ProjectService(
         return await DetailsAsync(project.Id, ct);
     }
 
-    /// <summary>Prepares a new project and its calculated items for the caller's unit of work.</summary>
-    /// <param name="request">Project settings and optional initial designs.</param>
-    /// <param name="ct">Operation cancellation token.</param>
-    /// <returns>The tracked project ready to save.</returns>
+    // The caller commits the staged project with its other pending changes.
     internal async Task<Project> StageCreateAsync(ProjectCreateRequest request, CancellationToken ct)
     {
         var project = new Project();
@@ -74,11 +57,6 @@ public sealed class ProjectService(
         return project;
     }
 
-    /// <summary>Updates project metadata and quote-wide adjustments.</summary>
-    /// <param name="id">Project identifier.</param>
-    /// <param name="request">Validated project settings.</param>
-    /// <param name="ct">Request cancellation token.</param>
-    /// <returns>The updated project and recalculated totals.</returns>
     public async Task<ProjectDetailsResponse> UpdateAsync(long id, ProjectRequest request, CancellationToken ct)
     {
         var project = await RequireProjectAsync(id, ct);
@@ -87,30 +65,15 @@ public sealed class ProjectService(
         return await DetailsAsync(id, ct);
     }
 
-    /// <summary>Deletes a job and its dependent items, material snapshots, and payments.</summary>
-    /// <param name="id">Project identifier.</param>
-    /// <param name="ct">Request cancellation token.</param>
-    /// <returns>A task completing after deletion.</returns>
     public async Task DeleteAsync(long id, CancellationToken ct)
     {
         repository.Remove(await RequireProjectAsync(id, ct));
         await work.SaveAsync(ct);
     }
 
-    /// <summary>Returns a project's stored item and price snapshots.</summary>
-    /// <param name="projectId">Owning project identifier.</param>
-    /// <param name="itemId">Item identifier.</param>
-    /// <param name="ct">Request cancellation token.</param>
-    /// <returns>The saved item and its material breakdown.</returns>
     public async Task<ItemResponse> GetItemAsync(long projectId, long itemId, CancellationToken ct) =>
         pricing.Read(await RequireItemAsync(projectId, itemId, ct));
 
-    /// <summary>Calculates a proposed new or edited item without saving any data.</summary>
-    /// <param name="projectId">Owning project identifier.</param>
-    /// <param name="itemId">Saved item identifier when previewing edits.</param>
-    /// <param name="request">Proposed item definition.</param>
-    /// <param name="ct">Request cancellation token.</param>
-    /// <returns>Calculated prices and snapshot breakdown.</returns>
     public async Task<ItemResponse> PreviewAsync(long projectId, long? itemId, ItemRequest request, CancellationToken ct)
     {
         ProjectItem? existing = null;
@@ -122,12 +85,6 @@ public sealed class ProjectService(
         return pricing.Calculate(request, await LoadMaterialsAsync(request.Materials, ct), existing);
     }
 
-    /// <summary>Calculates and saves a new item or updates its existing design.</summary>
-    /// <param name="projectId">Owning project identifier.</param>
-    /// <param name="itemId">Saved item identifier, or null for a new item.</param>
-    /// <param name="request">Validated item definition.</param>
-    /// <param name="ct">Request cancellation token.</param>
-    /// <returns>The saved item and calculated material breakdown.</returns>
     public async Task<ItemResponse> SaveItemAsync(long projectId, long? itemId, ItemRequest request, CancellationToken ct)
     {
         ProjectItem? existing = null;
@@ -146,31 +103,15 @@ public sealed class ProjectService(
         return quote with { Id = item.Id };
     }
 
-    /// <summary>Deletes one priced item and its material lines from a project.</summary>
-    /// <param name="projectId">Owning project identifier.</param>
-    /// <param name="itemId">Item identifier.</param>
-    /// <param name="ct">Request cancellation token.</param>
-    /// <returns>A task completing after deletion.</returns>
     public async Task DeleteItemAsync(long projectId, long itemId, CancellationToken ct)
     {
         repository.Remove(await RequireItemAsync(projectId, itemId, ct));
         await work.SaveAsync(ct);
     }
 
-    /// <summary>Reads a single payment scoped to its project.</summary>
-    /// <param name="projectId">Owning project identifier.</param>
-    /// <param name="paymentId">Payment identifier.</param>
-    /// <param name="ct">Request cancellation token.</param>
-    /// <returns>The recorded payment.</returns>
     public async Task<PaymentResponse> GetPaymentAsync(long projectId, long paymentId, CancellationToken ct) =>
         ToPayment(await RequirePaymentAsync(projectId, paymentId, ct));
 
-    /// <summary>Creates or corrects a payment credited to a project.</summary>
-    /// <param name="projectId">Owning project identifier.</param>
-    /// <param name="paymentId">Existing payment identifier, or null for a new payment.</param>
-    /// <param name="request">Amount, calendar date and optional note.</param>
-    /// <param name="ct">Request cancellation token.</param>
-    /// <returns>The persisted payment in USD.</returns>
     public async Task<PaymentResponse> SavePaymentAsync(long projectId, long? paymentId, PaymentRequest request, CancellationToken ct)
     {
         if (request.PaymentDate == default)
@@ -194,11 +135,6 @@ public sealed class ProjectService(
         return ToPayment(payment);
     }
 
-    /// <summary>Removes a recorded payment from the project's balance.</summary>
-    /// <param name="projectId">Owning project identifier.</param>
-    /// <param name="paymentId">Payment identifier.</param>
-    /// <param name="ct">Request cancellation token.</param>
-    /// <returns>A task completing after deletion.</returns>
     public async Task DeletePaymentAsync(long projectId, long paymentId, CancellationToken ct)
     {
         repository.Remove(await RequirePaymentAsync(projectId, paymentId, ct));
