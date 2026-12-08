@@ -11,6 +11,7 @@ internal static class DtoSchemaIds
     private static readonly Dictionary<Type, string> PublishedIds = new()
     {
         [typeof(CustomerResponse)] = "CustomerDto",
+        [typeof(MaterialResponse)] = "MaterialDto",
     };
 
     internal static void Configure(SwaggerGenOptions options)

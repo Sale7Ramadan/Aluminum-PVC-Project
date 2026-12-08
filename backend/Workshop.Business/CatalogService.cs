@@ -1,5 +1,3 @@
-using Workshop.Business.DTO.Requests;
-using Workshop.Business.DTO.Responses;
 using Workshop.Business.DTO;
 using Workshop.Data;
 
@@ -76,21 +74,21 @@ public sealed class CatalogService(CatalogRepository repository, WorkshopUnitOfW
     /// <summary>Lists catalog materials including disabled materials.</summary>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>Catalog entries ordered by name.</returns>
-    public async Task<MaterialDto[]> ListMaterialsAsync(CancellationToken ct) =>
+    public async Task<MaterialResponse[]> ListMaterialsAsync(CancellationToken ct) =>
         (await repository.MaterialsAsync(ct)).Select(ToDto).ToArray();
 
     /// <summary>Reads an existing material.</summary>
     /// <param name="id">Entry identifier.</param>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested entry.</returns>
-    public async Task<MaterialDto> GetMaterialAsync(long id, CancellationToken ct) =>
+    public async Task<MaterialResponse> GetMaterialAsync(long id, CancellationToken ct) =>
         ToDto(await RequireMaterialAsync(id, ct));
 
     /// <summary>Adds a material to the workshop catalog.</summary>
     /// <param name="request">Validated catalog settings.</param>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The persisted entry.</returns>
-    public async Task<MaterialDto> CreateMaterialAsync(MaterialRequest request, CancellationToken ct)
+    public async Task<MaterialResponse> CreateMaterialAsync(MaterialRequest request, CancellationToken ct)
     {
         var entry = new Material();
         Apply(entry, request);
@@ -104,7 +102,7 @@ public sealed class CatalogService(CatalogRepository repository, WorkshopUnitOfW
     /// <param name="request">Validated catalog settings.</param>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The updated entry.</returns>
-    public async Task<MaterialDto> UpdateMaterialAsync(long id, MaterialRequest request, CancellationToken ct)
+    public async Task<MaterialResponse> UpdateMaterialAsync(long id, MaterialRequest request, CancellationToken ct)
     {
         var entry = await RequireMaterialAsync(id, ct);
         Apply(entry, request);
@@ -136,7 +134,7 @@ public sealed class CatalogService(CatalogRepository repository, WorkshopUnitOfW
         entry.IsActive = request.IsActive;
     }
 
-    private static MaterialDto ToDto(Material entry) =>
+    private static MaterialResponse ToDto(Material entry) =>
         new(entry.Id, entry.Name, entry.Category, entry.Unit, entry.CostPrice,
             entry.SellPrice, entry.CalculationDivisor, entry.IsActive, entry.CreatedAt);
 
@@ -145,7 +143,7 @@ public sealed class CatalogService(CatalogRepository repository, WorkshopUnitOfW
     /// <param name="request">Target availability.</param>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The updated catalog entry.</returns>
-    public async Task<MaterialDto> SetMaterialStatusAsync(long id, MaterialStatusRequest request, CancellationToken ct)
+    public async Task<MaterialResponse> SetMaterialStatusAsync(long id, MaterialStatusRequest request, CancellationToken ct)
     {
         var material = await RequireMaterialAsync(id, ct);
         material.IsActive = request.IsActive;
