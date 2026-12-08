@@ -1,3 +1,5 @@
+using Workshop.Business.Contracts.Items;
+
 namespace Workshop.Business;
 
 /// <summary>Quantity, rules, and price snapshots for a material line.</summary>
