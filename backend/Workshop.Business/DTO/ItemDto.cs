@@ -1,10 +1,10 @@
-// الهدف: تعريف تقسيمات الرسم القديم كما يستقبلها ويرجعها الخادم.
-// Purpose: Define the legacy drawing dividers accepted and returned by the API.
+// الهدف: عقود معاينة القطعة وحفظها وردود تسعيرها وتعريف الرسم المشترك.
+// Purpose: Item preview and save requests, priced responses, and the shared drawing layout.
 
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
-namespace Workshop.Business.DTO.Shared;
+namespace Workshop.Business.DTO;
 
 /// <summary>Rectangular layout with full-span vertical and horizontal dividers.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

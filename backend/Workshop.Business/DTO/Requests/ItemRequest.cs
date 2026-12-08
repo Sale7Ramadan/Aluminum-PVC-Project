@@ -2,7 +2,7 @@
 // Purpose: Define and validate the fields for previewing or saving a project item.
 
 using System.ComponentModel.DataAnnotations;
-using Workshop.Business.DTO.Shared;
+using Workshop.Business.DTO;
 
 namespace Workshop.Business.DTO.Requests;
 
