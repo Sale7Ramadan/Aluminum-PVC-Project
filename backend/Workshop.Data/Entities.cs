@@ -2,59 +2,6 @@ using System.Text.Json;
 
 namespace Workshop.Data;
 
-/// <summary>A workshop customer and their contact details.</summary>
-public sealed class Customer
-{
-    /// <summary>Customer identifier.</summary>
-    public long Id { get; set; }
-
-    /// <summary>Customer's display name.</summary>
-    public string Name { get; set; } = "";
-
-    /// <summary>Optional phone number.</summary>
-    public string? Phone { get; set; }
-
-    /// <summary>Optional delivery or installation address.</summary>
-    public string? Address { get; set; }
-
-    /// <summary>Optional workshop notes.</summary>
-    public string? Notes { get; set; }
-
-    /// <summary>UTC creation time.</summary>
-    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-}
-
-/// <summary>A catalog material with current USD prices and a purchasing conversion.</summary>
-public sealed class Material
-{
-    /// <summary>Material identifier.</summary>
-    public long Id { get; set; }
-
-    /// <summary>Catalog display name.</summary>
-    public string Name { get; set; } = "";
-
-    /// <summary>Catalog category: profile, glass, or accessory.</summary>
-    public string Category { get; set; } = "profile";
-
-    /// <summary>Pricing unit: meter, sqm, or piece.</summary>
-    public string Unit { get; set; } = "meter";
-
-    /// <summary>Current purchase price per pricing unit.</summary>
-    public decimal CostPrice { get; set; }
-
-    /// <summary>Current selling price per pricing unit.</summary>
-    public decimal SellPrice { get; set; }
-
-    /// <summary>Positive divisor applied to the measured consumption.</summary>
-    public decimal CalculationDivisor { get; set; } = 1m;
-
-    /// <summary>Whether the material is available for new selections.</summary>
-    public bool IsActive { get; set; } = true;
-
-    /// <summary>UTC creation time.</summary>
-    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-}
-
 /// <summary>A customer job with quote adjustments and payment tracking.</summary>
 public sealed class Project
 {

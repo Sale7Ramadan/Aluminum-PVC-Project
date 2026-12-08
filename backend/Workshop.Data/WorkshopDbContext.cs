@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Workshop.Data.Configurations;
 
 namespace Workshop.Data;
 
@@ -11,29 +12,9 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder model)
     {
-        var customer = model.Entity<Customer>();
-        customer.ToTable("customers");
-        customer.Property(x => x.Name).HasMaxLength(160);
-        customer.Property(x => x.Phone).HasMaxLength(60);
-        customer.Property(x => x.Address).HasMaxLength(300);
-        customer.Property(x => x.Notes).HasMaxLength(2000);
-        customer.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+        model.ApplyConfiguration(new CustomerConfiguration());
 
-        var material = model.Entity<Material>();
-        material.ToTable("materials", t =>
-        {
-            t.HasCheckConstraint("ck_material_category", "category IN ('profile','glass','accessory')");
-            t.HasCheckConstraint("ck_material_unit", "unit IN ('meter','sqm','piece')");
-            t.HasCheckConstraint("ck_material_prices", "cost_price >= 0 AND sell_price >= 0 AND calculation_divisor > 0");
-        });
-        material.Property(x => x.Name).HasMaxLength(160);
-        material.Property(x => x.Category).HasMaxLength(16);
-        material.Property(x => x.Unit).HasMaxLength(16);
-        material.Property(x => x.CostPrice).HasPrecision(14, 4);
-        material.Property(x => x.SellPrice).HasPrecision(14, 4);
-        material.Property(x => x.CalculationDivisor).HasPrecision(14, 4).HasDefaultValue(1m);
-        material.Property(x => x.IsActive).HasDefaultValue(true).HasSentinel(true);
-        material.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+        model.ApplyConfiguration(new MaterialConfiguration());
 
         var project = model.Entity<Project>();
         project.ToTable("projects", t =>
@@ -89,8 +70,6 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
         payment.Property(x => x.Note).HasMaxLength(500);
         project.HasMany(x => x.Payments).WithOne().HasForeignKey(x => x.ProjectId);
 
-        customer.Property<uint>("xmin").IsRowVersion();
-        material.Property<uint>("xmin").IsRowVersion();
         project.Property<uint>("xmin").IsRowVersion();
         item.Property<uint>("xmin").IsRowVersion();
         line.Property<uint>("xmin").IsRowVersion();
