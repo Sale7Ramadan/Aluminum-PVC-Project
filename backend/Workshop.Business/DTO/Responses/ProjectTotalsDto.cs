@@ -1,7 +1,7 @@
 // الهدف: تعريف المجاميع المالية التي يعرضها الخادم للمشروع.
 // Purpose: Define the project financial totals returned by the server.
 
-namespace Workshop.Business.Contracts.Projects;
+namespace Workshop.Business.DTO.Responses;
 
 /// <summary>Project-level quote, profit and payment figures in USD.</summary>
 /// <param name="CostTotal">Cost of all items.</param>

@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Workshop.Business.Contracts.Items;
-using Workshop.Business.Contracts.Projects;
+using Workshop.Business.DTO.Responses;
 using Workshop.Data;
 
 namespace Workshop.Business;
