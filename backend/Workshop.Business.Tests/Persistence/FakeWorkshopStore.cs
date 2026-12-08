@@ -14,6 +14,7 @@ internal sealed class FakeWorkshopStore : ICustomerRepository, IMaterialReposito
     private long nextId = 1;
 
     public int SaveCount { get; private set; }
+    public IReadOnlyList<ProjectReadModel> ProjectList { get; set; } = [];
 
     Task<bool> ICustomerRepository.AnyAsync(CancellationToken ct) => Task.FromResult(customers.Count != 0);
     Task<IReadOnlyList<Customer>> ICustomerRepository.ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<Customer>>(customers);
@@ -29,7 +30,7 @@ internal sealed class FakeWorkshopStore : ICustomerRepository, IMaterialReposito
             .ToDictionary(material => material.Id));
 
     public Task<IReadOnlyList<ProjectReadModel>> ListAsync(CancellationToken ct) =>
-        throw new NotSupportedException("Project list aggregates are covered by the relational repository check.");
+        Task.FromResult(ProjectList);
     public Task<Project?> FindAsync(long id, CancellationToken ct) => Task.FromResult(projects.SingleOrDefault(project => project.Id == id));
     public Task<Project?> DetailsAsync(long id, CancellationToken ct) => FindAsync(id, ct);
     public Task<ProjectItem?> ItemAsync(long projectId, long id, CancellationToken ct) =>

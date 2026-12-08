@@ -10,11 +10,34 @@ public sealed class ProjectRepository(WorkshopDbContext db) : IProjectRepository
     /// <summary>Lists project summaries using SQL aggregates.</summary>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>Projects ordered newest first with their pricing inputs.</returns>
-    public async Task<IReadOnlyList<ProjectReadModel>> ListAsync(CancellationToken ct) =>
-        await db.Set<Project>().AsNoTracking().OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id).Include(p => p.Customer)
-            .Select(p => new ProjectReadModel(p, p.Items.Sum(i => i.UnitCostTotal * i.Quantity),
-                p.Items.Sum(i => i.UnitBaseSellTotal * i.Quantity), p.Items.Sum(i => i.UnitFinalPrice * i.Quantity),
-                p.Payments.Sum(x => x.Amount), p.Items.Count)).ToListAsync(ct);
+    public async Task<IReadOnlyList<ProjectReadModel>> ListAsync(CancellationToken ct)
+    {
+        var query = db.Set<Project>()
+            .AsNoTracking()
+            .OrderByDescending(project => project.CreatedAt)
+            .ThenByDescending(project => project.Id)
+            .Select(project => new ProjectReadModel(
+                project.Id,
+                project.CustomerId,
+                project.Customer.Name,
+                project.Title,
+                project.Status,
+                project.Currency,
+                project.ExchangeRate,
+                project.SecondaryCurrency,
+                project.ProjectProfitType,
+                project.ProjectProfitValue,
+                project.DiscountAmount,
+                project.Notes,
+                project.CreatedAt,
+                ItemCount: project.Items.Count,
+                Cost: project.Items.Sum(item => item.UnitCostTotal * item.Quantity),
+                BaseSell: project.Items.Sum(item => item.UnitBaseSellTotal * item.Quantity),
+                ItemTotal: project.Items.Sum(item => item.UnitFinalPrice * item.Quantity),
+                Paid: project.Payments.Sum(payment => payment.Amount)));
+
+        return await query.ToListAsync(ct);
+    }
 
     /// <summary>Loads a project and its customer.</summary>
     /// <param name="id">Project identifier.</param>
