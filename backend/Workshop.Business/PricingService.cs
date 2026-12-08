@@ -50,7 +50,7 @@ public sealed class PricingService
             ["piece"] = ("piece", 1m),
             ["panels"] = ("piece", (vertical.Length + 1) * (horizontal.Length + 1))
         };
-        var lines = new List<MaterialLineDto>();
+        var lines = new List<MaterialLineResponse>();
         foreach (var selection in request.Materials)
         {
             if (!catalog.TryGetValue(selection.MaterialId, out var material))
@@ -78,7 +78,7 @@ public sealed class PricingService
             if (quantity == 0)
                 throw new InvalidWorkshopRequestException($"كمية «{material.Name}» أصغر من دقة القياس المدعومة.");
 
-            lines.Add(new MaterialLineDto(material.Id, material.Name, unit, selection.Usage, selection.Multiplier, divisor,
+            lines.Add(new MaterialLineResponse(material.Id, material.Name, unit, selection.Usage, selection.Multiplier, divisor,
                 quantity, costPrice, sellPrice, Money(quantity * costPrice), Money(quantity * sellPrice)));
         }
 
@@ -102,7 +102,7 @@ public sealed class PricingService
         var lines = layout.MaterialRules.Select(rule =>
         {
             var line = materials[rule.MaterialId];
-            return new MaterialLineDto(rule.MaterialId, line.Material.Name, rule.Unit, rule.Usage, rule.Multiplier,
+            return new MaterialLineResponse(rule.MaterialId, line.Material.Name, rule.Unit, rule.Usage, rule.Multiplier,
                 rule.CalculationDivisor, line.CalculatedQuantity, line.CostPriceSnapshot, line.SellPriceSnapshot,
                 line.SubtotalCost, line.SubtotalSell);
         }).ToArray();

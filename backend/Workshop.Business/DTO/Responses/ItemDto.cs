@@ -34,4 +34,4 @@ public sealed record ItemDto(
     decimal UnitFinalPrice,
     decimal UnitProfit,
     decimal LineFinalPrice,
-    IReadOnlyList<MaterialLineDto> Materials);
+    IReadOnlyList<MaterialLineResponse> Materials);
