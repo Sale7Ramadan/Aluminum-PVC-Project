@@ -1,5 +1,5 @@
-// الهدف: التحقق من أن خدمات الكتالوج والمشاريع تعمل عبر الواجهات ووحدة الحفظ.
-// Purpose: Verify that catalog and project services work through the persistence interfaces.
+// الهدف: التحقق من أن خدمات الزبائن والمواد والمشاريع تعمل عبر الواجهات ووحدة الحفظ.
+// Purpose: Verify that customer, material and project services work through the persistence interfaces.
 
 using Workshop.Business.DTO.Customers;
 using Workshop.Business.DTO.Items;
@@ -13,34 +13,53 @@ internal static class RepositoryInterfaceChecks
 {
     public static async Task RunAsync()
     {
+        await CustomerUsesPersistenceContracts();
+        Console.WriteLine($"PASS {nameof(CustomerUsesPersistenceContracts)}");
         await CatalogUsesPersistenceContracts();
         Console.WriteLine($"PASS {nameof(CatalogUsesPersistenceContracts)}");
         await ProjectUsesPersistenceContracts();
         Console.WriteLine($"PASS {nameof(ProjectUsesPersistenceContracts)}");
     }
 
+    private static async Task CustomerUsesPersistenceContracts()
+    {
+        var store = new FakeWorkshopStore();
+        var service = new CustomerService(store, store);
+        var customer = await service.CreateCustomerAsync(new CustomerRequest { Name = "  Workshop client  " }, default);
+        Check(customer.Id != 0 && customer.Name == "Workshop client", "customer is saved through its repository");
+        Check(store.SaveCount == 1, "customer creation commits once");
+        Check((await service.ListCustomersAsync(default)).Single() == customer, "customer listing uses the repository");
+
+        var updated = await service.UpdateCustomerAsync(customer.Id,
+            new CustomerRequest { Name = "  Updated client  ", Phone = "  123  ", Address = "  Workshop  ", Notes = "  Test  " }, default);
+        Check(updated.Id == customer.Id && updated.CreatedAt == customer.CreatedAt &&
+            updated.Name == "Updated client" && updated.Phone == "123" && updated.Address == "Workshop" && updated.Notes == "Test",
+            "customer updates preserve identity and trim contact details");
+        Check((await service.GetCustomerAsync(customer.Id, default)) == updated, "customer lookup returns the updated details");
+        Check(store.SaveCount == 2, "customer update commits once");
+
+        await service.DeleteCustomerAsync(customer.Id, default);
+        await ExpectMissing(() => service.GetCustomerAsync(customer.Id, default), "deleted customer is missing");
+        Check(store.SaveCount == 3, "customer deletion commits once");
+    }
+
     private static async Task CatalogUsesPersistenceContracts()
     {
         var store = new FakeWorkshopStore();
-        var service = new CatalogService(store, store, store);
-        var customer = await service.CreateCustomerAsync(new CustomerRequest { Name = "  Workshop client  " }, default);
-        Check(customer.Id != 0 && customer.Name == "Workshop client", "customer is saved through its repository");
-        Check((await service.ListCustomersAsync(default)).Single() == customer, "customer listing uses the repository");
-        await service.DeleteCustomerAsync(customer.Id, default);
-        await ExpectMissing(() => service.GetCustomerAsync(customer.Id, default), "deleted customer is missing");
-
+        var service = new CatalogService(store, store);
         var material = await service.CreateMaterialAsync(new MaterialRequest { Name = "Profile", SellPrice = 6m }, default);
         await service.SetMaterialStatusAsync(material.Id, new MaterialStatusRequest { IsActive = false }, default);
         Check(!(await service.GetMaterialAsync(material.Id, default)).IsActive, "material status uses the material repository");
-        Check(store.SaveCount == 4, "catalog writes commit once per operation");
+        Check(store.SaveCount == 2, "catalog writes commit once per operation");
     }
 
     private static async Task ProjectUsesPersistenceContracts()
     {
         var store = new FakeWorkshopStore();
-        var catalog = new CatalogService(store, store, store);
+        var customers = new CustomerService(store, store);
+        var catalog = new CatalogService(store, store);
         var projects = new ProjectService(store, store, store, store, new PricingService());
-        var customer = await catalog.CreateCustomerAsync(new CustomerRequest { Name = "Client" }, default);
+        var customer = await customers.CreateCustomerAsync(new CustomerRequest { Name = "Client" }, default);
         var material = await catalog.CreateMaterialAsync(new MaterialRequest { Name = "Profile", CostPrice = 4m, SellPrice = 6m }, default);
         var project = await projects.CreateAsync(new ProjectCreateRequest { CustomerId = customer.Id, Title = "Door" }, default);
         var other = await projects.CreateAsync(new ProjectCreateRequest { CustomerId = customer.Id, Title = "Other job" }, default);
