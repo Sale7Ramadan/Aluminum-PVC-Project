@@ -1,7 +1,7 @@
 // الهدف: تعريف ردّ القطعة مع رسمها وأسعارها وتفاصيل موادها.
 // Purpose: Define the item response with its geometry, prices, and material breakdown.
 
-using Workshop.Business.Contracts.Items;
+using Workshop.Business.DTO.Shared;
 
 namespace Workshop.Business.DTO.Responses;
 
