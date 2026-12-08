@@ -143,9 +143,16 @@ public sealed class ProjectService(
         await work.SaveAsync(ct);
     }
 
-    private Task<IReadOnlyDictionary<long, Material>> LoadMaterialsAsync(
-        IEnumerable<MaterialSelectionRequest> selections, CancellationToken ct) =>
-        materials.FindByIdsAsync(selections.Where(x => x is not null).Select(x => x.MaterialId).Distinct().ToArray(), ct);
+    private Task<IReadOnlyDictionary<long, MaterialPricingInput>> LoadMaterialsAsync(
+        IEnumerable<MaterialSelectionRequest> selections, CancellationToken ct)
+    {
+        var materialIds = selections.Where(selection => selection is not null)
+            .Select(selection => selection.MaterialId)
+            .Distinct()
+            .ToArray();
+
+        return materials.FindForPricingAsync(materialIds, ct);
+    }
 
     private async Task ApplyProjectAsync(Project project, ProjectRequest request, CancellationToken ct)
     {

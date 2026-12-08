@@ -53,9 +53,16 @@ internal sealed class FakeWorkshopStore : ICustomerRepository, IMaterialReposito
 
     Task<Material?> IMaterialRepository.FindAsync(long id, CancellationToken ct) =>
         Task.FromResult(materials.SingleOrDefault(material => material.Id == id));
-    public Task<IReadOnlyDictionary<long, Material>> FindByIdsAsync(long[] ids, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyDictionary<long, Material>>(materials.Where(material => ids.Contains(material.Id))
-            .ToDictionary(material => material.Id));
+    public Task<IReadOnlyDictionary<long, MaterialPricingInput>> FindForPricingAsync(long[] ids, CancellationToken ct)
+    {
+        IReadOnlyDictionary<long, MaterialPricingInput> inputs = materials
+            .Where(material => ids.Contains(material.Id))
+            .Select(material => new MaterialPricingInput(material.Id, material.Name, material.Unit,
+                material.CostPrice, material.SellPrice, material.CalculationDivisor, material.IsActive))
+            .ToDictionary(input => input.Id);
+
+        return Task.FromResult(inputs);
+    }
 
     public Task<IReadOnlyList<ProjectReadModel>> ListAsync(CancellationToken ct) =>
         Task.FromResult(ProjectList);

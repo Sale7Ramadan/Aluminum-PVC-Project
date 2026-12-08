@@ -45,8 +45,16 @@ public sealed class MaterialRepository(WorkshopDbContext db) : IMaterialReposito
         db.Set<Material>().SingleOrDefaultAsync(x => x.Id == id, ct);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<long, Material>> FindByIdsAsync(long[] ids, CancellationToken ct) =>
-        await db.Set<Material>().AsNoTracking().Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+    public async Task<IReadOnlyDictionary<long, MaterialPricingInput>> FindForPricingAsync(long[] ids, CancellationToken ct)
+    {
+        var query = db.Set<Material>()
+            .AsNoTracking()
+            .Where(material => ids.Contains(material.Id))
+            .Select(material => new MaterialPricingInput(material.Id, material.Name, material.Unit,
+                material.CostPrice, material.SellPrice, material.CalculationDivisor, material.IsActive));
+
+        return await query.ToDictionaryAsync(input => input.Id, ct);
+    }
 
     /// <inheritdoc />
     public void Add(Material material) => db.Add(material);

@@ -21,8 +21,8 @@ public interface IMaterialRepository
     /// <summary>Finds a material tracked by the unit of work.</summary>
     Task<Material?> FindAsync(long id, CancellationToken ct);
 
-    /// <summary>Reads the existing catalog materials keyed by their requested identifiers.</summary>
-    Task<IReadOnlyDictionary<long, Material>> FindByIdsAsync(long[] ids, CancellationToken ct);
+    /// <summary>Reads pricing inputs keyed by the requested material identifiers.</summary>
+    Task<IReadOnlyDictionary<long, MaterialPricingInput>> FindForPricingAsync(long[] ids, CancellationToken ct);
 
     /// <summary>Stages a new material for insertion.</summary>
     void Add(Material material);
