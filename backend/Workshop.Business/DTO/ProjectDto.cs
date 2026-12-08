@@ -2,7 +2,6 @@
 // Purpose: Project creation and update requests, summaries, details, and totals.
 
 using System.ComponentModel.DataAnnotations;
-using Workshop.Business.DTO.Requests;
 using Workshop.Business.DTO.Responses;
 
 namespace Workshop.Business.DTO;
