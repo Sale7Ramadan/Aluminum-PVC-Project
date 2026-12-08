@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Workshop.Business.Abstractions;
 
 namespace Workshop.Data;
 
@@ -10,7 +11,7 @@ public sealed class PersistenceConflictException(string message, Exception inner
 
 /// <summary>Persists all changes made in a request as one EF Core save operation.</summary>
 /// <param name="db">Request-scoped PostgreSQL context shared with the repositories.</param>
-public sealed class WorkshopUnitOfWork(WorkshopDbContext db)
+public sealed class WorkshopUnitOfWork(WorkshopDbContext db) : IWorkshopUnitOfWork
 {
     /// <summary>Saves tracked changes and translates expected constraint and concurrency failures.</summary>
     /// <param name="ct">Request cancellation token.</param>

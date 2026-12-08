@@ -1,0 +1,3 @@
+<!-- الهدف: تجميع الكيانات المشتركة بمعزل عن EF Core. -->
+<!-- Purpose: Build the shared entities independently of EF Core. -->
+<Project Sdk="Microsoft.NET.Sdk" />

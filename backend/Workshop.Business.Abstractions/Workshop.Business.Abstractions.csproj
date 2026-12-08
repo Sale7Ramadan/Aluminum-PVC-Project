@@ -1,0 +1,7 @@
+<!-- الهدف: تعريف عقود التخزين التي تملكها طبقة الأعمال. -->
+<!-- Purpose: Build the business-owned persistence contracts. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Workshop.Data/Entities/Workshop.Entities.csproj" />
+  </ItemGroup>
+</Project>

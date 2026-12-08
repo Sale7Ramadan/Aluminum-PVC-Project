@@ -1,25 +1,17 @@
 using Microsoft.EntityFrameworkCore;
+using Workshop.Business.Abstractions;
 
-namespace Workshop.Data;
-
-/// <summary>Projects only the fields and aggregates needed by the job list.</summary>
-/// <param name="Project">Project metadata and customer, without loaded child collections.</param>
-/// <param name="Cost">Sum of unit cost times quantity.</param>
-/// <param name="BaseSell">Sum of base unit selling price times quantity.</param>
-/// <param name="ItemTotal">Sum of marked-up unit prices times quantity.</param>
-/// <param name="Paid">Sum of payment amounts.</param>
-/// <param name="ItemCount">Number of distinct item lines.</param>
-public sealed record ProjectReadModel(Project Project, decimal Cost, decimal BaseSell, decimal ItemTotal, decimal Paid, int ItemCount);
+namespace Workshop.Data.Repositories;
 
 /// <summary>Queries and tracks workshop projects, their priced items and payments.</summary>
 /// <param name="db">Request-scoped PostgreSQL context.</param>
-public sealed class ProjectRepository(WorkshopDbContext db)
+public sealed class ProjectRepository(WorkshopDbContext db) : IProjectRepository
 {
     /// <summary>Lists project summaries using SQL aggregates.</summary>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>Projects ordered newest first with their pricing inputs.</returns>
-    public Task<List<ProjectReadModel>> ListAsync(CancellationToken ct) =>
-        db.Set<Project>().AsNoTracking().OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id).Include(p => p.Customer)
+    public async Task<IReadOnlyList<ProjectReadModel>> ListAsync(CancellationToken ct) =>
+        await db.Set<Project>().AsNoTracking().OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id).Include(p => p.Customer)
             .Select(p => new ProjectReadModel(p, p.Items.Sum(i => i.UnitCostTotal * i.Quantity),
                 p.Items.Sum(i => i.UnitBaseSellTotal * i.Quantity), p.Items.Sum(i => i.UnitFinalPrice * i.Quantity),
                 p.Payments.Sum(x => x.Amount), p.Items.Count)).ToListAsync(ct);
@@ -64,11 +56,21 @@ public sealed class ProjectRepository(WorkshopDbContext db)
     public Task<Payment?> PaymentAsync(long projectId, long id, CancellationToken ct) =>
         db.Set<Payment>().SingleOrDefaultAsync(x => x.ProjectId == projectId && x.Id == id, ct);
 
-    /// <summary>Stages a new project, item or payment.</summary>
-    /// <param name="entity">Entity or aggregate to insert.</param>
-    public void Add(object entity) => db.Add(entity);
+    /// <inheritdoc />
+    public void Add(Project project) => db.Add(project);
 
-    /// <summary>Stages an aggregate or child entity for deletion.</summary>
-    /// <param name="entity">Tracked entity to delete.</param>
-    public void Remove(object entity) => db.Remove(entity);
+    /// <inheritdoc />
+    public void Add(ProjectItem item) => db.Add(item);
+
+    /// <inheritdoc />
+    public void Add(Payment payment) => db.Add(payment);
+
+    /// <inheritdoc />
+    public void Remove(Project project) => db.Remove(project);
+
+    /// <inheritdoc />
+    public void Remove(ProjectItem item) => db.Remove(item);
+
+    /// <inheritdoc />
+    public void Remove(Payment payment) => db.Remove(payment);
 }

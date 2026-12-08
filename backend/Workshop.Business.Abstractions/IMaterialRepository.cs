@@ -1,0 +1,28 @@
+// الهدف: تعريف عمليات تخزين مواد الكتالوج وقراءة المواد اللازمة للتسعير.
+// Purpose: Define catalog material persistence and the material lookups used by pricing.
+
+using Workshop.Data;
+
+namespace Workshop.Business.Abstractions;
+
+/// <summary>Reads catalog materials and stages changes for the current unit of work.</summary>
+public interface IMaterialRepository
+{
+    /// <summary>Checks whether the workshop already has catalog materials.</summary>
+    Task<bool> AnyAsync(CancellationToken ct);
+
+    /// <summary>Lists materials, including disabled entries, in name and identifier order.</summary>
+    Task<IReadOnlyList<Material>> ListAsync(CancellationToken ct);
+
+    /// <summary>Finds a material for reading or for changes committed by the unit of work.</summary>
+    Task<Material?> FindAsync(long id, CancellationToken ct);
+
+    /// <summary>Reads the existing catalog materials keyed by their requested identifiers.</summary>
+    Task<IReadOnlyDictionary<long, Material>> FindByIdsAsync(long[] ids, CancellationToken ct);
+
+    /// <summary>Stages a new material for insertion.</summary>
+    void Add(Material material);
+
+    /// <summary>Stages a material for deletion.</summary>
+    void Remove(Material material);
+}

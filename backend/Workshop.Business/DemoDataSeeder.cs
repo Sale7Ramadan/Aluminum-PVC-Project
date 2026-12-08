@@ -1,3 +1,4 @@
+using Workshop.Business.Abstractions;
 using Workshop.Business.DTO.Items;
 using Workshop.Business.DTO.Projects;
 using Workshop.Data;
@@ -6,17 +7,19 @@ namespace Workshop.Business;
 
 /// <summary>Creates a small example quote in an empty workshop for local testing.</summary>
 /// <remarks>EF Core runs this service under the migration lock. Both saves participate in the migration seeding transaction.</remarks>
-/// <param name="catalog">Catalog persistence for the example customer and materials.</param>
+/// <param name="customers">Customer persistence for example data.</param>
+/// <param name="materials">Material persistence for example data.</param>
 /// <param name="projects">Project creation service that applies the regular pricing rules.</param>
 /// <param name="work">Unit of work shared by the catalog and project services.</param>
-public sealed class DemoDataSeeder(CatalogRepository catalog, ProjectService projects, WorkshopUnitOfWork work)
+public sealed class DemoDataSeeder(
+    ICustomerRepository customers, IMaterialRepository materials, ProjectService projects, IWorkshopUnitOfWork work)
 {
     /// <summary>Adds a customer, three materials, a priced window and a partial payment when the database is empty.</summary>
     /// <param name="ct">Operation cancellation token.</param>
     /// <returns>A task that completes when the sample is stored or the existing catalog is detected.</returns>
     public async Task SeedAsync(CancellationToken ct)
     {
-        if (await catalog.HasEntriesAsync(ct))
+        if (await customers.AnyAsync(ct) || await materials.AnyAsync(ct))
             return;
 
         var customer = new Customer { Name = "زبون تجريبي" };
@@ -44,10 +47,10 @@ public sealed class DemoDataSeeder(CatalogRepository catalog, ProjectService pro
             CostPrice = 3m,
             SellPrice = 5m
         };
-        catalog.Add(customer);
-        catalog.Add(frame);
-        catalog.Add(glass);
-        catalog.Add(lockHandle);
+        customers.Add(customer);
+        materials.Add(frame);
+        materials.Add(glass);
+        materials.Add(lockHandle);
         await work.SaveAsync(ct);
 
         var project = await projects.StageCreateAsync(new ProjectCreateRequest
