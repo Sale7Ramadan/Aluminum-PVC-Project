@@ -1,0 +1,23 @@
+<!-- الهدف: عرض نموذج عربي لتسجيل دخول المعلم. -->
+<!-- Purpose: Present the workshop owner's Arabic sign-in form. -->
+<main class="surface" aria-labelledby="login-title">
+  <div class="brand">
+    <span class="brand-icon"><workshop-icon name="logo"/></span>
+    <strong>مِقياس</strong>
+  </div>
+  <h1 id="login-title">تسجيل الدخول</h1>
+  <form class="form-stack" #form="ngForm" (ngSubmit)="submit()">
+    @if (error()) { <div class="alert alert-error" role="alert">{{ error() }}</div> }
+    <label>اسم المستخدم
+      <input class="input" name="username" autocomplete="username" dir="auto" maxlength="100"
+             required [(ngModel)]="username"/>
+    </label>
+    <label>كلمة المرور
+      <input class="input" name="password" type="password" autocomplete="current-password" maxlength="1024"
+             required [(ngModel)]="password"/>
+    </label>
+    <button type="submit" class="btn btn-primary" [disabled]="busy() || form.invalid || !username.trim()">
+      {{ busy() ? 'جارٍ تسجيل الدخول…' : 'دخول' }}
+    </button>
+  </form>
+</main>

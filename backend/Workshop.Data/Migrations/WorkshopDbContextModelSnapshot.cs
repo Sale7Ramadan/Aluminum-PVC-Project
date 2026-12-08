@@ -432,6 +432,32 @@ namespace Workshop.Data.Migrations
                     b.ToTable("project_item_materials", (string)null);
                 });
 
+            modelBuilder.Entity("Workshop.Business.Entities.WorkshopUser", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("password_hash");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("username");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("workshop_users", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_workshop_users_owner", "id = 1");
+                        });
+                });
+
             modelBuilder.Entity("Workshop.Business.Entities.Payment", b =>
                 {
                     b.HasOne("Workshop.Business.Entities.Project", null)

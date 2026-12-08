@@ -18,6 +18,7 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
         model.ApplyConfiguration(new ProjectItemConfiguration());
         model.ApplyConfiguration(new ProjectItemMaterialConfiguration());
         model.ApplyConfiguration(new PaymentConfiguration());
+        model.ApplyConfiguration(new WorkshopUserConfiguration());
 
         foreach (var entity in model.Model.GetEntityTypes())
         {

@@ -1,17 +1,25 @@
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
+using Workshop.Api.Authentication;
+using Workshop.Api.Controllers;
 using Workshop.Business;
 using Workshop.Business.Abstractions;
+using Workshop.Business.Entities;
 using Workshop.Data;
 using Workshop.Data.Repositories;
 
-var builder = WebApplication.CreateBuilder(args);
+var createOwner = args is ["create-owner"];
+var builder = WebApplication.CreateBuilder(createOwner ? [] : args);
 var connection = builder.Configuration.GetConnectionString("Workshop")
     ?? throw new InvalidOperationException("Configure the ConnectionStrings:Workshop value.");
-var seedDemoData = builder.Configuration.GetValue("Workshop:SeedDemoData", false);
+var seedDemoData = !createOwner && builder.Configuration.GetValue("Workshop:SeedDemoData", false);
 
 builder.Services.AddDbContext<WorkshopDbContext>((services, options) =>
 {
@@ -32,9 +40,58 @@ builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<DemoDataSeeder>();
 builder.Services.AddSingleton<PricingService>();
-builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
+builder.Services.AddScoped<IWorkshopUserRepository, WorkshopUserRepository>();
+builder.Services.AddScoped<IPasswordHasher<WorkshopUser>, PasswordHasher<WorkshopUser>>();
+builder.Services.Configure<PasswordHasherOptions>(options => options.IterationCount = 220_000);
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
+{
+    options.Cookie.Name = "__Host-Workshop.Auth";
+    options.Cookie.Path = "/";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.ExpireTimeSpan = TimeSpan.FromHours(8);
+    options.SlidingExpiration = false;
+    options.Events.OnRedirectToLogin = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return Task.CompletedTask;
+    };
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return Task.CompletedTask;
+    };
+});
+builder.Services.AddAuthorization();
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-XSRF-TOKEN";
+    options.Cookie.Name = "__Host-Workshop.Antiforgery";
+    options.Cookie.Path = "/";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+});
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(AuthController.LoginRateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.MapToIPv6().ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 5,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
+});
+builder.Services.AddControllersWithViews(options =>
+{
+    options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
+    options.Filters.Add(new ResponseCacheAttribute { NoStore = true, Location = ResponseCacheLocation.None });
+}).ConfigureApiBehaviorOptions(options =>
 {
     options.InvalidModelStateResponseFactory = CreateValidationResponse;
+    options.ClientErrorMapping[StatusCodes.Status400BadRequest].Title = "تعذّر التحقق من الطلب. حدّث الصفحة وحاول مجدداً.";
 });
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<Workshop.Api.WorkshopExceptionHandler>();
@@ -51,6 +108,11 @@ await using (var scope = app.Services.CreateAsyncScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<WorkshopDbContext>();
     await db.Database.MigrateAsync();
+    if (createOwner)
+    {
+        Environment.ExitCode = await CreateOwnerCommand.RunAsync(scope.ServiceProvider);
+        return;
+    }
 }
 
 var frontendRoot = Path.GetFullPath(Path.Combine(
@@ -68,7 +130,11 @@ app.UseSwaggerUI(options =>
     options.InjectJavascript("../swagger-list.js");
     options.InjectStylesheet("../swagger-list.css");
 });
-app.MapControllers();
+app.UseRouting();
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapControllers().RequireAuthorization();
 
 if (frontendBuilt)
 {
@@ -124,6 +190,8 @@ static string ValidationMessage(string field)
     {
         "" or "$" or "request" => "تعذّرت قراءة بيانات الطلب. تحقّق من البيانات المرسلة.",
         "name" => "أدخل اسماً صالحاً.",
+        "username" => "أدخل اسم المستخدم.",
+        "password" => "أدخل كلمة مرور صالحة.",
         "title" => "أدخل عنواناً صالحاً للمشروع.",
         "itemname" => "أدخل اسماً صالحاً للقطعة.",
         "widthcm" => "أدخل العرض بالسنتيمتر كرقم صالح.",
@@ -147,6 +215,9 @@ static Task WriteEmptyResponseAsync(StatusCodeContext statusContext, string? fro
     {
         var title = status switch
         {
+            StatusCodes.Status401Unauthorized => "سجّل الدخول للمتابعة.",
+            StatusCodes.Status403Forbidden => "هذا الإجراء غير متاح لحسابك.",
+            StatusCodes.Status429TooManyRequests => "محاولات دخول كثيرة. انتظر دقيقة وحاول مجدداً.",
             StatusCodes.Status404NotFound => "مسار خدمة الورشة غير متاح",
             StatusCodes.Status405MethodNotAllowed => "طريقة الطلب غير مدعومة",
             _ => null
@@ -158,7 +229,10 @@ static Task WriteEmptyResponseAsync(StatusCodeContext statusContext, string? fro
         var detail = status == StatusCodes.Status405MethodNotAllowed
             ? "استخدم إحدى طرق الطلب المسموحة لهذا المسار."
             : null;
-        var problem = factory.CreateProblemDetails(http, status, title, detail: detail);
+        var type = status == StatusCodes.Status429TooManyRequests
+            ? "https://www.rfc-editor.org/rfc/rfc6585#section-4"
+            : null;
+        var problem = factory.CreateProblemDetails(http, status, title, type: type, detail: detail);
         return Results.Problem(problem).ExecuteAsync(http);
     }
 
