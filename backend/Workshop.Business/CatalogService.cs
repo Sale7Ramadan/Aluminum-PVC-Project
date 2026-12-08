@@ -9,11 +9,14 @@ namespace Workshop.Business;
 /// <summary>Manages the current material catalog.</summary>
 public sealed class CatalogService(IMaterialRepository materials, IWorkshopUnitOfWork work)
 {
-    public async Task<MaterialResponse[]> ListMaterialsAsync(CancellationToken ct) =>
-        (await materials.ListAsync(ct)).Select(ToDto).ToArray();
+    private const string MaterialNotFound = "المادة غير موجودة.";
 
-    public async Task<MaterialResponse> GetMaterialAsync(long id, CancellationToken ct) =>
-        ToDto(await RequireMaterialAsync(id, ct));
+    public Task<MaterialResponse[]> ListMaterialsAsync(CancellationToken ct) => materials.ListAsync(ct);
+
+    public async Task<MaterialResponse> GetMaterialAsync(long id, CancellationToken ct)
+    {
+        return await materials.ReadAsync(id, ct) ?? throw new MissingResourceException(MaterialNotFound);
+    }
 
     public async Task<MaterialResponse> CreateMaterialAsync(MaterialRequest request, CancellationToken ct)
     {
@@ -39,7 +42,7 @@ public sealed class CatalogService(IMaterialRepository materials, IWorkshopUnitO
     }
 
     private async Task<Material> RequireMaterialAsync(long id, CancellationToken ct) =>
-        await materials.FindAsync(id, ct) ?? throw new MissingResourceException("المادة غير موجودة.");
+        await materials.FindAsync(id, ct) ?? throw new MissingResourceException(MaterialNotFound);
 
     private static void Apply(Material entry, MaterialRequest request)
     {
