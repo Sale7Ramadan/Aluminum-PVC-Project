@@ -10,5 +10,5 @@ public sealed class InvalidWorkshopRequestException(string message) : Exception(
 
 /// <summary>Records an expected conflict while saving workshop data.</summary>
 /// <param name="message">Conflict explanation.</param>
-/// <param name="innerException">Original persistence exception.</param>
-public sealed class PersistenceConflictException(string message, Exception innerException) : Exception(message, innerException);
+/// <param name="innerException">Original persistence exception, when one was raised.</param>
+public sealed class PersistenceConflictException(string message, Exception? innerException = null) : Exception(message, innerException);
