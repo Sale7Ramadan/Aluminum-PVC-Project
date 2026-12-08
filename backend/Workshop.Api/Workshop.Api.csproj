@@ -1,6 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
-    <ProjectReference Include="../Workshop.Business.Abstractions/Workshop.Business.Abstractions.csproj" />
     <ProjectReference Include="../Workshop.Business/Workshop.Business.csproj" />
     <ProjectReference Include="../Workshop.Data/Workshop.Data.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.8" PrivateAssets="all" />

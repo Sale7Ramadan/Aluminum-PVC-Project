@@ -1,6 +1,5 @@
 <Solution>
   <Project Path="Workshop.Api/Workshop.Api.csproj" />
-  <Project Path="Workshop.Business.Abstractions/Workshop.Business.Abstractions.csproj" />
   <Project Path="Workshop.Business/Workshop.Business.csproj" />
   <Project Path="Workshop.Data/Entities/Workshop.Entities.csproj" />
   <Project Path="Workshop.Data/Workshop.Data.csproj" />

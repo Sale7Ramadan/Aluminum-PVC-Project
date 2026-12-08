@@ -2,7 +2,7 @@
   <ItemGroup>
     <Compile Remove="Entities/**/*.cs" />
     <ProjectReference Include="Entities/Workshop.Entities.csproj" />
-    <ProjectReference Include="../Workshop.Business.Abstractions/Workshop.Business.Abstractions.csproj" />
+    <ProjectReference Include="../Workshop.Business/Workshop.Business.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.2" />
