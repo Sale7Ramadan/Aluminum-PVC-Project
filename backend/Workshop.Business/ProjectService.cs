@@ -1,3 +1,4 @@
+using Workshop.Business.Abstractions;
 using Workshop.Business.DTO.Items;
 using Workshop.Business.DTO.Payments;
 using Workshop.Business.DTO.Projects;
@@ -11,7 +12,7 @@ namespace Workshop.Business;
 /// <param name="work">Unit of work shared by both repositories.</param>
 /// <param name="pricing">Shared calculation engine for previews and saves.</param>
 public sealed class ProjectService(
-    ProjectRepository repository, CatalogRepository catalog, WorkshopUnitOfWork work, PricingService pricing)
+    ProjectRepository repository, CatalogRepository catalog, IWorkshopUnitOfWork work, PricingService pricing)
 {
     /// <summary>Lists projects with their latest financial and payment totals.</summary>
     /// <param name="ct">Request cancellation token.</param>

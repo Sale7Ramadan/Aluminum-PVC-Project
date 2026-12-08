@@ -1,3 +1,4 @@
+using Workshop.Business.Abstractions;
 using Workshop.Business.DTO.Customers;
 using Workshop.Business.DTO.Materials;
 using Workshop.Data;
@@ -7,7 +8,7 @@ namespace Workshop.Business;
 /// <summary>Manages customer contact records and the current material catalog.</summary>
 /// <param name="repository">Customer and material persistence.</param>
 /// <param name="work">Unit of work shared with the catalog repository.</param>
-public sealed class CatalogService(CatalogRepository repository, WorkshopUnitOfWork work)
+public sealed class CatalogService(CatalogRepository repository, IWorkshopUnitOfWork work)
 {
     /// <summary>Lists workshop customers.</summary>
     /// <param name="ct">Request cancellation token.</param>

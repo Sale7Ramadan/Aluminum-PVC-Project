@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Workshop.Business;
+using Workshop.Business.Abstractions;
 using Workshop.Data;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -20,7 +21,7 @@ builder.Services.AddDbContext<WorkshopDbContext>((services, options) =>
 });
 builder.Services.AddScoped<CatalogRepository>();
 builder.Services.AddScoped<ProjectRepository>();
-builder.Services.AddScoped<WorkshopUnitOfWork>();
+builder.Services.AddScoped<IWorkshopUnitOfWork, WorkshopUnitOfWork>();
 builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<DemoDataSeeder>();

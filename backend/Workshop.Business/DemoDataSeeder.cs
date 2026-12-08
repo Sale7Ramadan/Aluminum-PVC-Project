@@ -1,3 +1,4 @@
+using Workshop.Business.Abstractions;
 using Workshop.Business.DTO.Items;
 using Workshop.Business.DTO.Projects;
 using Workshop.Data;
@@ -9,7 +10,7 @@ namespace Workshop.Business;
 /// <param name="catalog">Catalog persistence for the example customer and materials.</param>
 /// <param name="projects">Project creation service that applies the regular pricing rules.</param>
 /// <param name="work">Unit of work shared by the catalog and project services.</param>
-public sealed class DemoDataSeeder(CatalogRepository catalog, ProjectService projects, WorkshopUnitOfWork work)
+public sealed class DemoDataSeeder(CatalogRepository catalog, ProjectService projects, IWorkshopUnitOfWork work)
 {
     /// <summary>Adds a customer, three materials, a priced window and a partial payment when the database is empty.</summary>
     /// <param name="ct">Operation cancellation token.</param>
