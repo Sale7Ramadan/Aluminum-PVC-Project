@@ -3,7 +3,7 @@
 
 using System.ComponentModel.DataAnnotations;
 
-namespace Workshop.Business.Contracts.Items;
+namespace Workshop.Business.DTO.Requests;
 
 /// <summary>A catalog material and how much of the design consumes it.</summary>
 public sealed class MaterialSelection
