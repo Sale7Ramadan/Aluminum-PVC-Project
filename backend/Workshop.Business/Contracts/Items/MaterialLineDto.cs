@@ -1,4 +1,7 @@
-namespace Workshop.Business;
+// الهدف: تعريف كمية مادة القطعة ولقطات أسعارها ومبالغها المحسوبة.
+// Purpose: Define quantity, price snapshots, and calculated amounts for an item material line.
+
+namespace Workshop.Business.Contracts.Items;
 
 /// <summary>Quantity, rules, and price snapshots for a material line.</summary>
 /// <param name="MaterialId">Catalog identifier.</param>

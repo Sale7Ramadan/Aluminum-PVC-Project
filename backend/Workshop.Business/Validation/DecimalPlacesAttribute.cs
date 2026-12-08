@@ -1,3 +1,6 @@
+// الهدف: تعريف التحقق المشترك من دقة الحقول العشرية في الطلبات.
+// Purpose: Define shared decimal precision validation for request fields.
+
 using System.ComponentModel.DataAnnotations;
 
 namespace Workshop.Business;
