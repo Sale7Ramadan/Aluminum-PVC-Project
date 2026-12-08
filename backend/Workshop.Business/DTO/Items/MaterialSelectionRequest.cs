@@ -3,10 +3,10 @@
 
 using System.ComponentModel.DataAnnotations;
 
-namespace Workshop.Business.DTO.Requests;
+namespace Workshop.Business.DTO.Items;
 
 /// <summary>A catalog material and how much of the design consumes it.</summary>
-public sealed class MaterialSelection
+public sealed class MaterialSelectionRequest
 {
     /// <summary>Existing catalog material identifier.</summary>
     [Range(1L, long.MaxValue)]

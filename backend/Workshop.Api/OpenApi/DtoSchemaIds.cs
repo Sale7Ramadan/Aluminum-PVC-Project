@@ -3,6 +3,7 @@
 
 using Swashbuckle.AspNetCore.SwaggerGen;
 using Workshop.Business.DTO.Customers;
+using Workshop.Business.DTO.Items;
 using Workshop.Business.DTO.Materials;
 using Workshop.Business.DTO.Payments;
 using Workshop.Business.DTO.Projects;
@@ -15,6 +16,7 @@ internal static class DtoSchemaIds
     {
         [typeof(CustomerResponse)] = "CustomerDto",
         [typeof(MaterialResponse)] = "MaterialDto",
+        [typeof(MaterialSelectionRequest)] = "MaterialSelection",
         [typeof(PaymentResponse)] = "PaymentDto",
         [typeof(ProjectDetailsResponse)] = "ProjectDetailsDto",
         [typeof(ProjectSummaryResponse)] = "ProjectDto",
