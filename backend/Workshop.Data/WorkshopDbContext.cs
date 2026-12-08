@@ -16,42 +16,9 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
 
         model.ApplyConfiguration(new MaterialConfiguration());
 
-        var project = model.Entity<Project>();
-        project.ToTable("projects", t =>
-        {
-            t.HasCheckConstraint("ck_project_status", "status IN ('draft','in_progress','completed')");
-            t.HasCheckConstraint("ck_project_profit_type", "project_profit_type IN ('none','percent','fixed')");
-            t.HasCheckConstraint("ck_project_amounts", "exchange_rate > 0 AND project_profit_value >= 0 AND discount_amount >= 0");
-        });
-        project.Property(x => x.Title).HasMaxLength(160);
-        project.Property(x => x.Status).HasMaxLength(16).HasDefaultValue("draft");
-        project.Property(x => x.Currency).HasMaxLength(3).HasDefaultValue("USD");
-        project.Property(x => x.ExchangeRate).HasPrecision(20, 8).HasDefaultValue(1m);
-        project.Property(x => x.SecondaryCurrency).HasMaxLength(3);
-        project.Property(x => x.ProjectProfitType).HasMaxLength(16).HasDefaultValue("none");
-        project.Property(x => x.ProjectProfitValue).HasPrecision(16, 4).HasDefaultValue(0m);
-        project.Property(x => x.DiscountAmount).HasPrecision(16, 2).HasDefaultValue(0m);
-        project.Property(x => x.Notes).HasMaxLength(2000);
-        project.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
-        project.HasOne(x => x.Customer).WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
+        model.ApplyConfiguration(new ProjectConfiguration());
 
-        var item = model.Entity<ProjectItem>();
-        item.ToTable("project_items", t =>
-        {
-            t.HasCheckConstraint("ck_item_dimensions", "width_cm > 0 AND height_cm > 0 AND quantity > 0");
-            t.HasCheckConstraint("ck_item_profit", "item_profit_type IN ('none','percent','fixed') AND item_profit_value >= 0");
-        });
-        item.Property(x => x.ItemName).HasMaxLength(160);
-        item.Property(x => x.Quantity).HasDefaultValue(1);
-        item.Property(x => x.WidthCm).HasPrecision(12, 2);
-        item.Property(x => x.HeightCm).HasPrecision(12, 2);
-        item.Property(x => x.LayoutJson).HasColumnType("jsonb");
-        item.Property(x => x.UnitCostTotal).HasPrecision(30, 2);
-        item.Property(x => x.UnitBaseSellTotal).HasPrecision(30, 2);
-        item.Property(x => x.ItemProfitType).HasMaxLength(16).HasDefaultValue("none");
-        item.Property(x => x.ItemProfitValue).HasPrecision(16, 4).HasDefaultValue(0m);
-        item.Property(x => x.UnitFinalPrice).HasPrecision(30, 2);
-        project.HasMany(x => x.Items).WithOne().HasForeignKey(x => x.ProjectId);
+        model.ApplyConfiguration(new ProjectItemConfiguration());
 
         var line = model.Entity<ProjectItemMaterial>();
         line.ToTable("project_item_materials");
@@ -60,7 +27,6 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
         line.Property(x => x.SellPriceSnapshot).HasPrecision(14, 4);
         line.Property(x => x.SubtotalCost).HasPrecision(30, 2);
         line.Property(x => x.SubtotalSell).HasPrecision(30, 2);
-        item.HasMany(x => x.Materials).WithOne().HasForeignKey(x => x.ProjectItemId);
         line.HasOne(x => x.Material).WithMany().HasForeignKey(x => x.MaterialId).OnDelete(DeleteBehavior.Restrict);
         line.HasIndex(x => new { x.ProjectItemId, x.MaterialId }).IsUnique();
 
@@ -68,10 +34,7 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
         payment.ToTable("payments", t => t.HasCheckConstraint("ck_payment_amount", "amount > 0"));
         payment.Property(x => x.Amount).HasPrecision(16, 2);
         payment.Property(x => x.Note).HasMaxLength(500);
-        project.HasMany(x => x.Payments).WithOne().HasForeignKey(x => x.ProjectId);
 
-        project.Property<uint>("xmin").IsRowVersion();
-        item.Property<uint>("xmin").IsRowVersion();
         line.Property<uint>("xmin").IsRowVersion();
         payment.Property<uint>("xmin").IsRowVersion();
 
