@@ -11,7 +11,7 @@ using Workshop.Data.Repositories;
 var builder = WebApplication.CreateBuilder(args);
 var connection = builder.Configuration.GetConnectionString("Workshop")
     ?? throw new InvalidOperationException("Configure the ConnectionStrings:Workshop value.");
-var seedDemoData = builder.Configuration.GetValue("Workshop:SeedDemoData", true);
+var seedDemoData = builder.Configuration.GetValue("Workshop:SeedDemoData", false);
 
 builder.Services.AddDbContext<WorkshopDbContext>((services, options) =>
 {
