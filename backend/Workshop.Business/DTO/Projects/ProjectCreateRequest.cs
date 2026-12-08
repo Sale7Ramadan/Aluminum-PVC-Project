@@ -2,8 +2,9 @@
 // Purpose: Define the project creation request, including its optional initial items.
 
 using System.ComponentModel.DataAnnotations;
+using Workshop.Business.DTO.Requests;
 
-namespace Workshop.Business.DTO.Requests;
+namespace Workshop.Business.DTO.Projects;
 
 /// <summary>Creates a job and optionally prices its initial items in the same database transaction.</summary>
 public sealed class ProjectCreateRequest : ProjectRequest
