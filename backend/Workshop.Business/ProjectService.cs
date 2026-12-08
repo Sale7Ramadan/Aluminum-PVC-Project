@@ -202,7 +202,7 @@ public sealed class ProjectService(
         await work.SaveAsync(ct);
     }
 
-    private Task<Dictionary<long, Material>> LoadMaterialsAsync(IEnumerable<MaterialSelection> selections, CancellationToken ct) =>
+    private Task<Dictionary<long, Material>> LoadMaterialsAsync(IEnumerable<MaterialSelectionRequest> selections, CancellationToken ct) =>
         catalog.MaterialsByIdAsync(selections.Where(x => x is not null).Select(x => x.MaterialId).Distinct().ToArray(), ct);
 
     private async Task ApplyProjectAsync(Project project, ProjectRequest request, CancellationToken ct)

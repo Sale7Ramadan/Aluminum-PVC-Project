@@ -39,5 +39,5 @@ public sealed class ItemRequest
 
     /// <summary>Selected materials with a measurement and multiplier.</summary>
     [Required, MinLength(1), MaxLength(100)]
-    public MaterialSelection[] Materials { get; init; } = [];
+    public MaterialSelectionRequest[] Materials { get; init; } = [];
 }

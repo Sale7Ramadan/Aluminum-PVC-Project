@@ -71,9 +71,9 @@ public sealed class DemoDataSeeder(CatalogRepository catalog, ProjectService pro
                     ItemProfitValue = 8m,
                     Materials =
                     [
-                        new MaterialSelection { MaterialId = frame.Id, Usage = "perimeter" },
-                        new MaterialSelection { MaterialId = glass.Id, Usage = "area" },
-                        new MaterialSelection { MaterialId = lockHandle.Id, Usage = "piece" }
+                        new MaterialSelectionRequest { MaterialId = frame.Id, Usage = "perimeter" },
+                        new MaterialSelectionRequest { MaterialId = glass.Id, Usage = "area" },
+                        new MaterialSelectionRequest { MaterialId = lockHandle.Id, Usage = "piece" }
                     ]
                 }
             ]
