@@ -3,7 +3,7 @@
 
 using System.Text.Json.Serialization;
 
-namespace Workshop.Business.Contracts.Materials;
+namespace Workshop.Business.DTO.Requests;
 
 /// <summary>Change to the availability of a catalog material.</summary>
 public sealed class MaterialStatusRequest
