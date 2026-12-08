@@ -3,6 +3,7 @@
 
 using Swashbuckle.AspNetCore.SwaggerGen;
 using Workshop.Business.DTO.Customers;
+using Workshop.Business.DTO.Materials;
 
 namespace Workshop.Api.OpenApi;
 
@@ -11,6 +12,7 @@ internal static class DtoSchemaIds
     private static readonly Dictionary<Type, string> PublishedIds = new()
     {
         [typeof(CustomerResponse)] = "CustomerDto",
+        [typeof(MaterialResponse)] = "MaterialDto",
     };
 
     internal static void Configure(SwaggerGenOptions options)
