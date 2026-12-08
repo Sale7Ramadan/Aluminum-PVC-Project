@@ -4,7 +4,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
-namespace Workshop.Business.DTO.Shared;
+namespace Workshop.Business.DTO.Items;
 
 /// <summary>Rectangular layout with full-span vertical and horizontal dividers.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
