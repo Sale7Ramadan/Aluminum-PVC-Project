@@ -1,8 +1,10 @@
 // الهدف: تنفيذ عقد الكتالوج واستعلام المواد المستخدمة في التسعير.
 // Purpose: Implement the material catalog contract and the lookup used by pricing.
 
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Workshop.Business.Abstractions;
+using Workshop.Business.DTO.Materials;
 using Workshop.Business.Entities;
 
 namespace Workshop.Data.Repositories;
@@ -10,12 +12,33 @@ namespace Workshop.Data.Repositories;
 /// <summary>Stores catalog materials in PostgreSQL.</summary>
 public sealed class MaterialRepository(WorkshopDbContext db) : IMaterialRepository
 {
+    private static readonly Expression<Func<Material, MaterialResponse>> MaterialFields =
+        material => new MaterialResponse(material.Id, material.Name, material.Category, material.Unit,
+            material.CostPrice, material.SellPrice, material.CalculationDivisor, material.IsActive, material.CreatedAt);
+
     /// <inheritdoc />
     public Task<bool> AnyAsync(CancellationToken ct) => db.Set<Material>().AnyAsync(ct);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<Material>> ListAsync(CancellationToken ct) =>
-        await db.Set<Material>().AsNoTracking().OrderBy(x => x.Name).ThenBy(x => x.Id).ToListAsync(ct);
+    public Task<MaterialResponse[]> ListAsync(CancellationToken ct)
+    {
+        return db.Set<Material>()
+            .AsNoTracking()
+            .OrderBy(material => material.Name)
+            .ThenBy(material => material.Id)
+            .Select(MaterialFields)
+            .ToArrayAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public Task<MaterialResponse?> ReadAsync(long id, CancellationToken ct)
+    {
+        return db.Set<Material>()
+            .AsNoTracking()
+            .Where(material => material.Id == id)
+            .Select(MaterialFields)
+            .SingleOrDefaultAsync(ct);
+    }
 
     /// <inheritdoc />
     public Task<Material?> FindAsync(long id, CancellationToken ct) =>

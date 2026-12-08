@@ -2,6 +2,8 @@
 // Purpose: Supply in-memory test implementations of the persistence interfaces.
 
 using Workshop.Business.Abstractions;
+using Workshop.Business.DTO.Customers;
+using Workshop.Business.DTO.Materials;
 using Workshop.Business.Entities;
 
 namespace Workshop.Business.Tests.Persistence;
@@ -17,12 +19,38 @@ internal sealed class FakeWorkshopStore : ICustomerRepository, IMaterialReposito
     public IReadOnlyList<ProjectReadModel> ProjectList { get; set; } = [];
 
     Task<bool> ICustomerRepository.AnyAsync(CancellationToken ct) => Task.FromResult(customers.Count != 0);
-    Task<IReadOnlyList<Customer>> ICustomerRepository.ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<Customer>>(customers);
+    Task<CustomerResponse[]> ICustomerRepository.ListAsync(CancellationToken ct)
+    {
+        var list = customers.OrderBy(customer => customer.Name).ThenBy(customer => customer.Id)
+            .Select(ToCustomerResponse).ToArray();
+
+        return Task.FromResult(list);
+    }
+
+    Task<CustomerResponse?> ICustomerRepository.ReadAsync(long id, CancellationToken ct)
+    {
+        var customer = customers.SingleOrDefault(customer => customer.Id == id);
+        return Task.FromResult(customer is null ? null : ToCustomerResponse(customer));
+    }
+
     Task<Customer?> ICustomerRepository.FindAsync(long id, CancellationToken ct) =>
         Task.FromResult(customers.SingleOrDefault(customer => customer.Id == id));
 
     Task<bool> IMaterialRepository.AnyAsync(CancellationToken ct) => Task.FromResult(materials.Count != 0);
-    Task<IReadOnlyList<Material>> IMaterialRepository.ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<Material>>(materials);
+    Task<MaterialResponse[]> IMaterialRepository.ListAsync(CancellationToken ct)
+    {
+        var list = materials.OrderBy(material => material.Name).ThenBy(material => material.Id)
+            .Select(ToMaterialResponse).ToArray();
+
+        return Task.FromResult(list);
+    }
+
+    Task<MaterialResponse?> IMaterialRepository.ReadAsync(long id, CancellationToken ct)
+    {
+        var material = materials.SingleOrDefault(material => material.Id == id);
+        return Task.FromResult(material is null ? null : ToMaterialResponse(material));
+    }
+
     Task<Material?> IMaterialRepository.FindAsync(long id, CancellationToken ct) =>
         Task.FromResult(materials.SingleOrDefault(material => material.Id == id));
     public Task<IReadOnlyDictionary<long, Material>> FindByIdsAsync(long[] ids, CancellationToken ct) =>
@@ -48,6 +76,13 @@ internal sealed class FakeWorkshopStore : ICustomerRepository, IMaterialReposito
     public void Remove(Project project) => projects.Remove(project);
     public void Remove(ProjectItem item) => projects.Single(project => project.Id == item.ProjectId).Items.Remove(item);
     public void Remove(Payment payment) => projects.Single(project => project.Id == payment.ProjectId).Payments.Remove(payment);
+
+    private static CustomerResponse ToCustomerResponse(Customer customer) =>
+        new(customer.Id, customer.Name, customer.Phone, customer.Address, customer.Notes, customer.CreatedAt);
+
+    private static MaterialResponse ToMaterialResponse(Material material) =>
+        new(material.Id, material.Name, material.Category, material.Unit, material.CostPrice, material.SellPrice,
+            material.CalculationDivisor, material.IsActive, material.CreatedAt);
 
     public Task SaveAsync(CancellationToken ct)
     {

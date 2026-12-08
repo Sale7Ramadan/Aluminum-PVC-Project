@@ -11,11 +11,14 @@ namespace Workshop.Business;
 
 public sealed class CustomerService(ICustomerRepository customers, IWorkshopUnitOfWork work)
 {
-    public async Task<CustomerResponse[]> ListCustomersAsync(CancellationToken ct) =>
-        (await customers.ListAsync(ct)).Select(ToDto).ToArray();
+    private const string CustomerNotFound = "الزبون غير موجود.";
 
-    public async Task<CustomerResponse> GetCustomerAsync(long id, CancellationToken ct) =>
-        ToDto(await RequireCustomerAsync(id, ct));
+    public Task<CustomerResponse[]> ListCustomersAsync(CancellationToken ct) => customers.ListAsync(ct);
+
+    public async Task<CustomerResponse> GetCustomerAsync(long id, CancellationToken ct)
+    {
+        return await customers.ReadAsync(id, ct) ?? throw new MissingResourceException(CustomerNotFound);
+    }
 
     public async Task<CustomerResponse> CreateCustomerAsync(CustomerRequest request, CancellationToken ct)
     {
@@ -41,7 +44,7 @@ public sealed class CustomerService(ICustomerRepository customers, IWorkshopUnit
     }
 
     private async Task<Customer> RequireCustomerAsync(long id, CancellationToken ct) =>
-        await customers.FindAsync(id, ct) ?? throw new MissingResourceException("الزبون غير موجود.");
+        await customers.FindAsync(id, ct) ?? throw new MissingResourceException(CustomerNotFound);
 
     private static void Apply(Customer entry, CustomerRequest request)
     {
