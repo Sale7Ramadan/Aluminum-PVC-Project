@@ -1,4 +1,3 @@
-using Workshop.Business.Contracts.Materials;
 using Workshop.Business.DTO.Requests;
 using Workshop.Business.DTO.Responses;
 using Workshop.Data;

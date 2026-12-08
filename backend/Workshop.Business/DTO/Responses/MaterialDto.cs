@@ -1,7 +1,7 @@
 // الهدف: تعريف بيانات مادة الكتالوج وأسعارها الحالية في ردّ واجهة برمجة التطبيق.
 // Purpose: Define the catalog material and current prices returned by the API.
 
-namespace Workshop.Business.Contracts.Materials;
+namespace Workshop.Business.DTO.Responses;
 
 /// <summary>A priced material in the catalog.</summary>
 /// <param name="Id">Material identifier.</param>
