@@ -1,4 +1,3 @@
-using Workshop.Business.DTO.Responses;
 using Workshop.Business.DTO;
 using Workshop.Data;
 
@@ -98,7 +97,7 @@ public sealed class ProjectService(
     /// <param name="itemId">Item identifier.</param>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The saved item and its material breakdown.</returns>
-    public async Task<ItemDto> GetItemAsync(long projectId, long itemId, CancellationToken ct) =>
+    public async Task<ItemResponse> GetItemAsync(long projectId, long itemId, CancellationToken ct) =>
         pricing.Read(await RequireItemAsync(projectId, itemId, ct));
 
     /// <summary>Calculates a proposed new or edited item without saving any data.</summary>
@@ -107,7 +106,7 @@ public sealed class ProjectService(
     /// <param name="request">Proposed item definition.</param>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>Calculated prices and snapshot breakdown.</returns>
-    public async Task<ItemDto> PreviewAsync(long projectId, long? itemId, ItemRequest request, CancellationToken ct)
+    public async Task<ItemResponse> PreviewAsync(long projectId, long? itemId, ItemRequest request, CancellationToken ct)
     {
         ProjectItem? existing = null;
         if (itemId.HasValue)
@@ -124,7 +123,7 @@ public sealed class ProjectService(
     /// <param name="request">Validated item definition.</param>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The saved item and calculated material breakdown.</returns>
-    public async Task<ItemDto> SaveItemAsync(long projectId, long? itemId, ItemRequest request, CancellationToken ct)
+    public async Task<ItemResponse> SaveItemAsync(long projectId, long? itemId, ItemRequest request, CancellationToken ct)
     {
         ProjectItem? existing = null;
         if (itemId.HasValue)
@@ -220,7 +219,7 @@ public sealed class ProjectService(
         project.Notes = request.Notes?.Trim();
     }
 
-    private void ApplyItem(ProjectItem item, ItemDto quote)
+    private void ApplyItem(ProjectItem item, ItemResponse quote)
     {
         item.ItemName = quote.ItemName;
         item.Quantity = quote.Quantity;

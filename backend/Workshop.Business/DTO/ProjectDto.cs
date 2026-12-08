@@ -2,7 +2,6 @@
 // Purpose: Project creation and update requests, summaries, details, and totals.
 
 using System.ComponentModel.DataAnnotations;
-using Workshop.Business.DTO.Responses;
 
 namespace Workshop.Business.DTO;
 
@@ -97,7 +96,7 @@ public sealed record ProjectResponse(
 /// <param name="Payments">Recorded payments in descending date order.</param>
 public sealed record ProjectDetailsResponse(
     ProjectResponse Project,
-    IReadOnlyList<ItemDto> Items,
+    IReadOnlyList<ItemResponse> Items,
     IReadOnlyList<PaymentResponse> Payments);
 
 /// <summary>Project-level quote, profit and payment figures in USD.</summary>

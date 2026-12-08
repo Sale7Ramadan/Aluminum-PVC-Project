@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Workshop.Business.DTO.Responses;
 using Workshop.Business.DTO;
 using Workshop.Data;
 
@@ -22,7 +21,7 @@ public sealed class PricingService
     /// <param name="catalog">Current material rows for the requested identifiers.</param>
     /// <param name="existing">Saved item being edited, when applicable.</param>
     /// <returns>Calculated quantities and unit prices without modifying tracked entities.</returns>
-    public ItemDto Calculate(ItemRequest request, IReadOnlyDictionary<long, Material> catalog, ProjectItem? existing)
+    public ItemResponse Calculate(ItemRequest request, IReadOnlyDictionary<long, Material> catalog, ProjectItem? existing)
     {
         decimal[] vertical = ValidateDividers(request.LayoutJson.VerticalDividers);
         decimal[] horizontal = ValidateDividers(request.LayoutJson.HorizontalDividers);
@@ -87,7 +86,7 @@ public sealed class PricingService
         decimal markupValue = request.ItemProfitType == "none" ? 0 : request.ItemProfitValue;
         decimal final = baseSell + Markup(baseSell, request.ItemProfitType, markupValue);
         var layout = new LayoutDto { VerticalDividers = vertical, HorizontalDividers = horizontal };
-        return new ItemDto(existing?.Id ?? 0, request.ItemName.Trim(), request.Quantity, request.WidthCm, request.HeightCm,
+        return new ItemResponse(existing?.Id ?? 0, request.ItemName.Trim(), request.Quantity, request.WidthCm, request.HeightCm,
             layout, request.ItemProfitType, markupValue, unitCost, baseSell, final, final - unitCost,
             final * request.Quantity, lines);
     }
@@ -95,7 +94,7 @@ public sealed class PricingService
     /// <summary>Restores a saved item view using persisted values and measurement snapshots.</summary>
     /// <param name="item">Stored item with its material lines and current catalog names.</param>
     /// <returns>Item geometry, exact saved prices, and material breakdown.</returns>
-    public ItemDto Read(ProjectItem item)
+    public ItemResponse Read(ProjectItem item)
     {
         var layout = ReadLayout(item);
         var materials = item.Materials.ToDictionary(x => x.MaterialId);
@@ -106,7 +105,7 @@ public sealed class PricingService
                 rule.CalculationDivisor, line.CalculatedQuantity, line.CostPriceSnapshot, line.SellPriceSnapshot,
                 line.SubtotalCost, line.SubtotalSell);
         }).ToArray();
-        return new ItemDto(item.Id, item.ItemName, item.Quantity, item.WidthCm, item.HeightCm, layout.Geometry(),
+        return new ItemResponse(item.Id, item.ItemName, item.Quantity, item.WidthCm, item.HeightCm, layout.Geometry(),
             item.ItemProfitType, item.ItemProfitValue, item.UnitCostTotal, item.UnitBaseSellTotal, item.UnitFinalPrice,
             item.UnitFinalPrice - item.UnitCostTotal, item.UnitFinalPrice * item.Quantity, lines);
     }
@@ -114,7 +113,7 @@ public sealed class PricingService
     /// <summary>Serializes the item geometry and the measurement rules required for future edits.</summary>
     /// <param name="item">Calculated item and material rules.</param>
     /// <returns>JSON persisted in project_items.layout_json as JSONB.</returns>
-    public JsonElement SerializeLayout(ItemDto item) =>
+    public JsonElement SerializeLayout(ItemResponse item) =>
         JsonSerializer.SerializeToElement(new SavedLayout(item.LayoutJson.VerticalDividers, item.LayoutJson.HorizontalDividers,
             item.Materials.Select(x => new MaterialRule(x.MaterialId, x.Usage, x.Multiplier, x.Unit, x.CalculationDivisor)).ToArray()),
             JsonOptions);
