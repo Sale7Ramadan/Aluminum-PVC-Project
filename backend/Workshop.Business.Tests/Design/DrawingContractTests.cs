@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text.Json.Nodes;
 using Workshop.Business.Design;
+using Workshop.Business.Tests.Persistence;
 
 var checks = new (string Name, Action Run)[]
 {
@@ -14,6 +15,7 @@ foreach (var (name, run) in checks)
     Console.WriteLine($"PASS {name}");
 }
 Console.WriteLine($"Passed {checks.Length} drawing contract checks.");
+await RepositoryInterfaceChecks.RunAsync();
 
 static void ReadLegacyPrecision()
 {
