@@ -263,7 +263,7 @@ public sealed class ProjectService(
 
     private static PaymentResponse ToPayment(Payment x) => new(x.Id, x.Amount, x.PaymentDate, x.Note);
 
-    private static ProjectDto ToSummary(Project project, int itemCount, ProjectTotalsDto totals) =>
+    private static ProjectDto ToSummary(Project project, int itemCount, ProjectTotalsResponse totals) =>
         new(project.Id, project.CustomerId, project.Customer.Name, project.Title, project.Status, project.Currency,
             project.ExchangeRate, project.SecondaryCurrency, project.ProjectProfitType, project.ProjectProfitValue,
             project.DiscountAmount, project.Notes, project.CreatedAt, itemCount, totals);

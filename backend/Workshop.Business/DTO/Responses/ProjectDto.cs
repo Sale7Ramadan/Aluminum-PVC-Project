@@ -1,6 +1,8 @@
 // الهدف: تعريف ملخص المشروع مع بيانات الزبون وعدد القطع والمجاميع.
 // Purpose: Define the project summary with customer details, item count, and totals.
 
+using Workshop.Business.DTO;
+
 namespace Workshop.Business.DTO.Responses;
 
 /// <summary>Project list entry with customer and financial totals.</summary>
@@ -34,4 +36,4 @@ public sealed record ProjectDto(
     string? Notes,
     DateTime CreatedAt,
     int ItemCount,
-    ProjectTotalsDto Totals);
+    ProjectTotalsResponse Totals);

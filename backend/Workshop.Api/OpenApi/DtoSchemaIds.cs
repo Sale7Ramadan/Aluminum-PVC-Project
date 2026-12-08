@@ -13,6 +13,7 @@ internal static class DtoSchemaIds
         [typeof(CustomerResponse)] = "CustomerDto",
         [typeof(MaterialResponse)] = "MaterialDto",
         [typeof(PaymentResponse)] = "PaymentDto",
+        [typeof(ProjectTotalsResponse)] = "ProjectTotalsDto",
     };
 
     internal static void Configure(SwaggerGenOptions options)
