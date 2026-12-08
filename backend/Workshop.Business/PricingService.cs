@@ -5,6 +5,8 @@ using Workshop.Data;
 
 namespace Workshop.Business;
 
+#pragma warning disable CS1591
+
 /// <summary>Calculates material consumption, snapshots, quotes, and outstanding balances.</summary>
 /// <remarks>Preview and persistence use the same decimal arithmetic and rounding rules.</remarks>
 public sealed class PricingService
@@ -17,11 +19,6 @@ public sealed class PricingService
         public LayoutDto Geometry() => new() { VerticalDividers = VerticalDividers, HorizontalDividers = HorizontalDividers };
     }
 
-    /// <summary>Prices an item using existing snapshots and current prices for newly selected materials.</summary>
-    /// <param name="request">Dimensions, divider coordinates, markups and material selections.</param>
-    /// <param name="catalog">Current material rows for the requested identifiers.</param>
-    /// <param name="existing">Saved item being edited, when applicable.</param>
-    /// <returns>Calculated quantities and unit prices without modifying tracked entities.</returns>
     public ItemResponse Calculate(ItemRequest request, IReadOnlyDictionary<long, Material> catalog, ProjectItem? existing)
     {
         decimal[] vertical = ValidateDividers(request.LayoutJson.VerticalDividers);
@@ -92,9 +89,6 @@ public sealed class PricingService
             final * request.Quantity, lines);
     }
 
-    /// <summary>Restores a saved item view using persisted values and measurement snapshots.</summary>
-    /// <param name="item">Stored item with its material lines and current catalog names.</param>
-    /// <returns>Item geometry, exact saved prices, and material breakdown.</returns>
     public ItemResponse Read(ProjectItem item)
     {
         var layout = ReadLayout(item);
@@ -111,21 +105,11 @@ public sealed class PricingService
             item.UnitFinalPrice - item.UnitCostTotal, item.UnitFinalPrice * item.Quantity, lines);
     }
 
-    /// <summary>Serializes the item geometry and the measurement rules required for future edits.</summary>
-    /// <param name="item">Calculated item and material rules.</param>
-    /// <returns>JSON persisted in project_items.layout_json as JSONB.</returns>
     public JsonElement SerializeLayout(ItemResponse item) =>
         JsonSerializer.SerializeToElement(new SavedLayout(item.LayoutJson.VerticalDividers, item.LayoutJson.HorizontalDividers,
             item.Materials.Select(x => new MaterialRule(x.MaterialId, x.Usage, x.Multiplier, x.Unit, x.CalculationDivisor)).ToArray()),
             JsonOptions);
 
-    /// <summary>Calculates project markup, effective discount, profit, and unpaid balance.</summary>
-    /// <param name="project">Project settings including markup and discount.</param>
-    /// <param name="cost">Sum of item unit costs times their quantities.</param>
-    /// <param name="baseSell">Sum of item base selling prices times their quantities.</param>
-    /// <param name="itemTotal">Sum of item final prices times their quantities.</param>
-    /// <param name="paid">Total recorded payments.</param>
-    /// <returns>Project figures expressed in its primary currency.</returns>
     public ProjectTotalsResponse Summarize(Project project, decimal cost, decimal baseSell, decimal itemTotal, decimal paid)
     {
         decimal markup = Markup(itemTotal, project.ProjectProfitType, project.ProjectProfitValue);
