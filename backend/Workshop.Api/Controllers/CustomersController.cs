@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
-using Workshop.Business.DTO.Requests;
-using Workshop.Business.DTO.Responses;
+using Workshop.Business.DTO;
 using Workshop.Business;
 
 namespace Workshop.Api.Controllers;
@@ -17,8 +16,8 @@ public sealed class CustomersController(CatalogService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpGet]
-    [ProducesResponseType<CustomerDto[]>(200)]
-    public async Task<ActionResult<CustomerDto[]>> List(CancellationToken ct) =>
+    [ProducesResponseType<CustomerResponse[]>(200)]
+    public async Task<ActionResult<CustomerResponse[]>> List(CancellationToken ct) =>
         Ok(await service.ListCustomersAsync(ct));
 
     /// <summary>Get a customer</summary>
@@ -27,9 +26,9 @@ public sealed class CustomersController(CatalogService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpGet("{id:long}")]
-    [ProducesResponseType<CustomerDto>(200)]
+    [ProducesResponseType<CustomerResponse>(200)]
     [ProducesResponseType<ProblemDetails>(404)]
-    public async Task<ActionResult<CustomerDto>> Get(long id, CancellationToken ct) =>
+    public async Task<ActionResult<CustomerResponse>> Get(long id, CancellationToken ct) =>
         Ok(await service.GetCustomerAsync(id, ct));
 
     /// <summary>Create a customer</summary>
@@ -38,10 +37,10 @@ public sealed class CustomersController(CatalogService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The created resource and its location.</returns>
     [HttpPost]
-    [ProducesResponseType<CustomerDto>(201)]
+    [ProducesResponseType<CustomerResponse>(201)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(409)]
-    public async Task<ActionResult<CustomerDto>> Create(CustomerRequest request, CancellationToken ct)
+    public async Task<ActionResult<CustomerResponse>> Create(CustomerRequest request, CancellationToken ct)
     {
         var entry = await service.CreateCustomerAsync(request, ct);
         return CreatedAtAction(nameof(Get), new { id = entry.Id }, entry);
@@ -54,11 +53,11 @@ public sealed class CustomersController(CatalogService service) : ControllerBase
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested operation result.</returns>
     [HttpPut("{id:long}")]
-    [ProducesResponseType<CustomerDto>(200)]
+    [ProducesResponseType<CustomerResponse>(200)]
     [ProducesResponseType<ValidationProblemDetails>(400)]
     [ProducesResponseType<ProblemDetails>(404)]
     [ProducesResponseType<ProblemDetails>(409)]
-    public async Task<ActionResult<CustomerDto>> Update(long id, CustomerRequest request, CancellationToken ct) =>
+    public async Task<ActionResult<CustomerResponse>> Update(long id, CustomerRequest request, CancellationToken ct) =>
         Ok(await service.UpdateCustomerAsync(id, request, ct));
 
     /// <summary>Delete a customer</summary>

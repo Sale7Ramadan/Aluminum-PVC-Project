@@ -1,5 +1,6 @@
 using Workshop.Business.DTO.Requests;
 using Workshop.Business.DTO.Responses;
+using Workshop.Business.DTO;
 using Workshop.Data;
 
 namespace Workshop.Business;
@@ -12,21 +13,21 @@ public sealed class CatalogService(CatalogRepository repository, WorkshopUnitOfW
     /// <summary>Lists workshop customers.</summary>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>Catalog entries ordered by name.</returns>
-    public async Task<CustomerDto[]> ListCustomersAsync(CancellationToken ct) =>
+    public async Task<CustomerResponse[]> ListCustomersAsync(CancellationToken ct) =>
         (await repository.CustomersAsync(ct)).Select(ToDto).ToArray();
 
     /// <summary>Reads an existing customer.</summary>
     /// <param name="id">Entry identifier.</param>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The requested entry.</returns>
-    public async Task<CustomerDto> GetCustomerAsync(long id, CancellationToken ct) =>
+    public async Task<CustomerResponse> GetCustomerAsync(long id, CancellationToken ct) =>
         ToDto(await RequireCustomerAsync(id, ct));
 
     /// <summary>Adds a customer to the workshop catalog.</summary>
     /// <param name="request">Validated contact information.</param>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The persisted entry.</returns>
-    public async Task<CustomerDto> CreateCustomerAsync(CustomerRequest request, CancellationToken ct)
+    public async Task<CustomerResponse> CreateCustomerAsync(CustomerRequest request, CancellationToken ct)
     {
         var entry = new Customer();
         Apply(entry, request);
@@ -40,7 +41,7 @@ public sealed class CatalogService(CatalogRepository repository, WorkshopUnitOfW
     /// <param name="request">Validated contact information.</param>
     /// <param name="ct">Request cancellation token.</param>
     /// <returns>The updated entry.</returns>
-    public async Task<CustomerDto> UpdateCustomerAsync(long id, CustomerRequest request, CancellationToken ct)
+    public async Task<CustomerResponse> UpdateCustomerAsync(long id, CustomerRequest request, CancellationToken ct)
     {
         var entry = await RequireCustomerAsync(id, ct);
         Apply(entry, request);
@@ -69,7 +70,7 @@ public sealed class CatalogService(CatalogRepository repository, WorkshopUnitOfW
         entry.Notes = request.Notes?.Trim();
     }
 
-    private static CustomerDto ToDto(Customer entry) =>
+    private static CustomerResponse ToDto(Customer entry) =>
         new(entry.Id, entry.Name, entry.Phone, entry.Address, entry.Notes, entry.CreatedAt);
 
     /// <summary>Lists catalog materials including disabled materials.</summary>
