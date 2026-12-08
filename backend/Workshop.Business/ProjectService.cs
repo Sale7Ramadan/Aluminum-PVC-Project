@@ -8,11 +8,13 @@ namespace Workshop.Business;
 
 /// <summary>Coordinates project editing, price snapshots and payment recording.</summary>
 /// <param name="repository">Project, item and payment persistence.</param>
-/// <param name="catalog">Customer and material persistence.</param>
-/// <param name="work">Unit of work shared by both repositories.</param>
+/// <param name="customers">Finds the customer for a project.</param>
+/// <param name="materials">Supplies catalog materials for pricing.</param>
+/// <param name="work">Commits staged changes for the current use case.</param>
 /// <param name="pricing">Shared calculation engine for previews and saves.</param>
 public sealed class ProjectService(
-    ProjectRepository repository, CatalogRepository catalog, IWorkshopUnitOfWork work, PricingService pricing)
+    IProjectRepository repository, ICustomerRepository customers, IMaterialRepository materials,
+    IWorkshopUnitOfWork work, PricingService pricing)
 {
     /// <summary>Lists projects with their latest financial and payment totals.</summary>
     /// <param name="ct">Request cancellation token.</param>
@@ -203,12 +205,13 @@ public sealed class ProjectService(
         await work.SaveAsync(ct);
     }
 
-    private Task<Dictionary<long, Material>> LoadMaterialsAsync(IEnumerable<MaterialSelectionRequest> selections, CancellationToken ct) =>
-        catalog.MaterialsByIdAsync(selections.Where(x => x is not null).Select(x => x.MaterialId).Distinct().ToArray(), ct);
+    private Task<IReadOnlyDictionary<long, Material>> LoadMaterialsAsync(
+        IEnumerable<MaterialSelectionRequest> selections, CancellationToken ct) =>
+        materials.FindByIdsAsync(selections.Where(x => x is not null).Select(x => x.MaterialId).Distinct().ToArray(), ct);
 
     private async Task ApplyProjectAsync(Project project, ProjectRequest request, CancellationToken ct)
     {
-        project.Customer = await catalog.CustomerAsync(request.CustomerId, ct)
+        project.Customer = await customers.FindAsync(request.CustomerId, ct)
             ?? throw new InvalidWorkshopRequestException("اختر زبوناً موجوداً للمشروع.");
         project.CustomerId = request.CustomerId;
         project.Title = request.Title.Trim();

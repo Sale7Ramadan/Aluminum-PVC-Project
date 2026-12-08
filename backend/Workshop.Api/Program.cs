@@ -20,10 +20,9 @@ builder.Services.AddDbContext<WorkshopDbContext>((services, options) =>
         options.UseAsyncSeeding((db, _, ct) => SeedWorkshopAsync(db, services, ct));
     }
 });
-builder.Services.AddScoped<CatalogRepository>();
 builder.Services.AddScoped<ICustomerRepository, CustomerRepository>();
 builder.Services.AddScoped<IMaterialRepository, MaterialRepository>();
-builder.Services.AddScoped<ProjectRepository>();
+builder.Services.AddScoped<IProjectRepository, ProjectRepository>();
 builder.Services.AddScoped<IWorkshopUnitOfWork, WorkshopUnitOfWork>();
 builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<ProjectService>();
