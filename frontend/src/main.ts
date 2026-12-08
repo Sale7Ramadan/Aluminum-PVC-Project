@@ -1,23 +1,29 @@
 // الهدف: تشغيل تطبيق الورشة وتنظيم مسارات الصفحات ومحرّر الرسم بصفحة كاملة.
 // Purpose: Bootstrap the workshop app and route its pages and full-page drawing editor.
 import { bootstrapApplication } from '@angular/platform-browser';
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors, withXsrfConfiguration } from '@angular/common/http';
 import { provideRouter, withInMemoryScrolling } from '@angular/router';
 import type { CanDeactivateFn } from '@angular/router';
 import type { ProjectDrawing } from './app/drawing-editor/project-drawing';
 import { AppRoot, Shell } from './app/shell';
+import { handleExpiredWorkshopSession, requireWorkshopSession } from './app/auth/auth.service';
 
 const confirmDrawingLeave: CanDeactivateFn<ProjectDrawing> = (editor, _route, _current, next) => editor.confirmLeave(next.url);
 
 const projectDrawingRoute = {
   loadComponent: () => import('./app/drawing-editor/project-drawing').then(m => m.ProjectDrawing),
+  canActivate: [requireWorkshopSession],
   canDeactivate: [confirmDrawingLeave],
 };
 
 bootstrapApplication(AppRoot, {
   providers: [
-    provideHttpClient(),
+    provideHttpClient(
+      withXsrfConfiguration({ cookieName: '__Host-XSRF-TOKEN' }),
+      withInterceptors([handleExpiredWorkshopSession]),
+    ),
     provideRouter([
+      { path: 'login', title: 'تسجيل الدخول | مِقياس', loadComponent: () => import('./app/auth/login').then(m => m.Login) },
       {
         path: 'projects/:id/drawing/new', title: 'تصميم جديد | مِقياس',
         redirectTo: async ({ params }) => {
@@ -39,7 +45,7 @@ bootstrapApplication(AppRoot, {
         ...projectDrawingRoute,
       },
       {
-        path: '', component: Shell, children: [
+        path: '', component: Shell, canActivateChild: [requireWorkshopSession], children: [
           { path: '', pathMatch: 'full', redirectTo: 'projects' },
           { path: 'projects', title: 'المشاريع | مِقياس', loadComponent: () => import('./app/projects').then(m => m.Projects) },
           { path: 'projects/:id', title: 'تفاصيل المشروع | مِقياس', loadComponent: () => import('./app/project-detail').then(m => m.ProjectDetail) },

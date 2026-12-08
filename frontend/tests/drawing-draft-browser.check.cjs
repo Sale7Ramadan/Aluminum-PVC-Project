@@ -22,6 +22,7 @@ let apiUnavailable = false;
 
 const server = createServer(async (request, response) => {
   const { pathname } = new URL(request.url, 'http://localhost');
+  if (pathname === '/api/auth/session') return response.writeHead(204).end();
   if (pathname.startsWith('/api/')) {
     if (request.method !== 'GET') apiWrites.push(request.method);
     if (apiUnavailable) return response.writeHead(503).end();

@@ -5,25 +5,37 @@ param(
     [Parameter(Mandatory)] [uri] $BaseUri,
     [Parameter(Mandatory)] [long] $LinkedCustomerId,
     [Parameter(Mandatory)] [long] $ProjectId,
-    [Parameter(Mandatory)] [long] $InvalidItemId
+    [Parameter(Mandatory)] [long] $InvalidItemId,
+    [Parameter(Mandatory)] [pscredential] $Owner,
+    [switch] $SkipCertificateCheck
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not $BaseUri.IsLoopback) { throw 'Run this check against an isolated local API.' }
+if (-not $BaseUri.IsLoopback -or $BaseUri.Scheme -ne 'https') {
+    throw 'Run this check against an isolated local HTTPS API.'
+}
 $root = $BaseUri.AbsoluteUri.TrimEnd('/')
 $projectPath = "/api/projects/$ProjectId"
 $invalidItemPath = "$projectPath/items/$InvalidItemId"
 $linkedCustomerPath = "/api/customers/$LinkedCustomerId"
+$session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
 
 # The test database must contain a linked customer and a saved item with invalid layout data.
-function Send-Request($method, $path, $accept = 'application/json', $body = $null) {
+function Send-Request($method, $path, $accept = 'application/json', $body = $null, [switch] $OmitToken) {
     $request = @{
         Method = $method
         Uri = "$root$path"
         Headers = @{ Accept = $accept }
         SkipHttpErrorCheck = $true
+        SkipCertificateCheck = $SkipCertificateCheck
+        WebSession = $session
         TimeoutSec = 10
     }
+    if ($method -in 'POST', 'PATCH', 'PUT', 'DELETE' -and -not $OmitToken) {
+        $token = $session.Cookies.GetCookies($BaseUri)['__Host-XSRF-TOKEN']
+        if ($token) { $request.Headers['X-XSRF-TOKEN'] = $token.Value }
+    }
+
     if ($null -ne $body) {
         $request.ContentType = 'application/json'
         $request.Body = if ($body -is [string]) { $body } else { ConvertTo-Json -InputObject $body -Compress }
@@ -57,6 +69,45 @@ function Assert-Problem($response, $status, $scenario) {
 
     return $problem
 }
+
+foreach ($path in @('/api/customers', '/api/materials', '/api/projects', '/api/auth/session')) {
+    $guest = Send-Request GET $path 'text/html'
+    $null = Assert-Problem $guest 401 "anonymous $path"
+    if ($guest.Headers['Location']) { throw "Anonymous API request redirected: $path" }
+}
+
+$credentials = @{ username = $Owner.UserName; password = $Owner.GetNetworkCredential().Password }
+$missingToken = Assert-Problem (Send-Request POST '/api/auth/login' 'text/html' $credentials -OmitToken) 400 'login without CSRF token'
+if ($missingToken.title -notlike 'تعذّر التحقق من الطلب*') { throw 'Expected the Arabic CSRF error.' }
+
+$csrf = Send-Request GET '/api/auth/csrf'
+if ($csrf.StatusCode -ne 204) { throw 'Could not issue the anonymous CSRF token.' }
+$loginTokenCookie = $session.Cookies.GetCookies($BaseUri)['__Host-XSRF-TOKEN']
+$antiforgeryCookie = $session.Cookies.GetCookies($BaseUri)['__Host-Workshop.Antiforgery']
+if (-not $loginTokenCookie.Secure -or $loginTokenCookie.HttpOnly -or -not $antiforgeryCookie.Secure -or -not $antiforgeryCookie.HttpOnly) {
+    throw 'The CSRF cookie flags did not match their intended use.'
+}
+
+$wrongCredentials = @{ username = $Owner.UserName; password = 'Incorrect credentials for the local test' }
+$invalid = Assert-Problem (Send-Request POST '/api/auth/login' 'application/json' $wrongCredentials) 401 'incorrect credentials'
+if ($invalid.title -cne 'اسم المستخدم أو كلمة المرور غير صحيحة.') { throw 'The invalid login lost its generic error.' }
+
+$empty = Assert-Problem (Send-Request POST '/api/auth/login' 'application/json' @{username = ''; password = ''}) 400 'empty login form'
+if (-not $empty.errors.Username -or -not $empty.errors.Password) { throw 'Login input validation lost its fields.' }
+
+$login = Send-Request POST '/api/auth/login' 'application/json' $credentials
+$authCookie = $login.Headers['Set-Cookie'] | Where-Object { $_ -like '__Host-Workshop.Auth=*' }
+if ($login.StatusCode -ne 204 -or -not $authCookie -or $authCookie -notmatch 'path=/' -or
+    $authCookie -notmatch 'secure' -or $authCookie -notmatch 'httponly' -or $authCookie -notmatch 'samesite=lax' -or
+    $authCookie -match 'domain=|expires=|max-age=') {
+    throw 'Login did not issue the expected host-only session cookie.'
+}
+
+$null = Assert-Problem (Send-Request POST '/api/customers' 'text/html' @{name = 'Rejected anonymous token'}) 400 'old CSRF token after login'
+if ((Send-Request GET '/api/auth/session').StatusCode -ne 204) { throw 'Authenticated session check failed.' }
+$null = Assert-Problem (Send-Request POST '/api/customers' 'text/html' @{name = 'Rejected missing token'} -OmitToken) 400 'workshop write without CSRF token'
+$null = Assert-Problem (Send-Request POST '/api/auth/logout' 'text/html' -OmitToken) 400 'logout without CSRF token'
+'PASS Authentication, secure cookie flags and CSRF checks'
 
 foreach ($accept in @('application/json', 'text/html', 'application/xml')) {
     $name = Assert-Problem (Send-Request POST '/api/customers' $accept @{name = ''}) 400 "required name ($accept)"
@@ -119,3 +170,21 @@ foreach ($path in @('/missing-error-check.js', '/swagger/unknown-error-check')) 
     }
 }
 'PASS Angular root, deep links, HEAD, static and Swagger routing'
+
+if ((Send-Request POST '/api/auth/logout').StatusCode -ne 204) { throw 'Logout failed.' }
+$null = Assert-Problem (Send-Request GET '/api/projects' 'text/html') 401 'protected API after sign-out'
+'PASS Sign-out clears browser access'
+
+$null = Send-Request GET '/api/auth/csrf'
+$rejected = $false
+for ($attempt = 0; $attempt -lt 6; $attempt++) {
+    $response = Send-Request POST '/api/auth/login' 'text/html' $wrongCredentials
+    if ($response.StatusCode -eq 429) {
+        $null = Assert-Problem $response 429 'login rate limit'
+        $rejected = $true
+        break
+    }
+    $null = Assert-Problem $response 401 'invalid limited login'
+}
+if (-not $rejected) { throw 'Repeated login attempts did not return 429.' }
+'PASS Login rate limit'

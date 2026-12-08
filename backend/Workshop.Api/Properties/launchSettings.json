@@ -2,8 +2,10 @@
   "profiles": {
     "Workshop.Api": {
       "commandName": "Project",
-      "applicationUrl": "http://localhost:5098",
-      "environmentVariables": { "ASPNETCORE_ENVIRONMENT": "Development" }
+      "applicationUrl": "https://localhost:7098",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
     }
   }
 }
