@@ -3,7 +3,7 @@
 
 using System.ComponentModel.DataAnnotations;
 
-namespace Workshop.Business.Contracts.Customers;
+namespace Workshop.Business.DTO.Requests;
 
 /// <summary>Customer contact information used to create or edit a customer.</summary>
 public sealed class CustomerRequest

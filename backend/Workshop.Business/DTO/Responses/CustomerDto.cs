@@ -1,7 +1,7 @@
 // الهدف: تعريف بيانات الزبون التي ترجعها واجهة برمجة التطبيق.
 // Purpose: Define the customer data returned by the API.
 
-namespace Workshop.Business.Contracts.Customers;
+namespace Workshop.Business.DTO.Responses;
 
 /// <summary>Customer contact information returned by the API.</summary>
 /// <param name="Id">Customer identifier.</param>
