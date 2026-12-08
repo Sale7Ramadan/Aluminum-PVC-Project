@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Workshop.Business.Abstractions;
 using Workshop.Business.DTO.Items;
 using Workshop.Business.DTO.Projects;
 using Workshop.Business.Entities;
@@ -19,7 +20,8 @@ public sealed class PricingService
         public LayoutDto Geometry() => new() { VerticalDividers = VerticalDividers, HorizontalDividers = HorizontalDividers };
     }
 
-    public ItemResponse Calculate(ItemRequest request, IReadOnlyDictionary<long, Material> catalog, ProjectItem? existing)
+    public ItemResponse Calculate(
+        ItemRequest request, IReadOnlyDictionary<long, MaterialPricingInput> catalog, ProjectItem? existing)
     {
         decimal[] vertical = ValidateDividers(request.LayoutJson.VerticalDividers);
         decimal[] horizontal = ValidateDividers(request.LayoutJson.HorizontalDividers);
