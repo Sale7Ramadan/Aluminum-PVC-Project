@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Workshop.Business.Contracts.Items;
 using Workshop.Business.Contracts.Projects;
 using Workshop.Data;
 

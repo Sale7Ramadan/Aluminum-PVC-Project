@@ -1,3 +1,4 @@
+using Workshop.Business.Contracts.Items;
 using Workshop.Business.Contracts.Projects;
 using Workshop.Data;
 
