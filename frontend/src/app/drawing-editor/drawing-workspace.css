@@ -90,11 +90,19 @@ Purpose: Style the three-pane drawing workspace and its compact layout.
 }
 
 .drawing-tools {
+  position: relative;
   min-inline-size: 0;
-  padding: 0.85rem;
   border-inline-end: 1px solid var(--rule);
   border-end-start-radius: 0.8rem;
   background: var(--color-base-100);
+}
+
+.drawing-tool-groups {
+  padding: 0.85rem;
+}
+
+.catalog-open .drawing-tool-groups {
+  visibility: hidden;
 }
 
 .tool-group {
@@ -148,8 +156,55 @@ Purpose: Style the three-pane drawing workspace and its compact layout.
   color: #1d4e78;
 }
 
-#drawing-assembly-library {
-  min-inline-size: 0;
+.drawing-catalog {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  max-block-size: 70dvh;
+}
+
+.drawing-catalog[hidden] {
+  display: none;
+}
+
+.drawing-catalog-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem;
+  border-block-end: 1px solid var(--rule);
+}
+
+.drawing-catalog-heading .btn {
+  min-inline-size: 2.25rem;
+  min-block-size: 2.25rem;
+  flex: none;
+  padding: 0;
+  color: #31597d;
+  font-size: 1.1rem;
+}
+
+.drawing-catalog-heading h2 {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 750;
+}
+
+.drawing-catalog-guide {
+  margin: 0;
+  padding: 0.35rem 0.45rem;
+  color: #24565d;
+  background: #edf7f6;
+  font-size: 0.75rem;
+}
+
+.drawing-catalog-scroll {
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  padding: 0.45rem;
 }
 
 @media (max-width: 1050px) {
@@ -176,17 +231,25 @@ Purpose: Style the three-pane drawing workspace and its compact layout.
     border-block-end: 1px solid var(--rule);
   }
 
+  .drawing-layout.catalog-open {
+    grid-template-columns: clamp(8.5rem, 36vw, 12rem) minmax(0, 1fr);
+  }
+
+  .catalog-open .drawing-tools {
+    border-inline-end: 1px solid var(--rule);
+    border-block-end: 0;
+  }
+
+  .catalog-open .drawing-tool-groups {
+    display: none;
+  }
+
   .tool-group {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr));
   }
 
-  .tool-group h2,
-  #drawing-assembly-library {
+  .tool-group h2 {
     grid-column: 1 / -1;
-  }
-
-  #drawing-assembly-library {
-    grid-row: 3;
   }
 }
 

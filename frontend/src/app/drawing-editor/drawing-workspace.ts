@@ -50,7 +50,8 @@ import { DrawingTemplateControls } from './drawing-template-controls';
 import type { DrawingTemplateCommit } from './drawing-template-edit';
 import { centimetres } from './drawing-measure-input';
 
-type DrawingTool = 'split' | 'fullSpan' | 'alignment' | 'removal' | 'assembly' | 'dimension' | 'template' | DrawingTransformOperation;
+type DrawingTool = 'split' | 'fullSpan' | 'alignment' | 'removal' | 'assembly' | 'dimension' | DrawingTransformOperation;
+type DrawingCatalogPanel = 'library' | 'templates';
 
 @Component({
   selector: 'workshop-drawing-workspace',
@@ -102,10 +103,11 @@ export class DrawingWorkspace implements OnChanges {
   private readonly mirrorButton = viewChild<ElementRef<HTMLButtonElement>>('mirrorButton');
   private readonly templatesButton = viewChild<ElementRef<HTMLButtonElement>>('templatesButton');
   private readonly libraryButton = viewChild<ElementRef<HTMLButtonElement>>('libraryButton');
+  private readonly catalogBack = viewChild<ElementRef<HTMLButtonElement>>('catalogBack');
   protected readonly selection = signal<DrawingSelection | null>(null);
   protected readonly activeTool = signal<DrawingTool | null>(null);
   protected readonly assemblyPresets = BUILT_IN_ASSEMBLY_PRESETS;
-  protected readonly libraryOpen = signal(false);
+  protected readonly catalogPanel = signal<DrawingCatalogPanel | null>(null);
   protected readonly pendingItem = signal<DrawingLibraryItem | null>(null);
   protected readonly assemblyPreset = signal<DrawingAssemblyPreset | null>(null);
   protected readonly libraryDrag = signal<{ item: DrawingLibraryItem; point: LibraryDragPoint } | null>(null);
@@ -170,12 +172,32 @@ export class DrawingWorkspace implements OnChanges {
     viewer.setPanMode(false);
   }
 
-  protected toggleLibrary(): void {
-    this.libraryOpen.update(open => !open);
-    if (!this.libraryOpen()) {
-      this.library()?.cancelDrag();
-      this.pendingItem.set(null);
+  protected toggleTools(): void {
+    if (this.catalogPanel()) {
+      this.closeCatalog();
+      return;
     }
+    this.toolsOpen.update(open => !open);
+  }
+
+  protected openCatalog(panel: DrawingCatalogPanel): void {
+    if (this.editingBlocked() || this.activeTool() || this.libraryDrag()) return;
+    if (panel === 'library') this.svg()?.setPanMode(false);
+    this.pendingItem.set(null);
+    this.catalogPanel.set(panel);
+    afterNextRender(() => this.catalogBack()?.nativeElement.focus({ preventScroll: true }), { injector: this.injector });
+  }
+
+  protected closeCatalog(): void {
+    const panel = this.catalogPanel();
+    if (!panel) return;
+    this.library()?.cancelDrag();
+    this.pendingItem.set(null);
+    this.catalogPanel.set(null);
+    afterNextRender(() => {
+      const button = panel === 'library' ? this.libraryButton() : this.templatesButton();
+      button?.nativeElement.focus({ preventScroll: true });
+    }, { injector: this.injector });
   }
 
   protected chooseLibraryItem(item: DrawingLibraryItem): void {
@@ -356,10 +378,6 @@ export class DrawingWorkspace implements OnChanges {
     if (!this.editingBlocked() && (operation === 'mirror' || this.canCopy())) this.activateTool(operation);
   }
 
-  protected openTemplates(): void {
-    if (!this.editingBlocked()) this.activateTool('template');
-  }
-
   private activateTool(tool: DrawingTool): void {
     this.pendingItem.set(null);
     this.activeTool.set(tool);
@@ -414,14 +432,14 @@ export class DrawingWorkspace implements OnChanges {
   }
 
   protected confirmTemplate(preview: DrawingTemplateCommit): void {
-    if (this.activeTool() !== 'template') return;
+    if (this.catalogPanel() !== 'templates' || this.editingBlocked() || this.activeTool()) return;
     const before = this.session();
     const after = applyDrawingTemplate(before, preview);
     this.session.set(after);
     if (after.history !== before.history) {
       this.changeSelection({ kind: 'frame', id: preview.design.root.id });
     }
-    this.closeTool();
+    this.closeCatalog();
   }
 
   protected closeTool(): void {
@@ -434,15 +452,17 @@ export class DrawingWorkspace implements OnChanges {
     this.fullDivider.set(undefined);
     this.measurementRequest.set(null);
     afterNextRender(() => {
-      if (libraryDivider) this.libraryButton()?.nativeElement.focus({ preventScroll: true });
-      else if (tool === 'alignment') this.properties()?.focusAlignmentAction();
+      if (this.catalogPanel() === 'library' && (libraryDivider || tool === 'assembly')) {
+        this.catalogBack()?.nativeElement.focus({ preventScroll: true });
+        return;
+      }
+      if (tool === 'alignment') this.properties()?.focusAlignmentAction();
       else if (tool === 'removal') this.properties()?.focusRemovalAction();
       else if (tool === 'assembly') this.properties()?.focusAssemblyAction();
       else if (tool === 'fullSpan') this.fullSpanButton()?.nativeElement.focus();
       else if (tool === 'split') this.splitButton()?.nativeElement.focus();
       else if (tool === 'copy') this.copyButton()?.nativeElement.focus();
       else if (tool === 'mirror') this.mirrorButton()?.nativeElement.focus();
-      else if (tool === 'template') this.templatesButton()?.nativeElement.focus();
       else if (tool === 'dimension' && measurement) this.svg()?.focusMeasurement(measurement.key);
     }, { injector: this.injector });
   }
@@ -491,6 +511,7 @@ export class DrawingWorkspace implements OnChanges {
     }
     if (this.activeTool() || this.svg()?.cancelActiveDrag()) return;
     if (this.pendingItem()) this.pendingItem.set(null);
+    else if (this.catalogPanel()) this.closeCatalog();
     else this.clearSelection();
   }
 

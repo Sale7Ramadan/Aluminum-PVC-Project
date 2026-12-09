@@ -40,9 +40,8 @@ const PLACEMENT_DRAG_THRESHOLD = 6;
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(window:blur)': 'cancelDrag()' },
   template: `
-    <section class="surface library" aria-labelledby="drawing-library-heading">
+    <div class="library">
       @let selection = selected();
-      <h2 id="drawing-library-heading">مكتبة القطع</h2>
       @for (group of groups(); track group.name) {
         <div class="library-group" role="group" [attr.aria-label]="group.name">
           <h3>{{ group.name }}</h3>
@@ -95,15 +94,15 @@ const PLACEMENT_DRAG_THRESHOLD = 6;
           {{ selected()?.kind === 'divider' ? 'استخدم منتصف الخانة المحددة' : 'معاينة في الخانة المحددة' }}
         </button>
       }
-    </section>
+    </div>
   `,
   styles: `
     :host { display: block; min-inline-size: 0; }
-    .library { display: grid; gap: .65rem; padding: .85rem; }
-    h2 { font-size: 1rem; font-weight: 750; }
-    h3 { font-size: .85rem; font-weight: 700; margin-block-end: .35rem; }
-    .library-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 5rem), 1fr)); gap: .45rem; }
-    .library-card { overflow: hidden; border: 1px solid var(--rule); border-radius: .55rem; cursor: grab; user-select: none; }
+    .library { display: grid; gap: .65rem; }
+    .library-group + .library-group { border-block-start: 1px solid var(--rule); padding-block-start: .5rem; }
+    h3 { font-size: .78rem; font-weight: 750; margin-block-end: .3rem; }
+    .library-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem; }
+    .library-card { overflow: hidden; border: 1px solid var(--rule); border-radius: .45rem; cursor: grab; user-select: none; }
     .library-card:hover, .library-card.active { border-color: var(--color-primary); }
     .library-card.active { box-shadow: inset 0 0 0 1px var(--color-primary); background: #edf3fc; }
     .library-card:focus-within { outline: 2px solid var(--color-primary); outline-offset: 2px; }
@@ -113,8 +112,12 @@ const PLACEMENT_DRAG_THRESHOLD = 6;
     .card-frame { fill: #f9fcff; stroke: #4d6378; stroke-width: 2; }
     .card-crossbar { stroke: #8095a9; stroke-width: 2; }
     .card-cut { stroke: #126f69; stroke-width: 3.5; }
-    .library-card .btn { width: 100%; white-space: normal; height: auto; padding: .25rem; background: transparent; border: 0; cursor: inherit; }
-    .library-hint { color: #36566a; font-size: .85rem; }
+    .library-card .btn {
+      width: 100%; min-block-size: 2.35rem; height: auto; padding: .2rem; white-space: normal;
+      background: transparent; border: 0; cursor: inherit; font-size: .73rem; line-height: 1.35;
+    }
+    .library-hint { color: #36566a; font-size: .78rem; line-height: 1.45; }
+    .library > .btn { white-space: normal; height: auto; min-block-size: 2.25rem; padding: .25rem; }
   `,
 })
 export class DrawingAssemblyLibrary {
@@ -127,12 +130,15 @@ export class DrawingAssemblyLibrary {
   readonly dragAction = output<LibraryDragAction>();
 
   protected readonly groups = computed(() => [
-    { name: 'التجميعات', cards: this.presets().map(preset => ({
+    { name: 'الألواح والدرف', cards: this.presets().map(preset => ({
       item: { kind: 'assembly', preset } as const, thumbnail: drawingAssemblyThumbnail(preset.configuration),
     })) },
-    { name: 'القواطع', cards: DRAWING_DIVIDER_PRESETS.map(preset => ({
-      item: { kind: 'divider', preset } as const, thumbnail: undefined,
-    })) },
+    ...(['partial', 'full'] as const).map(span => ({
+      name: span === 'partial' ? 'القواطع الجزئية' : 'القواطع كاملة المدى',
+      cards: DRAWING_DIVIDER_PRESETS.filter(preset => preset.span === span).map(preset => ({
+        item: { kind: 'divider', preset } as const, thumbnail: undefined,
+      })),
+    })),
   ]);
   private pointer: PresetPointer | null = null;
   private suppressClick = false;

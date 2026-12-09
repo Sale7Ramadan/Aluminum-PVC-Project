@@ -138,6 +138,7 @@ interface PointerDrag {
         border-block-start: 1px solid var(--rule);
       }
       :host(.workspace-view) .drawing-canvas { min-block-size: 0; }
+      :host(.workspace-view.with-catalog) .dimensions { overflow-x: auto; }
     }
     @media (max-width: 520px) {
       :host(.workspace-view) .viewport-toolbar {
