@@ -23,7 +23,13 @@ public sealed class DrawingDraftsController(DrawingDraftService drafts) : Contro
     [HttpGet("{draftId}")]
     public async Task<ActionResult<DrawingDraftResponse>> Get(long projectId, string draftId, CancellationToken ct)
     {
-        return Ok(await drafts.ReadAsync(projectId, draftId, ct));
+        var draft = await drafts.ReadAsync(projectId, draftId, ct);
+        if (draft is null)
+        {
+            return Problem(statusCode: StatusCodes.Status404NotFound, detail: DrawingDraftService.DraftNotFoundMessage);
+        }
+
+        return Ok(draft);
     }
 
     /// <summary>Creates a draft in the project.</summary>
