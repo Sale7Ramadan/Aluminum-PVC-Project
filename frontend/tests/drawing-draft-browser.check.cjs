@@ -180,11 +180,92 @@ async function expectNotice(page, text) {
   await waitFor(async () => (await page.text('.draft-notice p'))?.includes(text), text);
 }
 
+async function verifyWorkbench(page) {
+  const viewport = (width, height) => page.send('Emulation.setDeviceMetricsOverride', {
+    width, height, deviceScaleFactor: 1, mobile: false,
+  });
+  const controls = '[aria-controls="drawing-tools-panel"]';
+  const inspectorButton = '[aria-controls="drawing-workspace-inspector"]';
+  const tools = '#drawing-tools-panel';
+  const inspector = '#drawing-workspace-inspector';
+  const visible = selector => page.evaluate(selector => !!document.querySelector(selector)?.getClientRects().length, selector);
+
+  await viewport(1440, 1000);
+  await waitFor(() => page.evaluate(() => {
+    const bounds = selector => document.querySelector(selector)?.getBoundingClientRect();
+    const tools = bounds('#drawing-tools-panel');
+    const board = bounds('.drawing-canvas');
+    const inspector = bounds('#drawing-workspace-inspector');
+    const toolbar = bounds('.viewport-toolbar');
+    return !!(tools?.width && board?.width && inspector?.width && toolbar?.width &&
+      tools.left >= board.right - 1 && inspector.right <= board.left + 1 &&
+      toolbar.top >= board.bottom - 1);
+  }), 'drawing between the desktop tools and properties, with viewport controls underneath');
+  assert.equal(await visible(controls), false);
+  assert.equal(await visible(inspectorButton), false);
+
+  await page.click('[data-viewport-zoom="in"]');
+  await waitFor(async () => (await page.text('.zoom-level')) !== '100%', 'zoom increased');
+  await page.click('[data-viewport-pan]');
+  await waitFor(() => visible('[data-viewport-direction="right"]'), 'pan arrows visible');
+  const beforePan = await page.evaluate(() => document.querySelector('[data-drawing-surface]').getAttribute('viewBox'));
+  await page.click('[data-viewport-direction="right"]');
+  await waitFor(() => page.evaluate(previous =>
+    document.querySelector('[data-drawing-surface]').getAttribute('viewBox') !== previous, beforePan), 'drawing panned');
+  await page.click('[data-drawing-select-mode]');
+  await waitFor(async () => !(await visible('[data-viewport-direction="right"]')), 'selection mode restored');
+  await page.click('[data-viewport-reset]');
+  await waitFor(async () => (await page.text('.zoom-level')) === '100%', 'fit to screen restored');
+
+  const closeDialog = async description => {
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await waitFor(async () => !(await visible('dialog[open]')), description);
+  };
+  const library = '[aria-controls="drawing-assembly-library"]';
+  const glass = '[data-library-preset="fixed-glass"] .library-thumbnail';
+  await page.click(library);
+  await waitFor(() => visible(glass), 'library presets visible');
+  const [from, to] = await page.evaluate(selectors => selectors.map(selector => {
+    const rect = document.querySelector(selector).getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }), [glass, '.workspace-view [data-drawing-surface]']);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, ...from });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', buttons: 1, x: from.x - 22, y: from.y });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', buttons: 1, ...to });
+  await waitFor(() => visible('.assembly-drop-highlight.drop-target'), 'library drop target inside the drawing');
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, ...to });
+  await waitFor(() => visible('workshop-drawing-assembly-controls dialog[open]'), 'assembly dialog after dragging from the tool rail');
+  await closeDialog('assembly dialog closed');
+  await page.click(library);
+  await waitFor(async () => !(await visible('#drawing-assembly-library')), 'library closed');
+  await page.click('[data-drawing-templates]');
+  await waitFor(() => visible('dialog[open]'), 'starter template dialog visible');
+  await closeDialog('starter template dialog closed');
+
+  await viewport(390, 844);
+  await waitFor(() => visible(controls), 'compact layout toggles visible');
+  assert.equal(await visible(tools), false);
+  assert.equal(await visible(inspector), false);
+  await page.click(controls);
+  await waitFor(() => visible(tools), 'compact tools opened');
+  assert.equal(await visible('[data-viewport-pan]'), true);
+  await page.click(controls);
+  await waitFor(async () => !(await visible(tools)), 'compact tools closed');
+  await page.click(inspectorButton);
+  await waitFor(() => visible(inspector + ' #drawing-target'), 'compact properties opened');
+  await page.click(inspectorButton);
+  await waitFor(async () => !(await visible(inspector)), 'compact properties closed');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+  await viewport(1440, 1000);
+}
+
 async function verifyDrafts(browser, origin) {
   const projectUrl = origin + '/projects/42';
   const editor = await openPage(browser, projectUrl);
   await editor.click('a[href$="/drawing/new"]');
   await expectWidth(editor, 100);
+  await verifyWorkbench(editor);
   const draftUrl = await editor.evaluate(() => location.href);
   const draftPath = new URL(draftUrl).pathname;
   assert.match(draftPath, /\/drawing\/drafts\/[0-9a-f]{32}$/);
@@ -316,7 +397,7 @@ async function main() {
     }, 'Chrome port');
     browser = await connect(debugPort);
     await verifyDrafts(browser, 'http://127.0.0.1:' + server.address().port);
-    console.log('Passed local recovery, import, second-browser restore, revision conflict and deletion, and approved drawing isolation.');
+    console.log('Passed desktop and compact editor layout, zoom, pan, library and templates, draft recovery and approved drawing isolation.');
   } finally {
     browser?.close();
     if (chrome && chrome.exitCode === null && chrome.pid) {

@@ -7,8 +7,146 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
 @let horizontal = drawing.widthDimension;
 @let vertical = drawing.heightDimension;
 <figure class="drawing-board">
+  <div class="drawing-canvas">
+    <div #surface class="drawing-viewport" [class.pan-mode]="panMode()" [class.view-moving]="viewMoving()"
+        (pointerdown)="pointerDown($event)" (pointermove)="pointerMove($event)" (pointerup)="pointerUp($event)"
+        (pointercancel)="pointerInterrupted($event)" (lostpointercapture)="pointerInterrupted($event)"
+        (pointerleave)="clearHover()" (click)="selectAt($event)">
+      <svg #viewport data-drawing-surface [attr.viewBox]="viewBox()" [style.font-size.px]="fontSize()" dir="ltr" role="img"
+        [class.can-select]="canSelect() && !panMode()" [class.can-drag]="canDrag() && !panMode()" [class.drag-in-progress]="dragging()"
+        [attr.aria-label]="'المخطط من الداخل. عرض الإطار ' + horizontal.text + ' سم، وارتفاعه ' + vertical.text + ' سم. تكوينات الخانات في الجدول.'">
+        <rect class="profile-body"
+          [attr.x]="frame.x - frame.profile" [attr.y]="frame.y - frame.profile"
+          [attr.width]="frame.width + 2 * frame.profile" [attr.height]="frame.height + 2 * frame.profile"/>
+        <rect class="profile-face"
+          [attr.x]="frame.x - frame.profile + 3" [attr.y]="frame.y - frame.profile + 3"
+          [attr.width]="frame.width + 2 * (frame.profile - 3)" [attr.height]="frame.height + 2 * (frame.profile - 3)"/>
+        @for (section of drawing.sections; track section.id) {
+          <rect class="section-face" [class.section-empty]="!section.opening"
+            [attr.x]="section.x" [attr.y]="section.y" [attr.width]="section.width" [attr.height]="section.height"/>
+          @if (section.opening; as opening) {
+            @for (panel of opening.panels; track panel.id) {
+              <g [attr.data-panel-kind]="panel.kind" [attr.data-track-index]="panel.trackIndex">
+                <rect class="glass" [attr.x]="panel.glass.x" [attr.y]="panel.glass.y"
+                  [attr.width]="panel.glass.width" [attr.height]="panel.glass.height"/>
+                @if (panel.reflection) {
+                  <path class="glass-reflection" [attr.d]="panel.reflection"/>
+                }
+                <rect class="sash-profile" [attr.x]="panel.frame.x" [attr.y]="panel.frame.y"
+                  [attr.width]="panel.frame.width" [attr.height]="panel.frame.height" [attr.stroke-width]="panel.profile"/>
+                <rect class="sash-edge" [attr.x]="panel.glass.x" [attr.y]="panel.glass.y"
+                  [attr.width]="panel.glass.width" [attr.height]="panel.glass.height"
+                  [attr.stroke-width]="panel.profile * .29"/>
+                @for (mark of panel.marks; track mark.mode) {
+                  <path class="opening-mark" [class.opening-tilt]="mark.mode === 'tilt'"
+                    [attr.data-opening-mode]="mark.mode" [attr.d]="mark.path"/>
+                  @if (mark.badge; as badge) {
+                    <g class="opening-badge" [class.badge-tilt]="mark.mode === 'tilt'" [attr.data-opening-side]="badge.direction"
+                      [attr.transform]="'translate(' + badge.x + ' ' + badge.y + ') scale(' + badge.scale + ')'">
+                      <circle class="badge-ring" r="7"/>
+                      @if (badge.direction === 'inward') {
+                        <circle class="badge-dot" r="2.5"/>
+                      } @else {
+                        <path class="badge-cross" d="M -2.7 -2.7 L 2.7 2.7 M -2.7 2.7 L 2.7 -2.7"/>
+                      }
+                    </g>
+                  }
+                }
+              </g>
+            }
+          }
+        }
+        @for (divider of drawing.dividers; track divider.id) {
+          <g class="drawing-divider">
+            <line class="divider-border" [attr.x1]="divider.x1" [attr.y1]="divider.y1" [attr.x2]="divider.x2"
+              [attr.y2]="divider.y2" [attr.stroke-width]="divider.profile"/>
+            <line class="divider-metal" [attr.x1]="divider.x1" [attr.y1]="divider.y1" [attr.x2]="divider.x2"
+              [attr.y2]="divider.y2" [attr.stroke-width]="divider.profile * .61"/>
+          </g>
+        }
+        <rect class="frame-inner-edge" [attr.x]="frame.x" [attr.y]="frame.y"
+          [attr.width]="frame.width" [attr.height]="frame.height"/>
+        @for (section of assemblyDropSections(); track section.id) {
+          <rect class="assembly-drop-highlight" [class.drop-target]="assemblyDropTarget() === section.id"
+            [attr.data-assembly-drop-section]="section.id" aria-hidden="true" vector-effect="non-scaling-stroke"
+            [attr.x]="section.x" [attr.y]="section.y" [attr.width]="section.width" [attr.height]="section.height"/>
+        }
+        @if (snapLine(); as guide) {
+          <line class="drawing-snap-guide" [attr.data-snap-guide]="guide.id" aria-hidden="true"
+            [attr.x1]="guide.x1" [attr.y1]="guide.y1" [attr.x2]="guide.x2" [attr.y2]="guide.y2"/>
+        }
+        @if (dividerPlacementLine(); as guide) {
+          <line class="divider-placement-guide" data-divider-placement-guide aria-hidden="true" vector-effect="non-scaling-stroke"
+            [attr.x1]="guide.x1" [attr.y1]="guide.y1" [attr.x2]="guide.x2" [attr.y2]="guide.y2"/>
+        }
+        <g class="drawing-selection" aria-hidden="true">
+          @for (outline of outlines(); track outline.selected) {
+            @let target = outline.target;
+            @if (target.kind === 'divider') {
+              <line class="selection-outline" [class.selected]="outline.selected"
+                [attr.data-highlight]="outline.selected ? 'selected' : 'hover'" [attr.data-selection-kind]="target.kind"
+                [attr.x1]="target.x1" [attr.y1]="target.y1" [attr.x2]="target.x2" [attr.y2]="target.y2"/>
+            } @else {
+              @let margin = target.kind === 'frame' ? target.profile / 2 : 0;
+              <rect class="selection-outline" [class.selected]="outline.selected"
+                [class.selected-section]="outline.selected && target.kind === 'section'"
+                [attr.data-highlight]="outline.selected ? 'selected' : 'hover'" [attr.data-selection-kind]="target.kind"
+                [attr.x]="target.x - margin" [attr.y]="target.y - margin"
+                [attr.width]="target.width + margin * 2" [attr.height]="target.height + margin * 2"/>
+            }
+          }
+        </g>
+        @for (section of drawing.sections; track section.id) {
+          @if (fitsDrawingLabel(section, fontSize())) {
+            <text class="section-label" [attr.x]="section.centerX"
+              [attr.y]="section.labelY">{{ section.label }} سم</text>
+          }
+        }
+        <g class="drawing-dimension" aria-hidden="true">
+          <line [attr.x1]="frame.x" [attr.x2]="frame.right" [attr.y1]="horizontal.y" [attr.y2]="horizontal.y"/>
+          <line [attr.x1]="frame.x" [attr.x2]="frame.x" [attr.y1]="frame.bottom + frame.profile + 4" [attr.y2]="horizontal.y + 6"/>
+          <line [attr.x1]="frame.right" [attr.x2]="frame.right" [attr.y1]="frame.bottom + frame.profile + 4" [attr.y2]="horizontal.y + 6"/>
+          <text [attr.x]="horizontal.x" [attr.y]="horizontal.textY">{{ horizontal.text }} سم</text>
+        </g>
+        <g class="drawing-dimension" aria-hidden="true">
+          <line [attr.x1]="vertical.x" [attr.x2]="vertical.x" [attr.y1]="frame.y" [attr.y2]="frame.bottom"/>
+          <line [attr.x1]="frame.right + frame.profile + 4" [attr.x2]="vertical.x + 6" [attr.y1]="frame.y" [attr.y2]="frame.y"/>
+          <line [attr.x1]="frame.right + frame.profile + 4" [attr.x2]="vertical.x + 6" [attr.y1]="frame.bottom" [attr.y2]="frame.bottom"/>
+          <text [attr.transform]="'translate(' + vertical.textX + ' ' + vertical.y + ') rotate(-90)'">{{ vertical.text }} سم</text>
+        </g>
+        @if (dividerGrip(); as grip) {
+          @let size = handleSize();
+          <g class="divider-grip-visual" aria-hidden="true"
+            [attr.transform]="'translate(' + grip.point.x + ' ' + grip.point.y + ')'">
+            <circle class="divider-grip" [attr.r]="size * .2"/>
+            <circle class="divider-grip-mark" [attr.cx]="-size * .067" [attr.r]="size * .033"/>
+            <circle class="divider-grip-mark" [attr.cx]="size * .067" [attr.r]="size * .033"/>
+          </g>
+        }
+      </svg>
+      @for (measurement of measurementButtons(); track measurement.key) {
+        <button type="button" class="measurement-hit" data-drawing-edit aria-haspopup="dialog"
+          [attr.data-drawing-measure]="measurement.key" [attr.aria-label]="measurement.label"
+          [style.left.%]="measurement.left" [style.top.%]="measurement.top"
+          [style.width.px]="measurement.width" [style.height.px]="measurement.height"
+          (click)="openMeasurement($event, measurement)"></button>
+      }
+      @if (dividerPositionButton(); as position) {
+        <button type="button" class="measurement-hit divider-position" data-drawing-edit aria-haspopup="dialog"
+          [attr.data-drawing-measure]="position.key" [attr.aria-label]="position.label"
+          [style.left.%]="position.left" [style.top.%]="position.top"
+          [style.width.px]="position.width" [style.height.px]="position.height"
+          (click)="openMeasurement($event, position)"><bdi dir="ltr">{{ position.text }}</bdi> سم</button>
+      }
+      @if (dividerGrip(); as grip) {
+        <div class="divider-hit" [attr.data-divider-handle]="grip.id" aria-hidden="true" title="مقبض سحب القاطع"
+          [style.left.%]="grip.fraction.x * 100" [style.top.%]="grip.fraction.y * 100"
+          (click)="$event.stopPropagation()"></div>
+      }
+    </div>
+  </div>
   @if (!previewOnly()) {
-    @let busy = dragging() || viewMoving();
+    @let busy = viewControlsLocked();
     <div class="viewport-toolbar" role="group" aria-label="أدوات عرض الرسم" data-drawing-edit>
       <div class="viewport-controls">
         <button type="button" class="btn btn-sm btn-outline zoom-step" aria-label="تكبير الرسم" data-viewport-zoom="in"
@@ -18,11 +156,13 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
         <button type="button" class="btn btn-sm btn-outline zoom-step" aria-label="تصغير الرسم" data-viewport-zoom="out"
           [disabled]="busy || view().zoom <= 1" (click)="stepZoom(-1)">−</button>
         <button type="button" class="btn btn-sm btn-ghost" data-viewport-reset
-          [disabled]="busy || (view().zoom === 1 && !panMode())" (click)="resetView()">إعادة ضبط العرض</button>
+          [disabled]="busy || (view().zoom === 1 && !panMode())" (click)="resetView()">ملاءمة الشاشة</button>
       </div>
       <div class="viewport-controls">
-        <button type="button" class="btn btn-sm" [class.btn-outline]="!panMode()" [class.btn-primary]="panMode()"
-          [attr.aria-pressed]="panMode()" [disabled]="busy" data-viewport-pan (click)="togglePan()">إزاحة الرسم</button>
+        @if (!workspaceView()) {
+          <button type="button" class="btn btn-sm" [class.btn-outline]="!panMode()" [class.btn-primary]="panMode()"
+            [attr.aria-pressed]="panMode()" [disabled]="busy" data-viewport-pan (click)="setPanMode(!panMode())">إزاحة الرسم</button>
+        }
         @if (panMode()) {
           <div class="viewport-controls" dir="ltr" role="group" aria-label="إزاحة الرسم بالأسهم">
             <button type="button" class="btn btn-sm btn-ghost pan-arrow" [disabled]="busy || view().zoom <= 1"
@@ -39,142 +179,6 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
       <span class="measurement-hint">اضغط على رقم القياس، أو حدّد قاطع ليظهر موضعه</span>
     </div>
   }
-  <div #surface class="drawing-viewport" [class.pan-mode]="panMode()" [class.view-moving]="viewMoving()"
-      (pointerdown)="pointerDown($event)" (pointermove)="pointerMove($event)" (pointerup)="pointerUp($event)"
-      (pointercancel)="pointerInterrupted($event)" (lostpointercapture)="pointerInterrupted($event)"
-      (pointerleave)="clearHover()" (click)="selectAt($event)">
-    <svg #viewport data-drawing-surface [attr.viewBox]="viewBox()" [style.font-size.px]="fontSize()" dir="ltr" role="img"
-      [class.can-select]="canSelect() && !panMode()" [class.can-drag]="canDrag() && !panMode()" [class.drag-in-progress]="dragging()"
-      [attr.aria-label]="'المخطط من الداخل. عرض الإطار ' + horizontal.text + ' سم، وارتفاعه ' + vertical.text + ' سم. تكوينات الخانات في الجدول.'">
-      <rect class="profile-body"
-        [attr.x]="frame.x - frame.profile" [attr.y]="frame.y - frame.profile"
-        [attr.width]="frame.width + 2 * frame.profile" [attr.height]="frame.height + 2 * frame.profile"/>
-      <rect class="profile-face"
-        [attr.x]="frame.x - frame.profile + 3" [attr.y]="frame.y - frame.profile + 3"
-        [attr.width]="frame.width + 2 * (frame.profile - 3)" [attr.height]="frame.height + 2 * (frame.profile - 3)"/>
-      @for (section of drawing.sections; track section.id) {
-        <rect class="section-face" [class.section-empty]="!section.opening"
-          [attr.x]="section.x" [attr.y]="section.y" [attr.width]="section.width" [attr.height]="section.height"/>
-        @if (section.opening; as opening) {
-          @for (panel of opening.panels; track panel.id) {
-            <g [attr.data-panel-kind]="panel.kind" [attr.data-track-index]="panel.trackIndex">
-              <rect class="glass" [attr.x]="panel.glass.x" [attr.y]="panel.glass.y"
-                [attr.width]="panel.glass.width" [attr.height]="panel.glass.height"/>
-              @if (panel.reflection) {
-                <path class="glass-reflection" [attr.d]="panel.reflection"/>
-              }
-              <rect class="sash-profile" [attr.x]="panel.frame.x" [attr.y]="panel.frame.y"
-                [attr.width]="panel.frame.width" [attr.height]="panel.frame.height" [attr.stroke-width]="panel.profile"/>
-              <rect class="sash-edge" [attr.x]="panel.glass.x" [attr.y]="panel.glass.y"
-                [attr.width]="panel.glass.width" [attr.height]="panel.glass.height"
-                [attr.stroke-width]="panel.profile * .29"/>
-              @for (mark of panel.marks; track mark.mode) {
-                <path class="opening-mark" [class.opening-tilt]="mark.mode === 'tilt'"
-                  [attr.data-opening-mode]="mark.mode" [attr.d]="mark.path"/>
-                @if (mark.badge; as badge) {
-                  <g class="opening-badge" [class.badge-tilt]="mark.mode === 'tilt'" [attr.data-opening-side]="badge.direction"
-                    [attr.transform]="'translate(' + badge.x + ' ' + badge.y + ') scale(' + badge.scale + ')'">
-                    <circle class="badge-ring" r="7"/>
-                    @if (badge.direction === 'inward') {
-                      <circle class="badge-dot" r="2.5"/>
-                    } @else {
-                      <path class="badge-cross" d="M -2.7 -2.7 L 2.7 2.7 M -2.7 2.7 L 2.7 -2.7"/>
-                    }
-                  </g>
-                }
-              }
-            </g>
-          }
-        }
-      }
-      @for (divider of drawing.dividers; track divider.id) {
-        <g class="drawing-divider">
-          <line class="divider-border" [attr.x1]="divider.x1" [attr.y1]="divider.y1" [attr.x2]="divider.x2"
-            [attr.y2]="divider.y2" [attr.stroke-width]="divider.profile"/>
-          <line class="divider-metal" [attr.x1]="divider.x1" [attr.y1]="divider.y1" [attr.x2]="divider.x2"
-            [attr.y2]="divider.y2" [attr.stroke-width]="divider.profile * .61"/>
-        </g>
-      }
-      <rect class="frame-inner-edge" [attr.x]="frame.x" [attr.y]="frame.y"
-        [attr.width]="frame.width" [attr.height]="frame.height"/>
-      @for (section of assemblyDropSections(); track section.id) {
-        <rect class="assembly-drop-highlight" [class.drop-target]="assemblyDropTarget() === section.id"
-          [attr.data-assembly-drop-section]="section.id" aria-hidden="true" vector-effect="non-scaling-stroke"
-          [attr.x]="section.x" [attr.y]="section.y" [attr.width]="section.width" [attr.height]="section.height"/>
-      }
-      @if (snapLine(); as guide) {
-        <line class="drawing-snap-guide" [attr.data-snap-guide]="guide.id" aria-hidden="true"
-          [attr.x1]="guide.x1" [attr.y1]="guide.y1" [attr.x2]="guide.x2" [attr.y2]="guide.y2"/>
-      }
-      @if (dividerPlacementLine(); as guide) {
-        <line class="divider-placement-guide" data-divider-placement-guide aria-hidden="true" vector-effect="non-scaling-stroke"
-          [attr.x1]="guide.x1" [attr.y1]="guide.y1" [attr.x2]="guide.x2" [attr.y2]="guide.y2"/>
-      }
-      <g class="drawing-selection" aria-hidden="true">
-        @for (outline of outlines(); track outline.selected) {
-          @let target = outline.target;
-          @if (target.kind === 'divider') {
-            <line class="selection-outline" [class.selected]="outline.selected"
-              [attr.data-highlight]="outline.selected ? 'selected' : 'hover'" [attr.data-selection-kind]="target.kind"
-              [attr.x1]="target.x1" [attr.y1]="target.y1" [attr.x2]="target.x2" [attr.y2]="target.y2"/>
-          } @else {
-            @let margin = target.kind === 'frame' ? target.profile / 2 : 0;
-            <rect class="selection-outline" [class.selected]="outline.selected"
-              [class.selected-section]="outline.selected && target.kind === 'section'"
-              [attr.data-highlight]="outline.selected ? 'selected' : 'hover'" [attr.data-selection-kind]="target.kind"
-              [attr.x]="target.x - margin" [attr.y]="target.y - margin"
-              [attr.width]="target.width + margin * 2" [attr.height]="target.height + margin * 2"/>
-          }
-        }
-      </g>
-      @for (section of drawing.sections; track section.id) {
-        @if (fitsDrawingLabel(section, fontSize())) {
-          <text class="section-label" [attr.x]="section.centerX"
-            [attr.y]="section.labelY">{{ section.label }} سم</text>
-        }
-      }
-      <g class="drawing-dimension" aria-hidden="true">
-        <line [attr.x1]="frame.x" [attr.x2]="frame.right" [attr.y1]="horizontal.y" [attr.y2]="horizontal.y"/>
-        <line [attr.x1]="frame.x" [attr.x2]="frame.x" [attr.y1]="frame.bottom + frame.profile + 4" [attr.y2]="horizontal.y + 6"/>
-        <line [attr.x1]="frame.right" [attr.x2]="frame.right" [attr.y1]="frame.bottom + frame.profile + 4" [attr.y2]="horizontal.y + 6"/>
-        <text [attr.x]="horizontal.x" [attr.y]="horizontal.textY">{{ horizontal.text }} سم</text>
-      </g>
-      <g class="drawing-dimension" aria-hidden="true">
-        <line [attr.x1]="vertical.x" [attr.x2]="vertical.x" [attr.y1]="frame.y" [attr.y2]="frame.bottom"/>
-        <line [attr.x1]="frame.right + frame.profile + 4" [attr.x2]="vertical.x + 6" [attr.y1]="frame.y" [attr.y2]="frame.y"/>
-        <line [attr.x1]="frame.right + frame.profile + 4" [attr.x2]="vertical.x + 6" [attr.y1]="frame.bottom" [attr.y2]="frame.bottom"/>
-        <text [attr.transform]="'translate(' + vertical.textX + ' ' + vertical.y + ') rotate(-90)'">{{ vertical.text }} سم</text>
-      </g>
-      @if (dividerGrip(); as grip) {
-        @let size = handleSize();
-        <g class="divider-grip-visual" aria-hidden="true"
-          [attr.transform]="'translate(' + grip.point.x + ' ' + grip.point.y + ')'">
-          <circle class="divider-grip" [attr.r]="size * .2"/>
-          <circle class="divider-grip-mark" [attr.cx]="-size * .067" [attr.r]="size * .033"/>
-          <circle class="divider-grip-mark" [attr.cx]="size * .067" [attr.r]="size * .033"/>
-        </g>
-      }
-    </svg>
-    @for (measurement of measurementButtons(); track measurement.key) {
-      <button type="button" class="measurement-hit" data-drawing-edit aria-haspopup="dialog"
-        [attr.data-drawing-measure]="measurement.key" [attr.aria-label]="measurement.label"
-        [style.left.%]="measurement.left" [style.top.%]="measurement.top"
-        [style.width.px]="measurement.width" [style.height.px]="measurement.height"
-        (click)="openMeasurement($event, measurement)"></button>
-    }
-    @if (dividerPositionButton(); as position) {
-      <button type="button" class="measurement-hit divider-position" data-drawing-edit aria-haspopup="dialog"
-        [attr.data-drawing-measure]="position.key" [attr.aria-label]="position.label"
-        [style.left.%]="position.left" [style.top.%]="position.top"
-        [style.width.px]="position.width" [style.height.px]="position.height"
-        (click)="openMeasurement($event, position)"><bdi dir="ltr">{{ position.text }}</bdi> سم</button>
-    }
-    @if (dividerGrip(); as grip) {
-      <div class="divider-hit" [attr.data-divider-handle]="grip.id" aria-hidden="true" title="مقبض سحب القاطع"
-        [style.left.%]="grip.fraction.x * 100" [style.top.%]="grip.fraction.y * 100"
-        (click)="$event.stopPropagation()"></div>
-    }
-  </div>
   <figcaption class="drawing-key">
     <ul aria-label="مفتاح الرسم">
       <li><span class="key-swatch key-empty" aria-hidden="true"></span>خانة غير مكوّنة</li>
@@ -187,7 +191,9 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
     </ul>
   </figcaption>
 </figure>
-<div class="drawing-inspector"><ng-content select="[drawingProperties]"/></div>
+<div class="drawing-inspector" [attr.id]="workspaceView() ? 'drawing-workspace-inspector' : null">
+  <ng-content select="[drawingProperties]"/>
+</div>
 <div class="dimensions">
   <table>
     <caption>قياسات الخانات وتكوينها</caption>
