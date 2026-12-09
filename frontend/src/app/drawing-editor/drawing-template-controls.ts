@@ -4,7 +4,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, linkedSignal, output, signal } from '@angular/core';
 import { deriveOpeningLayout } from '../../drawing-engine/geometry/derive-opening-layout';
 import type { DesignV2 } from '../../drawing-engine/model/design-v2';
-import { Modal } from '../modal';
 import { centimetres } from './drawing-measure-input';
 import { DrawingSvg } from './drawing-svg';
 import { BUILT_IN_DRAWING_TEMPLATES } from './drawing-template-catalog';
@@ -13,80 +12,70 @@ import type { DrawingTemplateCommit } from './drawing-template-edit';
 
 @Component({
   selector: 'workshop-drawing-template-controls',
-  imports: [Modal, DrawingSvg],
+  imports: [DrawingSvg],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let plan = review();
-    <workshop-modal title="قوالب البداية" [wide]="true" (closed)="cancelled.emit()">
-      <form class="form-stack" (submit)="apply($event)">
-        <div class="template-body">
-          <div class="form-stack">
-            <fieldset class="template-options">
-              <legend>اختار قالب</legend>
-              @for (template of templates; track template.templateId) {
-                <label class="check-label template-choice" [class.selected]="selectedId() === template.templateId">
-                  <input type="radio" class="radio radio-sm" name="drawing-starter-template" [value]="template.templateId"
-                    [checked]="selectedId() === template.templateId" [attr.autofocus]="$first ? '' : null"
-                    (change)="selectedId.set(template.templateId)"/>
-                  <span>
-                    <strong>{{ template.name }}</strong>
-                    <small>العرض <bdi dir="ltr">{{ format(template.design.extent.widthTicks) }}</bdi> سم،
-                      الارتفاع <bdi dir="ltr">{{ format(template.design.extent.heightTicks) }}</bdi> سم</small>
-                  </span>
-                </label>
-              }
-            </fieldset>
-            @if (plan && plan.kind === 'ready' && plan.needsConfirmation) {
-              <label class="check-label template-confirm">
-                <input #confirm id="drawing-template-confirm" type="checkbox" class="checkbox checkbox-sm"
-                  [checked]="accepted()" (change)="accepted.set(confirm.checked)"/>
-                <span>موافق على استبدال المخطّط الحالي وتطبيق مقاسات القالب.</span>
-              </label>
-            }
-            @if (plan && plan.kind === 'rejected') {
-              <p class="template-error" role="status">{{ plan.message }}</p>
-            }
-          </div>
-          @if (scene(); as view) {
-            <figure class="template-preview">
-              <figcaption>معاينة القالب من الداخل</figcaption>
-              <workshop-drawing-svg [previewOnly]="true" [geometry]="view.geometry" [openings]="view.openings"/>
-            </figure>
-          }
-        </div>
-        <div class="modal-action">
-          <button type="button" class="btn" (click)="cancelled.emit()">إلغاء</button>
-          <button type="submit" class="btn btn-primary" [disabled]="!ready()">طبّق القالب</button>
-        </div>
-      </form>
-    </workshop-modal>
+    <form class="template-form" (submit)="apply($event)">
+      <fieldset class="template-options" [disabled]="disabled()">
+        <legend class="sr-only">اختار قالب</legend>
+        @for (template of templates; track template.templateId) {
+          <label class="template-choice" [class.selected]="selectedId() === template.templateId">
+            <input type="radio" class="radio radio-sm" name="drawing-starter-template" [value]="template.templateId"
+              [checked]="selectedId() === template.templateId" (change)="selectedId.set(template.templateId)"/>
+            <span>
+              <strong>{{ template.name }}</strong>
+              <small>عرض <bdi dir="ltr">{{ format(template.design.extent.widthTicks) }}</bdi> سم،
+                ارتفاع <bdi dir="ltr">{{ format(template.design.extent.heightTicks) }}</bdi> سم</small>
+            </span>
+          </label>
+        }
+      </fieldset>
+      @if (scene(); as view) {
+        <figure class="template-preview">
+          <figcaption>معاينة من الداخل</figcaption>
+          <workshop-drawing-svg [previewOnly]="true" [compactPreview]="true" [geometry]="view.geometry" [openings]="view.openings"/>
+        </figure>
+      }
+      @if (plan && plan.kind === 'ready' && plan.needsConfirmation) {
+        <label class="template-confirm">
+          <input #confirm id="drawing-template-confirm" type="checkbox" class="checkbox checkbox-sm"
+            [checked]="accepted()" [disabled]="disabled()" (change)="accepted.set(confirm.checked)"/>
+          <span>موافق على استبدال المخطّط الحالي وتطبيق مقاسات القالب.</span>
+        </label>
+      }
+      @if (plan && plan.kind === 'rejected') {
+        <p class="template-error" role="status">{{ plan.message }}</p>
+      }
+      <div class="template-actions">
+        <button type="submit" class="btn btn-sm btn-primary" [disabled]="!ready()">طبّق القالب</button>
+        <button type="button" class="btn btn-sm btn-outline" (click)="cancelled.emit()">إلغاء</button>
+      </div>
+    </form>
   `,
   styles: `
-    .template-body { display: grid; gap: .85rem; align-items: start; }
-    .template-body > * { min-inline-size: 0; }
-    .template-options { display: grid; gap: .45rem; }
-    legend { color: #17374b; font-weight: 750; margin-block-end: .35rem; }
+    .template-form, .template-options { display: grid; gap: .4rem; min-inline-size: 0; }
     .template-choice {
-      display: flex; align-items: center; gap: .65rem; padding: .5rem .65rem;
-      border: 1px solid #d4e0eb; border-radius: .5rem; min-block-size: 44px; cursor: pointer;
+      display: flex; align-items: center; gap: .35rem; padding: .35rem;
+      border: 1px solid var(--rule); border-radius: .45rem; min-block-size: 44px; cursor: pointer;
+      font-size: .78rem; line-height: 1.35;
     }
     .template-choice.selected { background: #edf5fa; border-color: #54758b; }
-    .template-choice .radio { flex: none; }
-    .template-choice span { display: grid; gap: .1rem; color: #17374b; }
-    .template-choice small { color: #36566a; font-size: .82rem; font-weight: 500; }
-    .template-preview { margin: 0; border: 1px solid #d4e0eb; border-radius: .65rem; overflow: hidden; }
-    figcaption { padding: .5rem .75rem; color: #17374b; font-weight: 750; }
-    .template-confirm, .template-error { margin: 0; border-radius: .45rem; padding: .55rem .75rem; font-size: .9rem; }
-    .template-confirm { color: #783d24; background: #fff3e3; min-block-size: 44px; }
+    .template-choice .radio, .template-confirm .checkbox { flex: none; }
+    .template-choice span { display: grid; gap: .1rem; min-inline-size: 0; }
+    .template-choice small { color: #36566a; font-size: .73rem; }
+    .template-preview { margin: 0; border: 1px solid var(--rule); border-radius: .45rem; overflow: hidden; }
+    figcaption { padding: .35rem; font-size: .78rem; font-weight: 750; }
+    .template-confirm, .template-error { margin: 0; border-radius: .45rem; padding: .4rem; font-size: .78rem; line-height: 1.45; }
+    .template-confirm { display: flex; align-items: center; gap: .35rem; color: #783d24; background: #fff3e3; }
     .template-error { color: #8e2d24; background: #fff1ee; }
-    .modal-action { flex-wrap: wrap; margin-block-start: 0; }
-    @media (min-width: 740px) {
-      .template-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
-    }
+    .template-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+    .template-actions .btn { flex: 1 0 auto; white-space: normal; height: auto; min-block-size: 2.25rem; padding: .25rem; }
   `,
 })
 export class DrawingTemplateControls {
   readonly design = input.required<DesignV2>();
+  readonly disabled = input(false);
   readonly confirmed = output<DrawingTemplateCommit>();
   readonly cancelled = output<void>();
 
@@ -103,7 +92,7 @@ export class DrawingTemplateControls {
   });
   protected readonly ready = computed(() => {
     const plan = this.review();
-    return plan?.kind === 'ready' && (!plan.needsConfirmation || this.accepted());
+    return !this.disabled() && plan?.kind === 'ready' && (!plan.needsConfirmation || this.accepted());
   });
   protected readonly scene = computed(() => {
     const plan = this.review();

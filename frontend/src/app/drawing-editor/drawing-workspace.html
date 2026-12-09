@@ -4,6 +4,7 @@ Purpose: Arrange tools and properties around the shared SVG drawing surface.
 -->
 <section class="drawing-workbench" aria-label="محرّر الرسم">
   @let layout = drawing();
+  @let catalog = catalogPanel();
   <div class="drawing-command-bar" data-drawing-edit>
     <div class="drawing-history" role="group" aria-label="تاريخ التعديلات">
       <button type="button" class="btn btn-sm" [disabled]="!historyAvailability().undo"
@@ -19,30 +20,25 @@ Purpose: Arrange tools and properties around the shared SVG drawing surface.
     </div>
     <div class="compact-panels" role="group" aria-label="لوحات المحرّر">
       <button type="button" class="btn btn-sm btn-outline" aria-controls="drawing-tools-panel"
-        [attr.aria-expanded]="toolsOpen()" [disabled]="!!libraryDrag()" (click)="toolsOpen.set(!toolsOpen())">أدوات الرسم</button>
+        [attr.aria-expanded]="toolsOpen()" [disabled]="!!libraryDrag()" (click)="toggleTools()">أدوات الرسم</button>
       <button type="button" class="btn btn-sm btn-outline" aria-controls="drawing-workspace-inspector"
         [attr.aria-expanded]="propertiesOpen()" (click)="propertiesOpen.set(!propertiesOpen())">الخصائص</button>
     </div>
   </div>
-  <div class="drawing-feedback" role="status" [class.feedback-present]="!!libraryDrag() || !!feedback()?.text || !!snapGuide()"
-    [class.feedback-error]="!libraryDrag() && feedback()?.kind === 'error'">
-    @if (libraryDrag(); as drag) {
-      <span>
-        {{ drag.item.kind === 'divider' ? 'أفلت القاطع عند القياس المطلوب.' : 'أفلت داخل خانة مميّزة.' }}
-        استخدم + و− للتكبير والأسهم لإزاحة الرسم.
-      </span>
-      <span class="assembly-drag-label" aria-hidden="true" [style.left.px]="drag.point.clientX"
-        [style.top.px]="drag.point.clientY">
-        {{ drag.item.preset.name }}
-        @if (dividerPreview(); as preview) {
-          · <bdi dir="ltr" data-divider-placement-measure>{{ format(preview.atTicks) }} سم</bdi>
-          {{ preview.axis === 'x' ? 'من يسار الإطار' : 'من أعلى الإطار' }}
-        }
-      </span>
-    } @else {
-      {{ feedback()?.text ?? (snapGuide() ? 'التقاط محاذاة مؤقت.' : '') }}
-    }
+  <div class="drawing-feedback" role="status" [class.feedback-present]="!!feedback()?.text || !!snapGuide()"
+    [class.feedback-error]="feedback()?.kind === 'error'">
+    {{ feedback()?.text ?? (snapGuide() ? 'التقاط محاذاة مؤقت.' : '') }}
   </div>
+  @if (libraryDrag(); as drag) {
+    <span class="assembly-drag-label" aria-hidden="true" [style.left.px]="drag.point.clientX"
+      [style.top.px]="drag.point.clientY">
+      {{ drag.item.preset.name }}
+      @if (dividerPreview(); as preview) {
+        · <bdi dir="ltr" data-divider-placement-measure>{{ format(preview.atTicks) }} سم</bdi>
+        {{ preview.axis === 'x' ? 'من يسار الإطار' : 'من أعلى الإطار' }}
+      }
+    </span>
+  }
   @if (activeTool() === 'split') {
     @if (splitTarget(); as target) {
       <workshop-drawing-split-controls data-drawing-edit [design]="layout.design" [target]="target"
@@ -77,10 +73,6 @@ Purpose: Arrange tools and properties around the shared SVG drawing surface.
       [geometry]="layout.geometry" [initialSource]="copySource()"
       (confirmed)="confirmTransform($event)" (cancelled)="closeTool()"/>
   }
-  @if (tool === 'template') {
-    <workshop-drawing-template-controls data-drawing-edit [design]="layout.design"
-      (confirmed)="confirmTemplate($event)" (cancelled)="closeTool()"/>
-  }
   @if (tool === 'dimension') {
     @if (measurementRequest(); as request) {
       <workshop-modal title="تعديل القياس من الرسم" data-drawing-edit (closed)="closeTool()">
@@ -93,44 +85,66 @@ Purpose: Arrange tools and properties around the shared SVG drawing surface.
       </workshop-modal>
     }
   }
-  <div class="drawing-layout">
-    <aside id="drawing-tools-panel" class="drawing-tools" [class.panel-open]="toolsOpen()" aria-label="أدوات الرسم" data-drawing-edit>
-      <div class="tool-group" role="group" aria-labelledby="drawing-tools-heading">
-        <h2 id="drawing-tools-heading">أدوات الرسم</h2>
-        <button type="button" class="btn tool-button" data-drawing-select-mode
-          [attr.aria-pressed]="!viewer.panning() && !pendingItem()" [disabled]="viewer.viewControlsLocked()"
-          (click)="activateSelection(viewer)">
-          <span class="tool-glyph" aria-hidden="true">↖</span> تحديد العناصر
-        </button>
-        <button #splitButton type="button" class="btn tool-button" [disabled]="!splitTarget() || editingBlocked()"
-          (click)="openSplit()"><workshop-icon name="window"/> تقسيم الخانة</button>
-        <button #fullSpanButton type="button" class="btn tool-button" [disabled]="editingBlocked()"
-          (click)="openFullSpan()"><workshop-icon name="plus"/> قاطع كامل المدى</button>
-        <button type="button" class="btn tool-button" data-viewport-pan
-          [attr.aria-pressed]="viewer.panning()" [disabled]="viewer.viewControlsLocked()"
-          (click)="viewer.setPanMode(!viewer.panning())">
-          <span class="tool-glyph" aria-hidden="true">↔</span> إزاحة الرسم
-        </button>
-      </div>
-      <div class="tool-group" role="group" aria-labelledby="drawing-library-tools-heading">
-        <h2 id="drawing-library-tools-heading">المكتبة والقوالب</h2>
-        <button #libraryButton type="button" class="btn tool-button" aria-controls="drawing-assembly-library"
-          [attr.aria-expanded]="libraryOpen()" [disabled]="editingBlocked()" (click)="toggleLibrary()">
-          <workshop-icon name="materials"/> مكتبة القطع
-        </button>
-        <div id="drawing-assembly-library" [hidden]="!libraryOpen()" data-drawing-edit>
-          @if (libraryOpen()) {
-            <workshop-drawing-assembly-library [presets]="assemblyPresets" [selected]="pendingItem()"
-              [disabled]="editingBlocked()" [canPlaceInSelection]="!!splitTarget()"
-              (chosen)="chooseLibraryItem($event)" (placeInSelection)="placePendingItem()"
-              (dragAction)="updateLibraryDrag($event)"/>
-          }
+  <div class="drawing-layout" [class.catalog-open]="!!catalog">
+    <aside id="drawing-tools-panel" class="drawing-tools" [class.panel-open]="toolsOpen() || !!catalog"
+      [attr.aria-labelledby]="catalog ? 'drawing-catalog-heading' : 'drawing-tools-heading'" data-drawing-edit>
+      <div class="drawing-tool-groups" [attr.inert]="catalog ? '' : null">
+        <div class="tool-group" role="group" aria-labelledby="drawing-tools-heading">
+          <h2 id="drawing-tools-heading">أدوات الرسم</h2>
+          <button type="button" class="btn tool-button" data-drawing-select-mode
+            [attr.aria-pressed]="!viewer.panning() && !pendingItem()" [disabled]="viewer.viewControlsLocked()"
+            (click)="activateSelection(viewer)">
+            <span class="tool-glyph" aria-hidden="true">↖</span> تحديد العناصر
+          </button>
+          <button #splitButton type="button" class="btn tool-button" [disabled]="!splitTarget() || editingBlocked()"
+            (click)="openSplit()"><workshop-icon name="window"/> تقسيم الخانة</button>
+          <button #fullSpanButton type="button" class="btn tool-button" [disabled]="editingBlocked()"
+            (click)="openFullSpan()"><workshop-icon name="plus"/> قاطع كامل المدى</button>
+          <button type="button" class="btn tool-button" data-viewport-pan
+            [attr.aria-pressed]="viewer.panning()" [disabled]="viewer.viewControlsLocked()"
+            (click)="viewer.setPanMode(!viewer.panning())">
+            <span class="tool-glyph" aria-hidden="true">↔</span> إزاحة الرسم
+          </button>
         </div>
-        <button #templatesButton type="button" class="btn tool-button" aria-haspopup="dialog" data-drawing-templates
-          [disabled]="editingBlocked()" (click)="openTemplates()"><workshop-icon name="projects"/> قوالب البداية</button>
+        <div class="tool-group" role="group" aria-labelledby="drawing-library-tools-heading">
+          <h2 id="drawing-library-tools-heading">المكتبة والقوالب</h2>
+          <button #libraryButton type="button" class="btn tool-button" aria-controls="drawing-catalog-panel"
+            [attr.aria-expanded]="catalog === 'library'" [disabled]="editingBlocked()" data-drawing-library
+            (click)="openCatalog('library')"><workshop-icon name="materials"/> مكتبة القطع</button>
+          <button #templatesButton type="button" class="btn tool-button" aria-controls="drawing-catalog-panel"
+            [attr.aria-expanded]="catalog === 'templates'" [disabled]="editingBlocked()" data-drawing-templates
+            (click)="openCatalog('templates')"><workshop-icon name="projects"/> قوالب البداية</button>
+        </div>
+      </div>
+      <div id="drawing-catalog-panel" class="drawing-catalog" [hidden]="!catalog">
+        @if (catalog) {
+          <header class="drawing-catalog-heading">
+            <button #catalogBack type="button" class="btn btn-sm btn-outline" aria-label="رجوع لأدوات الرسم"
+              title="رجوع لأدوات الرسم" [disabled]="!!libraryDrag()" (click)="closeCatalog()">
+              <span aria-hidden="true">→</span>
+            </button>
+            <h2 id="drawing-catalog-heading">{{ catalog === 'library' ? 'مكتبة القطع' : 'قوالب البداية' }}</h2>
+          </header>
+          <p class="drawing-catalog-guide" role="status" [hidden]="!libraryDrag()">
+            {{ libraryDrag()?.item?.kind === 'divider' ? 'أفلت القاطع عند القياس المطلوب.' : 'أفلت داخل خانة مميّزة.' }}
+            استخدم + و− للتكبير والأسهم لإزاحة الرسم.
+          </p>
+          <div class="drawing-catalog-scroll" role="region" aria-labelledby="drawing-catalog-heading">
+            @if (catalog === 'library') {
+              <workshop-drawing-assembly-library id="drawing-assembly-library" [presets]="assemblyPresets" [selected]="pendingItem()"
+                [disabled]="editingBlocked()" [canPlaceInSelection]="!!splitTarget()"
+                (chosen)="chooseLibraryItem($event)" (placeInSelection)="placePendingItem()"
+                (dragAction)="updateLibraryDrag($event)"/>
+            } @else {
+              <workshop-drawing-template-controls [design]="layout.design" [disabled]="editingBlocked() || !!activeTool()"
+                (confirmed)="confirmTemplate($event)" (cancelled)="closeCatalog()"/>
+            }
+          </div>
+        }
       </div>
     </aside>
-    <workshop-drawing-svg #viewer class="with-properties" [workspaceView]="true" [class.properties-open]="propertiesOpen()" [geometry]="layout.geometry" [openings]="layout.openings"
+    <workshop-drawing-svg #viewer class="with-properties" [workspaceView]="true" [class.properties-open]="propertiesOpen()"
+      [class.with-catalog]="!!catalog" [geometry]="layout.geometry" [openings]="layout.openings"
       [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="selectDrawingTarget($event)" (dragAction)="updateDrag($event)"
       [assemblyDropTargets]="assemblyDropTargets()" [assemblyDropTarget]="assemblyDropTarget()"
       [libraryDragActive]="!!libraryDrag()" [dividerPlacementArmed]="pendingItem()?.kind === 'divider'"

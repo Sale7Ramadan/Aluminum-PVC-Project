@@ -188,7 +188,58 @@ async function verifyWorkbench(page) {
   const inspectorButton = '[aria-controls="drawing-workspace-inspector"]';
   const tools = '#drawing-tools-panel';
   const inspector = '#drawing-workspace-inspector';
-  const visible = selector => page.evaluate(selector => !!document.querySelector(selector)?.getClientRects().length, selector);
+  const visible = selector => page.evaluate(selector => {
+    const element = document.querySelector(selector);
+    return !!element?.getClientRects().length && getComputedStyle(element).visibility === 'visible';
+  }, selector);
+  const board = '.workspace-view .drawing-canvas';
+  const catalog = '#drawing-catalog-panel';
+  const library = '[data-drawing-library]';
+  const templates = '[data-drawing-templates]';
+  const catalogBack = catalog + ' .drawing-catalog-heading button';
+  const catalogScroll = catalog + ' .drawing-catalog-scroll';
+  const glass = '[data-library-preset="fixed-glass"] .library-thumbnail';
+  const drawingSection = '.workspace-view .section-face';
+  const assemblyDialog = 'workshop-drawing-assembly-controls dialog[open]';
+  const undo = 'button[aria-keyshortcuts="Control+Z Meta+Z"]';
+  const pageHeight = () => page.evaluate(() => document.documentElement.scrollHeight);
+  const artwork = () => page.evaluate(selector => {
+    const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
+    return { x, y, width, height };
+  }, board);
+
+  async function coordinates(source, target) {
+    return page.evaluate(selectors => selectors.map(selector => {
+      const rect = document.querySelector(selector).getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    }), [source, target]);
+  }
+
+  async function dragCard(card, target, expectedPreview) {
+    const [from, to] = await coordinates(card, target);
+    const beforeDrag = await artwork();
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', buttons: 0, ...from });
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, ...from });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', button: 'left', buttons: 1, x: from.x - 2, y: from.y });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', button: 'left', buttons: 1, x: from.x - 22, y: from.y });
+    await waitFor(() => visible('.assembly-drag-label'), 'drag started from the card thumbnail');
+    assert.deepEqual(await artwork(), beforeDrag, 'starting a drag does not move the drawing');
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', button: 'left', buttons: 1, ...to });
+    await waitFor(() => visible(expectedPreview), 'library drop preview inside the drawing');
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, ...to });
+  }
+
+  async function verifyCatalogSize(beforeHeight) {
+    assert.ok((await pageHeight()) <= beforeHeight, 'opening the catalog does not lengthen the page');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+    const bounds = await page.evaluate((catalog, board) => {
+      const panel = document.querySelector(catalog).getBoundingClientRect();
+      const canvas = document.querySelector(board).getBoundingClientRect();
+      return { panelLeft: panel.left, canvasRight: canvas.right, panelHeight: panel.height, viewportHeight: innerHeight };
+    }, catalog, board);
+    assert.ok(bounds.panelLeft >= bounds.canvasRight - 1, 'the catalog stays to the right of the drawing');
+    assert.ok(bounds.panelHeight <= bounds.viewportHeight * 0.7 + 1, 'the catalog is bounded by available viewport height');
+  }
 
   await viewport(1440, 1000);
   await waitFor(() => page.evaluate(() => {
@@ -222,26 +273,66 @@ async function verifyWorkbench(page) {
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await waitFor(async () => !(await visible('dialog[open]')), description);
   };
-  const library = '[aria-controls="drawing-assembly-library"]';
-  const glass = '[data-library-preset="fixed-glass"] .library-thumbnail';
+  const desktopHeight = await pageHeight();
+  const desktopArt = await artwork();
   await page.click(library);
   await waitFor(() => visible(glass), 'library presets visible');
-  const [from, to] = await page.evaluate(selectors => selectors.map(selector => {
-    const rect = document.querySelector(selector).getBoundingClientRect();
-    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  }), [glass, '.workspace-view [data-drawing-surface]']);
-  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, ...from });
-  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', buttons: 1, x: from.x - 22, y: from.y });
-  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', buttons: 1, ...to });
-  await waitFor(() => visible('.assembly-drop-highlight.drop-target'), 'library drop target inside the drawing');
-  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, ...to });
-  await waitFor(() => visible('workshop-drawing-assembly-controls dialog[open]'), 'assembly dialog after dragging from the tool rail');
+  await verifyCatalogSize(desktopHeight);
+  assert.deepEqual(await artwork(), desktopArt, 'opening the catalog leaves the desktop drawing in place');
+  assert.equal(await visible('[data-drawing-select-mode]'), false);
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#drawing-assembly-library h3')]
+    .map(heading => heading.textContent.trim())), ['الألواح والدرف', 'القواطع الجزئية', 'القواطع كاملة المدى']);
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('.library-options')]
+    .every(group => getComputedStyle(group).gridTemplateColumns.trim().split(/\s+/).length === 2)), true);
+  await dragCard(glass, drawingSection, '.assembly-drop-highlight.drop-target');
+  await waitFor(() => visible(assemblyDialog), 'assembly dialog after dragging from the tool rail');
   await closeDialog('assembly dialog closed');
-  await page.click(library);
-  await waitFor(async () => !(await visible('#drawing-assembly-library')), 'library closed');
-  await page.click('[data-drawing-templates]');
-  await waitFor(() => visible('dialog[open]'), 'starter template dialog visible');
-  await closeDialog('starter template dialog closed');
+
+  await page.click('[data-library-preset="fixed-glass"] button');
+  const section = await page.evaluate(() => {
+    const bounds = document.querySelector('.workspace-view .section-face').getBoundingClientRect();
+    return { x: bounds.left + bounds.width * 0.4, y: bounds.top + bounds.height * 0.4 };
+  });
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, ...section });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, ...section });
+  await waitFor(() => visible(assemblyDialog), 'assembly dialog after clicking a card and section');
+  await closeDialog('assembly dialog closed');
+
+  await viewport(1440, 640);
+  const fullDivider = '[data-library-preset="full-vertical"] .library-thumbnail';
+  await page.evaluate(selector => {
+    const scroller = document.querySelector(selector);
+    scroller.scrollTop = scroller.scrollHeight;
+  }, catalogScroll);
+  assert.ok(await page.evaluate(selector => document.querySelector(selector).scrollTop > 0, catalogScroll));
+  await dragCard(fullDivider, drawingSection, '.workspace-view [data-divider-placement-guide]');
+  const drawnDivider = '.workspace-view .drawing-divider';
+  await waitFor(() => visible(drawnDivider), 'full-span divider inserted from the scrolled catalog');
+  await page.click(undo);
+  await waitFor(async () => !(await visible(drawnDivider)), 'divider insertion undone');
+  await viewport(1440, 1000);
+
+  await page.click(catalogBack);
+  await waitFor(() => visible('[data-drawing-select-mode]'), 'drawing tools restored');
+  assert.equal(await visible(catalog), false);
+  assert.equal(await page.evaluate(selector => document.activeElement.matches(selector), library), true);
+
+  const beforeTemplates = { height: await pageHeight(), art: await artwork() };
+  await page.click(templates);
+  const template = catalog + ' workshop-drawing-template-controls';
+  await waitFor(() => visible(template), 'starter templates in the tool rail');
+  await verifyCatalogSize(beforeTemplates.height);
+  assert.deepEqual(await artwork(), beforeTemplates.art);
+  assert.equal(await visible('dialog[open]'), false);
+  await page.click(template + ' input[value="hinged-door"]');
+  const applyTemplate = template + ' button[type="submit"]';
+  assert.equal(await page.evaluate(selector => document.querySelector(selector).disabled, applyTemplate), true);
+  await page.click(template + ' #drawing-template-confirm');
+  await page.click(applyTemplate);
+  await expectWidth(page, 90);
+  await waitFor(() => visible(templates), 'drawing tools restored after applying a template');
+  await page.click(undo);
+  await expectWidth(page, 100);
 
   await viewport(390, 844);
   await waitFor(() => visible(controls), 'compact layout toggles visible');
@@ -250,6 +341,41 @@ async function verifyWorkbench(page) {
   await page.click(controls);
   await waitFor(() => visible(tools), 'compact tools opened');
   assert.equal(await visible('[data-viewport-pan]'), true);
+  const compactHeight = await pageHeight();
+  await page.click(library);
+  await waitFor(() => visible(glass), 'library stays beside the compact drawing');
+  await verifyCatalogSize(compactHeight);
+  await viewport(390, 500);
+  assert.deepEqual(await page.evaluate(selector => {
+    const scroller = document.querySelector(selector);
+    const pageScroll = window.scrollY;
+    scroller.scrollTop = scroller.scrollHeight;
+    const snapshot = {
+      internalScroll: scroller.scrollTop > 0 && getComputedStyle(scroller).overflowY === 'auto',
+      pageStayed: window.scrollY === pageScroll,
+    };
+    scroller.scrollTop = 0;
+    return snapshot;
+  }, catalogScroll), { internalScroll: true, pageStayed: true });
+  await viewport(390, 844);
+
+  await page.evaluate(selector => document.querySelector(selector).scrollIntoView({ block: 'center' }), board);
+  const [touchStart, touchTarget] = await coordinates(glass, drawingSection);
+  await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touchStart] });
+  await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: touchStart.x - 24, y: touchStart.y }] });
+  await waitFor(() => visible('.assembly-drag-label'), 'touch drag started from the card thumbnail');
+  await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [touchTarget] });
+  await waitFor(() => visible('.assembly-drop-highlight.drop-target'), 'touch drop target beside the catalog');
+  await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await waitFor(() => visible(assemblyDialog), 'assembly dialog after dragging by touch');
+  await closeDialog('touch assembly dialog closed');
+
+  await page.click(catalogBack);
+  await waitFor(() => visible(templates), 'compact tools restored');
+  await page.click(templates);
+  await waitFor(() => visible(template), 'starter templates stay beside the compact drawing');
+  await verifyCatalogSize(compactHeight);
+  await page.click(catalogBack);
   await page.click(controls);
   await waitFor(async () => !(await visible(tools)), 'compact tools closed');
   await page.click(inspectorButton);
@@ -397,7 +523,7 @@ async function main() {
     }, 'Chrome port');
     browser = await connect(debugPort);
     await verifyDrafts(browser, 'http://127.0.0.1:' + server.address().port);
-    console.log('Passed desktop and compact editor layout, zoom, pan, library and templates, draft recovery and approved drawing isolation.');
+    console.log('Passed desktop and compact editor layout, independent catalog scrolling, mouse and touch placement, template confirmation and undo, and draft recovery.');
   } finally {
     browser?.close();
     if (chrome && chrome.exitCode === null && chrome.pid) {
