@@ -18,14 +18,63 @@ const totals = { costTotal: 67, baseSellTotal: 95, itemTotal: 95, projectMarkup:
 const item = { id: 1, itemName: 'باب الورشة', quantity: 1, widthCm: 125, heightCm: 200,
   lineFinalPrice: 95, layoutJson: { verticalDividers: [50], horizontalDividers: [] } };
 const apiWrites = [];
+const savedDrafts = new Map();
+
+function sendJson(response, status, value) {
+  return response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
+}
+
+async function draftRequest(request, response, url, match) {
+  const projectId = Number(match[1]);
+  const draftId = match[2];
+  if (request.method === 'GET' && !draftId) {
+    const summaries = [...savedDrafts.values()].filter(draft => draft.projectId === projectId)
+      .map(({ design: _design, ...summary }) => summary);
+    return sendJson(response, 200, summaries);
+  }
+  if (request.method === 'GET') {
+    const draft = savedDrafts.get(projectId + '/' + draftId);
+    return draft ? sendJson(response, 200, draft) : response.writeHead(404).end();
+  }
+
+  if (request.method === 'DELETE') {
+    const key = projectId + '/' + draftId;
+    const draft = savedDrafts.get(key);
+    if (!draft || draft.revision !== Number(url.searchParams.get('revision'))) return response.writeHead(409).end();
+    savedDrafts.delete(key);
+    return response.writeHead(204).end();
+  }
+
+  let body = '';
+  for await (const chunk of request) body += chunk;
+  const input = JSON.parse(body);
+  const key = projectId + '/' + (draftId ?? input.draftId);
+  const previous = savedDrafts.get(key);
+  if ((request.method === 'POST' && previous) ||
+      (request.method === 'PUT' && previous?.revision !== input.revision)) {
+    return response.writeHead(409).end();
+  }
+
+  const draft = {
+    projectId, draftId: draftId ?? input.draftId,
+    itemId: previous ? previous.itemId : input.itemId,
+    revision: (previous?.revision ?? 0) + 1,
+    updatedAt: new Date().toISOString(), design: input.design,
+  };
+  savedDrafts.set(key, draft);
+  return sendJson(response, previous ? 200 : 201, draft);
+}
 let apiUnavailable = false;
 
 const server = createServer(async (request, response) => {
-  const { pathname } = new URL(request.url, 'http://localhost');
+  const url = new URL(request.url, 'http://localhost');
+  const { pathname } = url;
   if (pathname === '/api/auth/session') return response.writeHead(204).end();
   if (pathname.startsWith('/api/')) {
-    if (request.method !== 'GET') apiWrites.push(request.method);
+    if (request.method !== 'GET') apiWrites.push(pathname);
     if (apiUnavailable) return response.writeHead(503).end();
+    const draft = /^\/api\/projects\/(42|43)\/drawing-drafts(?:\/([^/]+))?$/.exec(pathname);
+    if (draft) return draftRequest(request, response, url, draft);
     const projectMatch = /^\/api\/projects\/(42|43)$/.exec(pathname);
     const data = projectMatch ? {
       project: { id: Number(projectMatch[1]), title: 'مشروع الاختبار', status: 'draft',
@@ -77,8 +126,8 @@ async function connect(debugPort) {
   return { send, close: () => socket.close() };
 }
 
-async function openPage(browser, url) {
-  const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
+async function openPage(browser, url, browserContextId) {
+  const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank', browserContextId });
   const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
   const send = (method, params) => browser.send(method, params, sessionId);
   const evaluate = async (code, ...args) => {
@@ -137,104 +186,117 @@ async function verifyDrafts(browser, origin) {
   await editor.click('a[href$="/drawing/new"]');
   await expectWidth(editor, 100);
   const draftUrl = await editor.evaluate(() => location.href);
-  assert.match(draftUrl, /\/drawing\/drafts\/[0-9a-f]{32}$/);
-  const secondTab = await openPage(browser, draftUrl);
-  await expectWidth(secondTab, 100);
+  const draftPath = new URL(draftUrl).pathname;
+  assert.match(draftPath, /\/drawing\/drafts\/[0-9a-f]{32}$/);
 
   await editWidth(editor, 123.45);
-  await expectNotice(editor, 'المسودة محفوظة');
+  await expectNotice(editor, 'المسودة محفوظة على هالمتصفّح');
   await editor.click('button[aria-keyshortcuts="Control+Z Meta+Z"]');
   await expectWidth(editor, 100);
-  await expectNotice(editor, 'المسودة محفوظة');
   await editor.click('button[aria-keyshortcuts*="Control+Shift+Z"]');
   await expectWidth(editor, 123.45);
-  await expectNotice(editor, 'المسودة محفوظة');
   await editor.click('main .back-link');
-  await waitFor(async () => (await editor.text(leaveDialog))?.includes('تعديلاتك رح تنحفظ كمسودة'), 'save and leave confirmation');
-  assert.equal(await editor.evaluate(() => location.href), draftUrl);
+  await waitFor(() => editor.text(leaveDialog), 'leave confirmation');
   await editor.click(stayInEditor);
-  await waitFor(() => editor.evaluate(selector => !document.querySelector(selector), leaveDialog), 'confirmation closed');
-  assert.equal(await editor.evaluate(() => location.href), draftUrl);
   await expectWidth(editor, 123.45);
-
-  await editWidth(secondTab, 131.23);
-  await expectNotice(secondTab, 'تغيّرت المسودة بتبويب ثاني');
-  await secondTab.click('.draft-notice button');
-  await expectNotice(secondTab, 'انحفظت نسخة مستقلة');
-  await secondTab.click('.draft-notice a');
-  await waitFor(() => secondTab.evaluate(source => location.href !== source, draftUrl), 'independent draft route');
-  await expectWidth(secondTab, 131.23);
-  await editor.send('Page.reload');
-  await expectWidth(editor, 123.45);
-  await expectNotice(editor, 'المسودة محفوظة');
 
   apiUnavailable = true;
-  await editWidth(editor, 142.89);
   await editWidth(editor, 153.67);
-  await expectNotice(editor, 'المسودة محفوظة');
+  await expectNotice(editor, 'المسودة محفوظة على هالمتصفّح');
   await editor.send('Page.reload');
   await expectWidth(editor, 153.67);
-  await expectNotice(editor, 'المسودة محفوظة');
+  await editor.click('.save-draft');
+  await expectNotice(editor, 'تعذّر الاتصال بالخادم');
   apiUnavailable = false;
 
-  await editor.evaluate(() => {
-    window.originalDraftOpen = indexedDB.open;
-    indexedDB.open = () => { throw new DOMException('Storage unavailable', 'SecurityError'); };
-  });
-  await editWidth(editor, 160.01);
-  await expectNotice(editor, 'تعذّر حفظ التعديلات');
-  await editor.click('main .back-link');
-  await editor.click(confirmLeave);
-  await waitFor(async () => (await editor.text(leaveDialog + ' [role="alert"]'))?.includes('تعذّر حفظ آخر التعديلات'), 'save failure in leave confirmation');
-  assert.equal(await editor.evaluate(() => location.href), draftUrl);
-  await editor.evaluate(() => { indexedDB.open = window.originalDraftOpen; });
-  await editor.click(confirmLeave);
-  await waitFor(() => editor.evaluate(selector => document.querySelectorAll(selector).length === 2, draftLinks), 'both draft links');
-  assert.ok(await editor.evaluate(() => {
-    const draftCell = document.querySelector('.drawing-draft-row td');
-    const approvedCell = document.querySelector('tbody tr:not(.drawing-draft-row) td');
-    return getComputedStyle(draftCell).backgroundColor !== getComputedStyle(approvedCell).backgroundColor &&
-      getComputedStyle(draftCell).borderInlineStartWidth === '4px' &&
-      !!document.querySelector('.drawing-draft-icon svg') && !!document.querySelector('.drawing-draft-resume svg');
-  }), 'draft rows are visually distinct');
-  await editor.click('a[href="' + new URL(draftUrl).pathname + '"]');
-  await expectWidth(editor, 160.01);
-  await editor.click('main .back-link');
-  await waitFor(() => editor.evaluate(selector => document.querySelectorAll(selector).length === 2, draftLinks), 'untouched draft closes without a prompt');
-  await editor.click('a[href$="/drawing/1"]');
-  await expectWidth(editor, 125);
-  assert.match(await editor.text('main h1'), /مسودة تعديل رسم باب الورشة/);
-  await editWidth(editor, 129.87);
-  await expectNotice(editor, 'المسودة محفوظة');
-  assert.equal(await editor.text('.save-draft'), 'حفظ المسودة');
-  await editor.click('.save-draft');
-  await expectNotice(editor, 'تم حفظ المسودة');
-  await editor.click('main .back-link');
-  await waitFor(() => editor.evaluate(selector => document.querySelectorAll(selector).length === 3, draftLinks), 'item draft and new drafts');
-  assert.match(await editor.text('.detail-metrics'), /\$95\.00/);
-  assert.match(await editor.text('tbody tr'), /125 × 200/);
-  assert.equal(await editor.evaluate(() => document.querySelectorAll('.drawing-draft-row').length), 2);
-  assert.match(await editor.text('tbody tr .attached-draft'), /استئناف التعديل/);
-  assert.equal(await editor.evaluate(() => !!document.querySelector('a[href$="/drawing/1"]')), false);
+  const project = await openPage(browser, projectUrl);
+  await waitFor(() => project.text('.drawing-draft-row .draft-upload'), 'local draft in project');
+  const draftBeforeImport = await project.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('workshop-drawing-drafts', 1);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const drafts = db.transaction('drafts', 'readwrite').objectStore('drafts');
+      const cursor = drafts.openCursor();
+      cursor.onsuccess = () => {
+        const entry = cursor.result;
+        if (!entry) {
+          db.close();
+          reject(new Error('legacy draft missing'));
+          return;
+        }
+        const { projectId, draftId, itemId, updatedAt, revision, designJson } = entry.value;
+        const legacy = { projectId, draftId, itemId, updatedAt, revision, designJson };
+        entry.update(legacy);
+        resolve(legacy);
+        db.close();
+      };
+    };
+  }));
+  await project.click('.drawing-draft-row .draft-upload');
+  await waitFor(async () => (await project.text('.drawing-draft-row')).includes('محفوظة على الخادم'), 'imported draft');
+  const retained = await project.evaluate(id => new Promise((resolve, reject) => {
+    const open = indexedDB.open('workshop-drawing-drafts', 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const read = db.transaction('drafts').objectStore('drafts').get([42, id]);
+      read.onsuccess = () => { resolve(read.result); db.close(); };
+      read.onerror = () => reject(read.error);
+    };
+  }), draftBeforeImport.draftId);
+  assert.equal(retained.designJson, draftBeforeImport.designJson);
+  assert.equal(retained.uploaded, true);
 
-  await editor.click('a[href$="/drawing/1/approved"]');
-  await waitFor(async () => (await editor.text('main h1'))?.includes('الرسم المعتمد'), 'approved drawing heading');
-  assert.match(await editor.text('.draft-notice'), /125 × 200/);
-  assert.match(await editor.text('.approved-drawing .drawing-dimension text'), /125 سم/);
-  assert.equal(await editor.evaluate(() => !!document.querySelector('workshop-drawing-workspace, .save-draft')), false);
-  await editor.click('main .back-link');
-  await editor.click('a[href$="/drawing/drafts/item-1"]');
-  await expectWidth(editor, 129.87);
-  assert.match(await editor.text('main h1'), /مسودة تعديل رسم باب الورشة/);
-  await editWidth(editor, 130.12);
-  await editor.click('main .back-link');
-  await editor.click(stayInEditor);
-  await expectWidth(editor, 130.12);
+  const { browserContextId } = await browser.send('Target.createBrowserContext');
+  const second = await openPage(browser, projectUrl, browserContextId);
+  const serverLink = 'a[href="' + draftPath + '?source=server"]';
+  await second.click(serverLink);
+  await expectWidth(second, 153.67);
+  await project.click(serverLink);
+  await expectWidth(project, 153.67);
 
-  const otherProject = await openPage(browser, origin + '/projects/43');
-  await otherProject.click('a[href$="/drawing/1"]');
-  await expectWidth(otherProject, 125);
-  assert.deepEqual(apiWrites, []);
+  await editWidth(project, 160.01);
+  await project.click('.save-draft');
+  await expectNotice(project, 'المسودة محفوظة على الخادم');
+  await editWidth(second, 131.23);
+  await second.click('.save-draft');
+  await expectNotice(second, 'المسودة تغيّرت أو انحذفت على الخادم');
+  const newest = await openPage(browser, draftUrl + '?source=server');
+  await expectWidth(newest, 160.01);
+  await second.click('.draft-notice button:last-of-type');
+  await expectNotice(second, 'المسودة محفوظة على الخادم');
+  await second.click('.draft-notice a');
+  await expectWidth(second, 131.23);
+
+  const itemEditor = await openPage(browser, projectUrl);
+  await itemEditor.click('a[href$="/drawing/1"]');
+  await expectWidth(itemEditor, 125);
+  await editWidth(itemEditor, 129.87);
+  await itemEditor.click('main .back-link');
+  await itemEditor.click(confirmLeave);
+  await waitFor(() => itemEditor.evaluate(selector => document.querySelectorAll(selector).length === 3, draftLinks),
+    'both new server drafts and the linked draft');
+
+  assert.match(await itemEditor.text('.detail-metrics'), /\$95\.00/);
+  assert.match(await itemEditor.text('tbody tr'), /125 × 200/);
+  assert.match(await itemEditor.text('tbody tr .attached-draft'), /محفوظة على الخادم/);
+  await itemEditor.click('a[href$="/drawing/1/approved"]');
+  await waitFor(async () => (await itemEditor.text('main h1'))?.includes('الرسم المعتمد'), 'approved drawing heading');
+  assert.match(await itemEditor.text('.approved-drawing .drawing-dimension text'), /125 سم/);
+  assert.equal(await itemEditor.evaluate(() => !!document.querySelector('workshop-drawing-workspace, .save-draft')), false);
+
+  await itemEditor.click('main .back-link');
+  await itemEditor.click('.attached-draft .danger-action');
+  await itemEditor.click('dialog[open] .btn-error');
+  await waitFor(() => itemEditor.text('.success-notice'), 'draft deletion');
+  assert.match(await itemEditor.text('.success-notice'), /تم حذف المسودة/);
+  assert.match(await itemEditor.text('.detail-metrics'), /\$95\.00/);
+
+  const other = await openPage(browser, origin + '/projects/43');
+  await other.click('a[href$="/drawing/1"]');
+  await expectWidth(other, 125);
+  assert.ok(apiWrites.length > 0 && apiWrites.every(path => path.includes('/drawing-drafts')));
 }
 
 async function main() {
@@ -254,7 +316,7 @@ async function main() {
     }, 'Chrome port');
     browser = await connect(debugPort);
     await verifyDrafts(browser, 'http://127.0.0.1:' + server.address().port);
-    console.log('Passed browser draft recovery, manual and exit save, approved drawing isolation, and view grouping.');
+    console.log('Passed local recovery, import, second-browser restore, revision conflict and deletion, and approved drawing isolation.');
   } finally {
     browser?.close();
     if (chrome && chrome.exitCode === null && chrome.pid) {

@@ -34,6 +34,8 @@ builder.Services.AddDbContext<WorkshopDbContext>((services, options) =>
 builder.Services.AddScoped<ICustomerRepository, CustomerRepository>();
 builder.Services.AddScoped<IMaterialRepository, MaterialRepository>();
 builder.Services.AddScoped<IProjectRepository, ProjectRepository>();
+builder.Services.AddScoped<IDrawingDraftRepository, DrawingDraftRepository>();
+builder.Services.AddScoped<DrawingDraftService>();
 builder.Services.AddScoped<IWorkshopUnitOfWork, WorkshopUnitOfWork>();
 builder.Services.AddScoped<CustomerService>();
 builder.Services.AddScoped<CatalogService>();

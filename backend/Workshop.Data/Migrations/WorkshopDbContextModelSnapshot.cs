@@ -70,6 +70,41 @@ namespace Workshop.Data.Migrations
                     b.ToTable("customers", (string)null);
                 });
 
+            modelBuilder.Entity("Workshop.Business.Entities.DrawingDraft", b =>
+                {
+                    b.Property<long>("ProjectId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("DraftId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("draft_id");
+
+                    b.Property<JsonElement>("DesignJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("design_json");
+
+                    b.Property<long?>("ItemId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("item_id");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("ProjectId", "DraftId");
+
+                    b.HasIndex("ItemId");
+
+                    b.ToTable("drawing_drafts", (string)null);
+                });
+
             modelBuilder.Entity("Workshop.Business.Entities.Material", b =>
                 {
                     b.Property<long>("Id")
@@ -456,6 +491,20 @@ namespace Workshop.Data.Migrations
                         {
                             t.HasCheckConstraint("ck_workshop_users_owner", "id = 1");
                         });
+                });
+
+            modelBuilder.Entity("Workshop.Business.Entities.DrawingDraft", b =>
+                {
+                    b.HasOne("Workshop.Business.Entities.ProjectItem", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Workshop.Business.Entities.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Workshop.Business.Entities.Payment", b =>

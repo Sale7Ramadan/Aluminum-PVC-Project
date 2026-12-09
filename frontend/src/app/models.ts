@@ -1,3 +1,5 @@
+import type { DesignV2 } from '../drawing-engine/model/design-v2';
+
 export type Status = 'draft' | 'in_progress' | 'completed';
 export type Markup = 'none' | 'percent' | 'fixed';
 export type MaterialUnit = 'meter' | 'sqm' | 'piece';
@@ -64,6 +66,18 @@ export interface ProjectDetails {
   project: Project;
   items: Item[];
   payments: Payment[];
+}
+
+export interface SavedDrawingDraftSummary {
+  projectId: number;
+  draftId: string;
+  itemId: number | null;
+  revision: number;
+  updatedAt: string;
+}
+
+export interface SavedDrawingDraft extends SavedDrawingDraftSummary {
+  design: DesignV2;
 }
 
 export interface Layout {
