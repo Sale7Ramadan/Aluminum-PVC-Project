@@ -19,7 +19,7 @@ dotnet run --project backend/Workshop.Api --no-launch-profile -- create-owner
 .\start-workshop.ps1
 ```
 
-يبني الأمر الواجهة ويشغّل `Workshop.Api` ويفتح [مِقياس على HTTPS](https://localhost:7098). ويمكن استخدام `npm --prefix frontend start` في نافذة أخرى عند الحاجة إلى التحديث المباشر في Angular.
+يبني الأمر الواجهة ويشغّل الخادم ويفتح [مِقياس على HTTPS](https://localhost:7098). للتطوير بالتحديث المباشر، شغّل `Workshop.Api` من Visual Studio ثم `.\start-dev.ps1` من طرفية PowerShell داخل مجلد `frontend`. راجع [التشغيل المحلي](../../README.md#التشغيل-المحلي).
 
 عند نشر نسخة الورشة، قدّم الواجهة والـAPI من عنوان HTTPS واحد. شغّل `dotnet Workshop.Api.dll create-owner` من مجلد النشر وعلى اتصال قاعدة هذه النسخة. استخدم حساب خدمة ثابتاً ومكان تخزين مفاتيح ASP.NET Core Data Protection يدوم بعد إعادة التشغيل حتى تظل الجلسات القائمة قابلة للقراءة. إذا انتهى HTTPS عند وكيل عكسي، اضبط الخادم ليستقبل مخطط الطلب وعنوان العميل من ذلك الوكيل الموثوق.
 

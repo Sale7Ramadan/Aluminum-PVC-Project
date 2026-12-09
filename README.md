@@ -15,17 +15,25 @@
 
 على الجهاز لأول مرة، وثّق شهادة التطوير وأنشئ حساب المعلم بحسب [خطوات إعداد الحساب](docs/backend/workshop-authentication.md#التشغيل-المحلي).
 
-شغّل الأمر التالي من مجلد `workshop-mvp` في PowerShell.
+لتطوير الواجهة بتحديث فوري، شغّل ملف التشغيل `Workshop.Api` من زر التشغيل في Visual Studio. يشغّل هذا الملف الـAPI على المنفذ 7098 ويتيح [Swagger](https://localhost:7098/swagger/).
+
+افتح طرفية PowerShell داخل مجلد `frontend` في VS Code وشغّل:
+
+```powershell
+.\start-dev.ps1
+```
+
+يفتح Angular [واجهة الورشة](https://localhost:4200) بشهادة التطوير الموثوقة، ويمرّر طلبات `/api` إلى ASP.NET. يحتفظ الأمر بملفات الشهادة محلياً خارج المستودع. لإيقاف Angular، اضغط `Ctrl+C` في طرفيته.
+
+لتشغيل النسخة الموحّدة من جذر المشروع، استخدم:
 
 ```powershell
 .\start-workshop.ps1
 ```
 
-يجهّز الأمر نسخة Angular الحالية ويشغّل ASP.NET ويفتح [واجهة الورشة](https://localhost:7098/) تلقائياً. يعرض الخادم نفسه [Swagger](https://localhost:7098/swagger/). لإيقاف المشروع، اضغط `Ctrl+C` في طرفية التشغيل.
+يبني الأمر نسخة Angular ثم يقدّم الواجهة والـAPI معاً على [عنوان واحد](https://localhost:7098/).
 
 البيانات التجريبية معطلة افتراضياً. لتفعيلها على قاعدة تطوير فارغة، اضبط `$env:Workshop__SeedDemoData = 'true'` قبل التشغيل.
-
-أثناء تطوير Angular بالتحديث الفوري، اترك ASP.NET يعمل على المنفذ 7098 وشغّل `npm --prefix frontend start` لفتح الواجهة على [خادم تطوير Angular](https://localhost:4200). يمرّر خادم التطوير طلبات `/api` إلى ASP.NET.
 
 ## قواعد التسعير
 
