@@ -486,8 +486,35 @@ async function verifyDrafts(browser, origin) {
     'both new server drafts and the linked draft');
 
   assert.match(await itemEditor.text('.detail-metrics'), /\$95\.00/);
-  assert.match(await itemEditor.text('tbody tr'), /125 × 200/);
-  assert.match(await itemEditor.text('tbody tr .attached-draft'), /محفوظة على الخادم/);
+  assert.match(await itemEditor.text('.project-item-row'), /125 × 200/);
+  assert.match(await itemEditor.text('.attached-draft'), /محفوظة على الخادم/);
+  assert.equal(await itemEditor.evaluate(() => {
+    const item = document.querySelector('.project-item-row');
+    const draft = document.querySelector('.attached-draft');
+    return item?.cells.length === 4 && item.nextElementSibling === draft && draft.cells[0].colSpan === 4 &&
+      !!item.cells[3].querySelector('a[href$="/approved"]') && !!draft.querySelector('.drawing-draft-resume');
+  }), true, 'the linked draft follows its approved item in a row spanning the table');
+
+  const setWidth = width => itemEditor.send('Emulation.setDeviceMetricsOverride', {
+    width, height: 920, deviceScaleFactor: 1, mobile: false,
+  });
+  await setWidth(1400);
+  assert.equal(await itemEditor.evaluate(() => {
+    const info = document.querySelector('.attached-draft .drawing-draft-name').getBoundingClientRect();
+    const actions = document.querySelector('.attached-draft-actions').getBoundingClientRect();
+    return actions.right <= info.left && Math.abs(info.top + info.height / 2 - actions.top - actions.height / 2) <= 1;
+  }), true, 'the desktop draft details and actions share a line');
+  await setWidth(390);
+  assert.equal(await itemEditor.evaluate(() => {
+    const table = document.querySelector('.project-items-table').closest('.table-scroll');
+    const strip = document.querySelector('.attached-draft-strip');
+    return table.scrollWidth <= table.clientWidth + 1 && strip.scrollWidth <= strip.clientWidth + 1;
+  }), true, 'the project table and linked draft fit the mobile layout');
+  await setWidth(1400);
+
+  await itemEditor.click('.attached-draft .drawing-draft-resume');
+  await expectWidth(itemEditor, 129.87);
+  await itemEditor.click('main .back-link');
   await itemEditor.click('a[href$="/drawing/1/approved"]');
   await waitFor(async () => (await itemEditor.text('main h1'))?.includes('الرسم المعتمد'), 'approved drawing heading');
   assert.match(await itemEditor.text('.approved-drawing .drawing-dimension text'), /125 سم/);

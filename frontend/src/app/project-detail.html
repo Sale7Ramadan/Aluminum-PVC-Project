@@ -43,31 +43,18 @@
       @if (draftError()) { <p class="alert alert-error" role="alert">{{ draftError() }}</p> }
       @if (record.items.length || drafts.standalone.length) {
         <div class="table-scroll">
-          <table class="table workshop-table">
+          <table class="table workshop-table project-items-table">
             <thead><tr><th scope="col">القطعة</th><th scope="col">العدد</th><th scope="col">السعر الإجمالي</th><th scope="col">الإجراءات</th></tr></thead>
             <tbody>
               @for (item of record.items; track item.id) {
                 @let itemDrafts = drafts.byItem.get(item.id) ?? [];
-                <tr>
+                <tr class="project-item-row" [class.item-with-draft]="itemDrafts.length > 0">
                   <td>
                     <button class="row-link" (click)="editItem.set(item)">{{ item.itemName }}</button>
                     <small><bdi>{{ item.widthCm }} × {{ item.heightCm }}</bdi> سم</small>
-                    @for (draft of itemDrafts; track draft.source + draft.draftId) {
-                      <div class="attached-draft">
-                        <a class="btn btn-sm drawing-draft-resume" [routerLink]="['/projects', project.id, 'drawing', 'drafts', draft.draftId]"
-                          [queryParams]="{ source: draft.source }"
-                          [attr.aria-label]="'استئناف مسودة تعديل ' + item.itemName" [attr.aria-describedby]="'draft-date-' + draft.source + draft.draftId">
-                          <workshop-icon name="edit"/> استئناف التعديل
-                        </a>
-                        <small [id]="'draft-date-' + draft.source + draft.draftId">
-                          {{ draft.source === 'server' ? 'محفوظة على الخادم' : 'مسودة على هذا الجهاز' }} ·
-                          <bdi>{{ draft.updatedAt | date:'dd/MM/yyyy HH:mm:ss' }}</bdi>
-                        </small>
-                        <ng-container [ngTemplateOutlet]="draftActions" [ngTemplateOutletContext]="{ $implicit: draft }"/>
-                      </div>
-                    }
                   </td>
-                  <td>{{ item.quantity }}</td><td><bdi>{{ item.lineFinalPrice | currency:'USD' }}</bdi></td>
+                  <td><small class="compact-item-label" aria-hidden="true">العدد</small>{{ item.quantity }}</td>
+                  <td><small class="compact-item-label" aria-hidden="true">الإجمالي</small><bdi>{{ item.lineFinalPrice | currency:'USD' }}</bdi></td>
                   <td>
                     <div class="row-actions">
                       <a class="btn btn-ghost" [routerLink]="['/projects', project.id, 'drawing', item.id, 'approved']"
@@ -80,6 +67,30 @@
                     </div>
                   </td>
                 </tr>
+                @for (draft of itemDrafts; track draft.source + draft.draftId) {
+                  <tr class="attached-draft" [attr.aria-label]="'مسودة تعديل ' + item.itemName">
+                    <td colspan="4">
+                      <div class="attached-draft-strip">
+                        <div class="drawing-draft-name">
+                          <span class="drawing-draft-icon" aria-hidden="true"><workshop-icon name="edit"/></span>
+                          <div>
+                            <strong>مسودة تعديل</strong>
+                            <small class="attached-draft-meta" [id]="'draft-date-' + draft.source + draft.draftId">
+                              <span>{{ draft.source === 'server' ? 'محفوظة على الخادم' : 'محفوظة على هذا الجهاز' }}</span>
+                              <bdi>{{ draft.updatedAt | date:'dd/MM/yyyy HH:mm' }}</bdi>
+                            </small>
+                          </div>
+                        </div>
+                        <div class="row-actions attached-draft-actions">
+                          <a class="btn btn-sm drawing-draft-resume" [routerLink]="['/projects', project.id, 'drawing', 'drafts', draft.draftId]"
+                            [queryParams]="{ source: draft.source }" [attr.aria-label]="'استئناف مسودة تعديل ' + item.itemName"
+                            [attr.aria-describedby]="'draft-date-' + draft.source + draft.draftId">استئناف التعديل</a>
+                          <ng-container [ngTemplateOutlet]="draftActions" [ngTemplateOutletContext]="{ $implicit: draft }"/>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                }
               }
               @for (draft of drafts.standalone; track draft.source + draft.draftId) {
                 <tr class="drawing-draft-row">
