@@ -13,6 +13,9 @@ namespace Workshop.Business;
 /// <summary>Manages V2 drawing drafts independently of project items and pricing.</summary>
 public sealed partial class DrawingDraftService(IDrawingDraftRepository drafts, IWorkshopUnitOfWork work)
 {
+    /// <summary>Describes a drawing draft that could not be found in its project.</summary>
+    public const string DraftNotFoundMessage = "مسودة الرسم غير موجودة ضمن المشروع.";
+
     /// <summary>Lists all saved drafts in the project.</summary>
     public async Task<DrawingDraftSummaryResponse[]> ListAsync(long projectId, CancellationToken ct)
     {
@@ -24,10 +27,11 @@ public sealed partial class DrawingDraftService(IDrawingDraftRepository drafts, 
         return await drafts.ListAsync(projectId, ct);
     }
 
-    /// <summary>Reads one saved draft within the project.</summary>
-    public async Task<DrawingDraftResponse> ReadAsync(long projectId, string draftId, CancellationToken ct)
+    /// <summary>Reads one saved draft within the project, if present.</summary>
+    public async Task<DrawingDraftResponse?> ReadAsync(long projectId, string draftId, CancellationToken ct)
     {
-        return ToResponse(await FindAsync(projectId, draftId, ct));
+        var draft = await FindAsync(projectId, draftId, ct);
+        return draft is null ? null : ToResponse(draft);
     }
 
     /// <summary>Creates a new draft with an optional item from the same project.</summary>
@@ -67,7 +71,7 @@ public sealed partial class DrawingDraftService(IDrawingDraftRepository drafts, 
     public async Task<DrawingDraftResponse> UpdateAsync(
         long projectId, string draftId, DrawingDraftRequest request, CancellationToken ct)
     {
-        var draft = await FindAsync(projectId, draftId, ct);
+        var draft = await RequireDraftAsync(projectId, draftId, ct);
         CheckRevision(draft, request.Revision);
         draft.DesignJson = ValidateDesign(request.Design);
         draft.Revision++;
@@ -79,21 +83,26 @@ public sealed partial class DrawingDraftService(IDrawingDraftRepository drafts, 
     /// <summary>Removes a draft only if the client has the current revision.</summary>
     public async Task DeleteAsync(long projectId, string draftId, int? revision, CancellationToken ct)
     {
-        var draft = await FindAsync(projectId, draftId, ct);
+        var draft = await RequireDraftAsync(projectId, draftId, ct);
         CheckRevision(draft, revision);
         drafts.Remove(draft);
         await work.SaveAsync(ct);
     }
 
-    private async Task<DrawingDraft> FindAsync(long projectId, string draftId, CancellationToken ct)
+    private Task<DrawingDraft?> FindAsync(long projectId, string draftId, CancellationToken ct)
     {
         if (draftId.Length > 32 || !DraftIdPattern().IsMatch(draftId))
         {
-            throw new MissingResourceException("مسودة الرسم غير موجودة ضمن المشروع.");
+            return Task.FromResult<DrawingDraft?>(null);
         }
 
-        return await drafts.FindAsync(projectId, draftId, ct)
-            ?? throw new MissingResourceException("مسودة الرسم غير موجودة ضمن المشروع.");
+        return drafts.FindAsync(projectId, draftId, ct);
+    }
+
+    private async Task<DrawingDraft> RequireDraftAsync(long projectId, string draftId, CancellationToken ct)
+    {
+        return await FindAsync(projectId, draftId, ct)
+            ?? throw new MissingResourceException(DraftNotFoundMessage);
     }
 
     private static void CheckRevision(DrawingDraft draft, int? revision)

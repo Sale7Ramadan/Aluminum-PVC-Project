@@ -17,6 +17,7 @@ foreach (var (name, run) in checks)
 Console.WriteLine($"Passed {checks.Length} drawing contract checks.");
 await RepositoryInterfaceChecks.RunAsync();
 await PersistenceConflictChecks.RunAsync();
+await DrawingDraftReadChecks.RunAsync();
 
 static void ReadLegacyPrecision()
 {
