@@ -42,6 +42,7 @@ interface PointerDrag {
     '(window:blur)': 'cancelActiveDrag()',
     '[class.preview-only]': 'previewOnly()',
     '[class.compact-preview]': 'compactPreview()',
+    '[class.workspace-view]': 'workspaceView()',
     '[attr.inert]': "previewOnly() ? '' : null",
   },
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -72,6 +73,78 @@ interface PointerDrag {
         grid-template-areas: "board" "properties" "dimensions";
       }
       :host(.with-properties) :is(.drawing-board, .dimensions) { border: 1px solid var(--rule); border-radius: .85rem; }
+    }
+    :host(.workspace-view) {
+      column-gap: 0;
+      align-items: stretch;
+      grid-template-columns: minmax(0, 1fr) clamp(13rem, 17vw, 16rem);
+    }
+    :host(.workspace-view) :is(.drawing-board, .dimensions) {
+      border: 0;
+      border-radius: 0;
+      min-inline-size: 0;
+    }
+    :host(.workspace-view) .drawing-board {
+      display: flex;
+      flex-direction: column;
+      background: #edf3f8;
+    }
+    :host(.workspace-view) .drawing-canvas {
+      flex: 1;
+      display: grid;
+      align-items: center;
+      min-inline-size: 0;
+      min-block-size: clamp(22rem, 33vw, 30rem);
+      background-image: linear-gradient(#96aebd26 1px, transparent 1px),
+        linear-gradient(90deg, #96aebd26 1px, transparent 1px);
+      background-size: 1.4rem 1.4rem;
+    }
+    :host(.workspace-view) .drawing-viewport { inline-size: 100%; }
+    :host(.workspace-view) .drawing-inspector {
+      min-inline-size: 0;
+      padding: 0.9rem;
+      border-inline-start: 1px solid var(--rule);
+      background: var(--color-base-100);
+    }
+    :host(.workspace-view) .dimensions {
+      border-block-start: 1px solid var(--rule);
+      border-block-end: 1px solid var(--rule);
+    }
+    :host(.workspace-view) .viewport-toolbar {
+      justify-content: space-between;
+      flex-direction: row-reverse;
+      border: 0;
+      background: #162e43;
+      color: #f1f6fb;
+    }
+    :host(.workspace-view) .viewport-toolbar .btn {
+      border-color: #465e74;
+      background: #203d54;
+      color: #f1f6fb;
+    }
+    :host(.workspace-view) .viewport-toolbar .btn:enabled:hover { background: #34546c; }
+    :host(.workspace-view) .viewport-toolbar .btn:disabled { color: #a1b2c1; }
+    :host(.workspace-view) .viewport-toolbar .btn:focus-visible { outline-color: #a9d5f1; }
+    :host(.workspace-view) :is(.zoom-level, .measurement-hint) { color: #e1edf5; }
+    @media (max-width: 1050px) {
+      :host(.workspace-view) {
+        grid-template-columns: minmax(0, 1fr);
+        row-gap: 0;
+        grid-template-areas: "board" "properties" "dimensions";
+      }
+      :host(.workspace-view:not(.properties-open)) .drawing-inspector { display: none; }
+      :host(.workspace-view) .drawing-inspector {
+        border-inline-start: 0;
+        border-block-start: 1px solid var(--rule);
+      }
+      :host(.workspace-view) .drawing-canvas { min-block-size: 0; }
+    }
+    @media (max-width: 520px) {
+      :host(.workspace-view) .viewport-toolbar {
+        justify-content: flex-start;
+        flex-direction: row;
+      }
+      :host(.workspace-view) .viewport-controls .btn { min-block-size: 2.75rem; }
     }
     .drawing-selection { pointer-events: none; }
     .assembly-drop-highlight { pointer-events: none; fill: #07845712; stroke: #148858; stroke-width: 1; }
@@ -174,6 +247,7 @@ export class DrawingSvg {
   readonly geometry = input.required<LayoutGeometry>();
   readonly previewOnly = input(false);
   readonly compactPreview = input(false);
+  readonly workspaceView = input(false);
   readonly assemblyDropTargets = input<ReadonlySet<Id> | null>(null);
   readonly assemblyDropTarget = input<Id | null>(null);
   readonly libraryDragActive = input(false);
@@ -213,6 +287,8 @@ export class DrawingSvg {
   });
   protected readonly panMode = signal(false);
   protected readonly viewMoving = signal(false);
+  readonly panning = this.panMode.asReadonly();
+  readonly viewControlsLocked = computed(() => this.dragging() || this.viewMoving());
   protected readonly zoomPercent = computed(() => Math.round(this.view().zoom * 100));
   protected readonly maxZoom = MAX_VIEWPORT_ZOOM;
   protected readonly dividerGrip = computed(() => {
@@ -348,9 +424,9 @@ export class DrawingSvg {
     this.panMode.set(false);
   }
 
-  protected togglePan(): void {
-    if (this.gesture || this.viewGestures.active) return;
-    this.panMode.update(active => !active);
+  setPanMode(active: boolean): void {
+    if (this.gesture || this.viewGestures.active || this.panMode() === active) return;
+    this.panMode.set(active);
     this.clearHover();
   }
 

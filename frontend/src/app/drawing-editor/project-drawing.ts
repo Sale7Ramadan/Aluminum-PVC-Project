@@ -148,67 +148,72 @@ async function openProjectDrawing(
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(window:beforeunload)': 'warnBeforeUnload($event)' },
   template: `
-    <main class="workspace">
+    <main class="workspace drawing-page">
       @let drawing = state();
       @if (drawing.kind === 'ready') {
         @let draft = drawing.draft;
         @let status = draft.status();
-        <a class="back-link" [routerLink]="['/projects', draft.projectId]">
-          <workshop-icon class="back-arrow" name="arrow"/> رجوع للمشروع
-        </a>
-        <header class="page-heading">
-          <div>
+        <header class="editor-header">
+          <div class="editor-summary">
             <h1>{{ drawing.itemName ? 'مسودة تعديل رسم ' + drawing.itemName : draft.itemId !== null ? 'مسودة تعديل قطعة' : 'مسودة تصميم جديد' }}</h1>
             <p>{{ drawing.projectTitle ?? ('المشروع رقم ' + draft.projectId) }} · المشاهدة من الداخل</p>
           </div>
-          <button class="btn btn-primary save-draft" type="button" [disabled]="!canSaveDraft(draft)" (click)="saveDraft(draft)">
-            {{ draft.savingOnServer() ? 'جارٍ حفظ المسودة…' : 'حفظ المسودة' }}
-          </button>
+          <div class="editor-actions">
+            <a class="btn back-link" [routerLink]="['/projects', draft.projectId]">
+              <workshop-icon class="back-arrow" name="arrow"/> رجوع للمشروع
+            </a>
+            <button class="btn btn-primary save-draft" type="button" [disabled]="!canSaveDraft(draft)" (click)="saveDraft(draft)">
+              {{ draft.savingOnServer() ? 'جارٍ حفظ المسودة…' : 'حفظ المسودة' }}
+            </button>
+          </div>
+          <div class="draft-notice editor-status" [class.server-saved]="draft.serverDesign() === draft.latest() && !draft.serverError()"
+            [class.draft-warning]="!!draft.serverError() || status === 'failed' || status === 'conflict' || status === 'unavailable'">
+            <p role="status">
+              @if (draft.savingOnServer()) { جارٍ حفظ المسودة على الخادم… }
+              @else if (draft.serverError()) { {{ draft.serverError() }} }
+              @else if (draft.serverDesign() === draft.latest()) { المسودة محفوظة على الخادم. }
+              @else {
+                @switch (status) {
+                  @case ('empty') { التعديلات بتنحفظ تلقائياً كمسودة على هالمتصفّح. }
+                  @case ('saving') { جارٍ حفظ المسودة على هالمتصفّح… }
+                  @case ('saved') {
+                    @if (draft.copyId) { انحفظت نسخة مستقلة على هالمتصفّح. }
+                    @else { المسودة محفوظة على هالمتصفّح. اضغط «حفظ المسودة» لتفتحها من جهاز آخر. }
+                  }
+                  @case ('unavailable') { تعذّر تحميل المسودة من هالمتصفّح. }
+                  @case ('failed') { تعذّر حفظ التعديلات على هالمتصفّح. جرّب تحفظ مرة ثانية قبل ما تطلع. }
+                  @case ('conflict') { تغيّرت المسودة بتبويب ثاني. احفظ شغلك بنسخة مستقلة لتحافظ على النسختين. }
+                }
+              }
+            </p>
+            @if (draft.serverConflict() && !draft.savingOnServer()) {
+              <button type="button" class="btn btn-sm" (click)="openLatest(draft)">فتح النسخة الأحدث</button>
+            }
+            @if (status === 'failed' || (draft.serverError() && !draft.serverConflict())) {
+              <button type="button" class="btn btn-sm" (click)="saveDraft(draft)">إعادة محاولة الحفظ</button>
+            }
+            @if ((status === 'conflict' || draft.serverConflict()) && !draft.savingOnServer()) {
+              <button type="button" class="btn btn-sm" (click)="saveCopy(draft)">حفظ نسخة مستقلة</button>
+            }
+            @if (status === 'saved' && draft.copyId) {
+              <a class="btn btn-sm" [routerLink]="['/projects', draft.projectId, 'drawing', 'drafts', draft.copyId]">فتح النسخة</a>
+            }
+          </div>
         </header>
         @if (drawing.itemName) {
-          <p class="draft-identity">هالتعديلات تخص المسودة. الرسم المعتمد وسعر القطعة بيضلّوا محفوظين بالمشروع.</p>
+          <p class="draft-identity">الرسم المعتمد وسعر القطعة محفوظان بالمشروع. تعديلاتك تُحفظ بالمسودة.</p>
         }
-        <div class="draft-notice" [class.draft-warning]="status === 'failed' || status === 'conflict' || status === 'unavailable'">
-          <p role="status">
-            @if (draft.savingOnServer()) { جارٍ حفظ المسودة على الخادم… }
-            @else if (draft.serverError()) { {{ draft.serverError() }} }
-            @else if (draft.serverDesign() === draft.latest()) { المسودة محفوظة على الخادم. }
-            @else {
-            @switch (status) {
-              @case ('empty') { التعديلات بتنحفظ تلقائياً كمسودة على هالمتصفّح. }
-              @case ('saving') { جارٍ حفظ المسودة على هالمتصفّح… }
-              @case ('saved') {
-                @if (draft.copyId) { انحفظت نسخة مستقلة على هالمتصفّح. }
-                @else { المسودة محفوظة على هالمتصفّح. اضغط «حفظ المسودة» لتفتحها من جهاز آخر. }
-              }
-              @case ('unavailable') { تعذّر تحميل المسودة من هالمتصفّح. }
-              @case ('failed') { تعذّر حفظ التعديلات على هالمتصفّح. جرّب تحفظ مرة ثانية قبل ما تطلع. }
-              @case ('conflict') { تغيّرت المسودة بتبويب ثاني. احفظ شغلك بنسخة مستقلة لتحافظ على النسختين. }
-            }
-            }
-          </p>
-          @if (draft.serverConflict() && !draft.savingOnServer()) {
-            <button type="button" class="btn btn-sm" (click)="openLatest(draft)">فتح النسخة الأحدث</button>
-          }
-          @if (status === 'failed' || (draft.serverError() && !draft.serverConflict())) {
-            <button type="button" class="btn btn-sm" (click)="saveDraft(draft)">إعادة محاولة الحفظ</button>
-          }
-          @if ((status === 'conflict' || draft.serverConflict()) && !draft.savingOnServer()) {
-            <button type="button" class="btn btn-sm" (click)="saveCopy(draft)">حفظ نسخة مستقلة</button>
-          }
-          @if (status === 'saved' && draft.copyId) {
-            <a class="btn btn-sm" [routerLink]="['/projects', draft.projectId, 'drawing', 'drafts', draft.copyId]">فتح النسخة</a>
-          }
-        </div>
         <workshop-drawing-workspace [initialLayout]="drawing.layout"/>
       } @else if (drawing.kind === 'approved') {
-        <a class="back-link" [routerLink]="['/projects', drawing.projectId]">
-          <workshop-icon class="back-arrow" name="arrow"/> رجوع للمشروع
-        </a>
-        <header class="page-heading">
-          <div>
+        <header class="editor-header">
+          <div class="editor-summary">
             <h1>الرسم المعتمد · {{ drawing.item.itemName }}</h1>
             <p>{{ drawing.projectTitle }} · المشاهدة من الداخل</p>
+          </div>
+          <div class="editor-actions">
+            <a class="btn back-link" [routerLink]="['/projects', drawing.projectId]">
+              <workshop-icon class="back-arrow" name="arrow"/> رجوع للمشروع
+            </a>
           </div>
         </header>
         <p class="draft-notice">هالرسم هو النسخة المحفوظة للقطعة بالمشروع. القياسات <bdi>{{ drawing.item.widthCm }} × {{ drawing.item.heightCm }}</bdi> سم.</p>
@@ -256,6 +261,70 @@ async function openProjectDrawing(
     }
   `,
   styles: `
+    .drawing-page {
+      max-inline-size: 100rem;
+      padding: clamp(0.75rem, 2.25vw, 2rem);
+    }
+    .editor-header {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 19rem) auto;
+      grid-template-areas: "summary status actions";
+      align-items: center;
+      gap: 0.6rem 1.1rem;
+      padding: 0.9rem 1rem;
+      margin-block-end: 0.65rem;
+      border-radius: 0.8rem;
+      background: #162e43;
+      color: #f7faff;
+    }
+    .editor-summary { grid-area: summary; min-inline-size: 0; overflow-wrap: anywhere; }
+    .editor-summary h1 { margin: 0; font-size: clamp(1rem, 1.65vw, 1.4rem); font-weight: 800; line-height: 1.45; }
+    .editor-summary p { margin: 0.16rem 0 0; color: #d1e0ec; font-size: 0.82rem; }
+    .editor-actions { grid-area: actions; display: flex; flex-wrap: wrap; gap: 0.45rem; }
+    .editor-actions .btn { margin: 0; min-block-size: 2.65rem; padding-inline: 0.65rem; white-space: nowrap; }
+    .editor-actions .back-link { border-color: #4a6175; background: #243f56; color: #f7faff; }
+    .editor-actions .back-link:hover { background: #34546c; }
+    .editor-actions .save-draft { border-color: #14795d; background: #0d7256; color: white; }
+    .editor-actions .save-draft:enabled:hover { background: #106048; }
+    .editor-actions .save-draft:disabled { border-color: #4a6175; background: #243f56; color: #a9bbc9; }
+    .editor-header :is(.btn, a):focus-visible { outline-color: #a9d5f1; }
+    .editor-header .editor-status {
+      grid-area: status;
+      min-inline-size: 0;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: #e1edf5;
+      font-size: 0.8rem;
+      line-height: 1.45;
+    }
+    .editor-status p { display: flex; align-items: baseline; gap: 0.45rem; }
+    .editor-status p::before {
+      content: '';
+      flex: 0 0 0.45rem;
+      block-size: 0.45rem;
+      border-radius: 50%;
+      background: #92a9be;
+    }
+    .editor-status.server-saved p::before { background: #78d3a6; }
+    .editor-header .editor-status.draft-warning { color: #ffe0a5; }
+    .editor-status.draft-warning p::before { background: #ffc46f; }
+    .editor-status .btn { min-block-size: 2.35rem; border-color: #4a6175; background: #243f56; color: #f7faff; }
+    .editor-status .btn:hover { background: #34546c; }
+    @media (max-width: 850px) {
+      .editor-header {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas: "summary actions" "status status";
+      }
+    }
+    @media (max-width: 520px) {
+      .editor-header {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "summary" "actions" "status";
+      }
+      .editor-actions .btn { min-block-size: 2.75rem; }
+    }
     .draft-notice {
       display: flex;
       flex-wrap: wrap;
@@ -269,7 +338,7 @@ async function openProjectDrawing(
       color: #20495d;
     }
     .draft-notice p { margin: 0; }
-    .draft-identity { margin-block: -0.35rem 0.75rem; color: var(--muted); }
+    .draft-identity { margin-block: 0.5rem 0.75rem; color: var(--muted); font-size: 0.85rem; }
     .save-draft { flex-shrink: 0; }
     .approved-drawing { display: block; }
     .draft-warning {

@@ -1,0 +1,232 @@
+/*
+الهدف: تنسيق مساحة رسم بثلاث لوحات قابلة للتكيّف مع الشاشات الضيقة.
+Purpose: Style the three-pane drawing workspace and its compact layout.
+*/
+:host {
+  display: block;
+  min-inline-size: 0;
+}
+
+.drawing-workbench {
+  border: 1px solid var(--rule);
+  border-radius: 0.8rem;
+  background: var(--color-base-100);
+}
+
+.drawing-command-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.85rem;
+  padding: 0.5rem 0.75rem;
+  border-block-end: 1px solid var(--rule);
+}
+
+.drawing-history,
+.drawing-transforms,
+.compact-panels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.drawing-history {
+  padding-inline-end: 0.85rem;
+  border-inline-end: 1px solid var(--rule);
+}
+
+.drawing-command-bar .btn {
+  min-block-size: 2.25rem;
+  background: var(--color-base-200);
+  border-color: var(--rule);
+  color: var(--color-base-content);
+}
+
+.drawing-command-bar .btn:enabled:hover {
+  border-color: #96acc1;
+  background: #e7edf5;
+}
+
+.compact-panels {
+  display: none;
+}
+
+.drawing-feedback {
+  padding: 0.45rem 0.85rem;
+  border-block-end: 1px solid #d5e7e9;
+  background: #edf7f6;
+  color: #24565d;
+  font-size: 0.85rem;
+  font-weight: 650;
+  line-height: 1.5;
+}
+
+.drawing-feedback:not(.feedback-present) {
+  padding: 0;
+  border: 0;
+}
+
+.drawing-feedback.feedback-error {
+  border-color: #f0d2cd;
+  background: #fff3f0;
+  color: #a12f25;
+}
+
+.assembly-drag-label {
+  position: fixed;
+  z-index: 3;
+  pointer-events: none;
+  transform: translate(-50%, 1rem);
+  border-radius: 0.35rem;
+  padding: 0.28rem 0.6rem;
+  color: white;
+  background: #174960;
+}
+
+.drawing-layout {
+  display: grid;
+  grid-template-columns: clamp(11rem, 15vw, 14rem) minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.drawing-tools {
+  min-inline-size: 0;
+  padding: 0.85rem;
+  border-inline-end: 1px solid var(--rule);
+  border-end-start-radius: 0.8rem;
+  background: var(--color-base-100);
+}
+
+.tool-group {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.tool-group + .tool-group {
+  margin-block-start: 1rem;
+  padding-block-start: 0.85rem;
+  border-block-start: 1px solid var(--rule);
+}
+
+.tool-group h2 {
+  font-size: 0.86rem;
+  font-weight: 750;
+  margin: 0 0 0.15rem;
+}
+
+.tool-button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 0.45rem;
+  min-block-size: 2.65rem;
+  white-space: normal;
+  padding: 0.4rem 0.55rem;
+  background: var(--color-base-200);
+  border-color: var(--rule);
+  color: var(--color-base-content);
+  font-size: 0.81rem;
+  text-align: start;
+}
+
+.tool-button :is(workshop-icon, .tool-glyph) {
+  color: #31597d;
+}
+
+.tool-glyph {
+  inline-size: 1.25em;
+  flex-shrink: 0;
+  text-align: center;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.tool-button:enabled:hover,
+.tool-button[aria-pressed="true"],
+.tool-button[aria-expanded="true"] {
+  border-color: #9ab6d2;
+  background: #e6eff9;
+  color: #1d4e78;
+}
+
+#drawing-assembly-library {
+  min-inline-size: 0;
+}
+
+@media (max-width: 1050px) {
+  .drawing-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .compact-panels {
+    display: flex;
+    margin-inline-start: auto;
+  }
+
+  .compact-panels [aria-expanded="true"] {
+    border-color: #93abc2;
+    background: #e6eff9;
+  }
+
+  .drawing-tools:not(.panel-open) {
+    display: none;
+  }
+
+  .drawing-tools {
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .tool-group {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr));
+  }
+
+  .tool-group h2,
+  #drawing-assembly-library {
+    grid-column: 1 / -1;
+  }
+
+  #drawing-assembly-library {
+    grid-row: 3;
+  }
+}
+
+@media (max-width: 520px) {
+  .drawing-command-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    gap: 0.4rem;
+  }
+
+  .drawing-history,
+  .drawing-transforms {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.25rem;
+  }
+
+  .drawing-history {
+    padding-inline-end: 0.4rem;
+  }
+
+  .compact-panels {
+    grid-column: 1 / -1;
+    margin-inline-start: 0;
+  }
+
+  .compact-panels .btn {
+    flex: 1;
+  }
+
+  .drawing-command-bar .btn {
+    min-block-size: 2.75rem;
+    min-inline-size: 0;
+    padding-inline: 0.3rem;
+    white-space: normal;
+    font-size: 0.79rem;
+    line-height: 1.35;
+  }
+
+  .tool-button {
+    min-block-size: 2.75rem;
+  }
+}

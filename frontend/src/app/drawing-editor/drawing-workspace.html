@@ -1,0 +1,147 @@
+<!--
+الهدف: توزيع أدوات الرسم والخصائص حول لوحة العمل مع الحفاظ على عارض SVG المشترك.
+Purpose: Arrange tools and properties around the shared SVG drawing surface.
+-->
+<section class="drawing-workbench" aria-label="محرّر الرسم">
+  @let layout = drawing();
+  <div class="drawing-command-bar" data-drawing-edit>
+    <div class="drawing-history" role="group" aria-label="تاريخ التعديلات">
+      <button type="button" class="btn btn-sm" [disabled]="!historyAvailability().undo"
+        aria-keyshortcuts="Control+Z Meta+Z" (click)="changeHistory('undo')">تراجع</button>
+      <button type="button" class="btn btn-sm" [disabled]="!historyAvailability().redo"
+        aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y Meta+Y" (click)="changeHistory('redo')">إعادة</button>
+    </div>
+    <div class="drawing-transforms" role="group" aria-label="تحويل الرسم">
+      <button #copyButton type="button" class="btn btn-sm" [disabled]="!canCopy() || editingBlocked()"
+        [attr.title]="canCopy() ? null : 'قسّم المخطّط لخانتين حتى تقدر تنسخ بينهن'" (click)="openTransform('copy')">نسخ قسم</button>
+      <button #mirrorButton type="button" class="btn btn-sm" [disabled]="editingBlocked()"
+        (click)="openTransform('mirror')">عكس المخطّط</button>
+    </div>
+    <div class="compact-panels" role="group" aria-label="لوحات المحرّر">
+      <button type="button" class="btn btn-sm btn-outline" aria-controls="drawing-tools-panel"
+        [attr.aria-expanded]="toolsOpen()" [disabled]="!!libraryDrag()" (click)="toolsOpen.set(!toolsOpen())">أدوات الرسم</button>
+      <button type="button" class="btn btn-sm btn-outline" aria-controls="drawing-workspace-inspector"
+        [attr.aria-expanded]="propertiesOpen()" (click)="propertiesOpen.set(!propertiesOpen())">الخصائص</button>
+    </div>
+  </div>
+  <div class="drawing-feedback" role="status" [class.feedback-present]="!!libraryDrag() || !!feedback()?.text || !!snapGuide()"
+    [class.feedback-error]="!libraryDrag() && feedback()?.kind === 'error'">
+    @if (libraryDrag(); as drag) {
+      <span>
+        {{ drag.item.kind === 'divider' ? 'أفلت القاطع عند القياس المطلوب.' : 'أفلت داخل خانة مميّزة.' }}
+        استخدم + و− للتكبير والأسهم لإزاحة الرسم.
+      </span>
+      <span class="assembly-drag-label" aria-hidden="true" [style.left.px]="drag.point.clientX"
+        [style.top.px]="drag.point.clientY">
+        {{ drag.item.preset.name }}
+        @if (dividerPreview(); as preview) {
+          · <bdi dir="ltr" data-divider-placement-measure>{{ format(preview.atTicks) }} سم</bdi>
+          {{ preview.axis === 'x' ? 'من يسار الإطار' : 'من أعلى الإطار' }}
+        }
+      </span>
+    } @else {
+      {{ feedback()?.text ?? (snapGuide() ? 'التقاط محاذاة مؤقت.' : '') }}
+    }
+  </div>
+  @if (activeTool() === 'split') {
+    @if (splitTarget(); as target) {
+      <workshop-drawing-split-controls data-drawing-edit [design]="layout.design" [target]="target"
+        [initialDivider]="partialDivider()" (confirmed)="confirmSplit($event)" (cancelled)="closeTool()"/>
+    }
+  }
+  @if (activeTool() === 'fullSpan') {
+    <workshop-drawing-full-span-controls data-drawing-edit [design]="layout.design" [geometry]="layout.geometry"
+      [initialScope]="splitTarget()?.id" [initialPlacement]="fullDivider()" (confirmed)="confirmFullSpan($event)" (cancelled)="closeTool()"/>
+  }
+  @if (activeTool() === 'alignment') {
+    @if (selection(); as target) {
+      <workshop-drawing-alignment-controls data-drawing-edit [design]="layout.design" [geometry]="layout.geometry"
+        [dividerId]="target.id" (confirmed)="confirmAlignment($event)" (cancelled)="closeTool()"/>
+    }
+  }
+  @if (activeTool() === 'removal') {
+    @if (selection(); as target) {
+      <workshop-drawing-divider-removal-controls data-drawing-edit [design]="layout.design" [geometry]="layout.geometry"
+        [dividerId]="target.id" (confirmed)="confirmRemoval($event)" (cancelled)="closeTool()"/>
+    }
+  }
+  @if (activeTool() === 'assembly') {
+    @if (splitTarget(); as target) {
+      <workshop-drawing-assembly-controls data-drawing-edit [design]="layout.design" [geometry]="layout.geometry"
+        [target]="target" [preset]="assemblyPreset()" (confirmed)="confirmAssembly($event)" (cancelled)="closeTool()"/>
+    }
+  }
+  @let tool = activeTool();
+  @if (tool === 'copy' || tool === 'mirror') {
+    <workshop-drawing-transform-controls data-drawing-edit [operation]="tool" [design]="layout.design"
+      [geometry]="layout.geometry" [initialSource]="copySource()"
+      (confirmed)="confirmTransform($event)" (cancelled)="closeTool()"/>
+  }
+  @if (tool === 'template') {
+    <workshop-drawing-template-controls data-drawing-edit [design]="layout.design"
+      (confirmed)="confirmTemplate($event)" (cancelled)="closeTool()"/>
+  }
+  @if (tool === 'dimension') {
+    @if (measurementRequest(); as request) {
+      <workshop-modal title="تعديل القياس من الرسم" data-drawing-edit (closed)="closeTool()">
+        <workshop-drawing-properties #measurementEditor [design]="layout.design" [geometry]="layout.geometry" [selection]="selection()"
+          [measurementFields]="request.fields" [editingBlocked]="editingBlocked()" [dimensionFeedback]="dimensionFeedback()"
+          (selectionChange)="changeSelection($event)" (dimensionChange)="editDimension($event)"/>
+        <div class="modal-action">
+          <button class="btn" type="button" [disabled]="editingBlocked()" (click)="finishMeasurement(measurementEditor)">تم</button>
+        </div>
+      </workshop-modal>
+    }
+  }
+  <div class="drawing-layout">
+    <aside id="drawing-tools-panel" class="drawing-tools" [class.panel-open]="toolsOpen()" aria-label="أدوات الرسم" data-drawing-edit>
+      <div class="tool-group" role="group" aria-labelledby="drawing-tools-heading">
+        <h2 id="drawing-tools-heading">أدوات الرسم</h2>
+        <button type="button" class="btn tool-button" data-drawing-select-mode
+          [attr.aria-pressed]="!viewer.panning() && !pendingItem()" [disabled]="viewer.viewControlsLocked()"
+          (click)="activateSelection(viewer)">
+          <span class="tool-glyph" aria-hidden="true">↖</span> تحديد العناصر
+        </button>
+        <button #splitButton type="button" class="btn tool-button" [disabled]="!splitTarget() || editingBlocked()"
+          (click)="openSplit()"><workshop-icon name="window"/> تقسيم الخانة</button>
+        <button #fullSpanButton type="button" class="btn tool-button" [disabled]="editingBlocked()"
+          (click)="openFullSpan()"><workshop-icon name="plus"/> قاطع كامل المدى</button>
+        <button type="button" class="btn tool-button" data-viewport-pan
+          [attr.aria-pressed]="viewer.panning()" [disabled]="viewer.viewControlsLocked()"
+          (click)="viewer.setPanMode(!viewer.panning())">
+          <span class="tool-glyph" aria-hidden="true">↔</span> إزاحة الرسم
+        </button>
+      </div>
+      <div class="tool-group" role="group" aria-labelledby="drawing-library-tools-heading">
+        <h2 id="drawing-library-tools-heading">المكتبة والقوالب</h2>
+        <button #libraryButton type="button" class="btn tool-button" aria-controls="drawing-assembly-library"
+          [attr.aria-expanded]="libraryOpen()" [disabled]="editingBlocked()" (click)="toggleLibrary()">
+          <workshop-icon name="materials"/> مكتبة القطع
+        </button>
+        <div id="drawing-assembly-library" [hidden]="!libraryOpen()" data-drawing-edit>
+          @if (libraryOpen()) {
+            <workshop-drawing-assembly-library [presets]="assemblyPresets" [selected]="pendingItem()"
+              [disabled]="editingBlocked()" [canPlaceInSelection]="!!splitTarget()"
+              (chosen)="chooseLibraryItem($event)" (placeInSelection)="placePendingItem()"
+              (dragAction)="updateLibraryDrag($event)"/>
+          }
+        </div>
+        <button #templatesButton type="button" class="btn tool-button" aria-haspopup="dialog" data-drawing-templates
+          [disabled]="editingBlocked()" (click)="openTemplates()"><workshop-icon name="projects"/> قوالب البداية</button>
+      </div>
+    </aside>
+    <workshop-drawing-svg #viewer class="with-properties" [workspaceView]="true" [class.properties-open]="propertiesOpen()" [geometry]="layout.geometry" [openings]="layout.openings"
+      [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="selectDrawingTarget($event)" (dragAction)="updateDrag($event)"
+      [assemblyDropTargets]="assemblyDropTargets()" [assemblyDropTarget]="assemblyDropTarget()"
+      [libraryDragActive]="!!libraryDrag()" [dividerPlacementArmed]="pendingItem()?.kind === 'divider'"
+      [dividerPlacement]="dividerPreview()" (dividerPlacementPicked)="placePickedDivider($event)"
+      (measurementRequested)="openMeasurement($event)">
+      <workshop-drawing-properties drawingProperties [design]="layout.design" [geometry]="layout.geometry"
+        [selection]="selection()" [editingBlocked]="editingBlocked()" [dimensionFeedback]="dimensionFeedback()"
+        [spanLockFeedback]="spanLockFeedback()" (spanLockChange)="editSpanLock($event)"
+        (selectionChange)="selectDrawingTarget($event)" (dimensionChange)="editDimension($event)"
+        (alignmentRequested)="openAlignment($event)" (removalRequested)="openRemoval($event)"
+        (assemblyRequested)="openAssembly($event)"/>
+    </workshop-drawing-svg>
+  </div>
+</section>

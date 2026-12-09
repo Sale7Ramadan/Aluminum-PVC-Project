@@ -5,6 +5,7 @@ import {
   afterNextRender, afterRenderEffect, ChangeDetectionStrategy, Component, computed, ElementRef, inject, Injector, input, linkedSignal, signal, viewChild,
 } from '@angular/core';
 import type { OnChanges, SimpleChanges } from '@angular/core';
+import { Icon } from '../icon';
 import { Modal } from '../modal';
 import { deriveLayout } from '../../drawing-engine/geometry/derive-layout';
 import type { LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
@@ -56,7 +57,7 @@ type DrawingTool = 'split' | 'fullSpan' | 'alignment' | 'removal' | 'assembly' |
   imports: [
     DrawingSvg, DrawingProperties, DrawingSplitControls, DrawingFullSpanControls,
     DrawingAlignmentControls, DrawingDividerRemovalControls, DrawingAssemblyControls, DrawingTransformControls,
-    DrawingTemplateControls, DrawingAssemblyLibrary, Modal,
+    DrawingTemplateControls, DrawingAssemblyLibrary, Icon, Modal,
   ],
   host: {
     '(document:click)': 'clearOutside($event)',
@@ -65,132 +66,8 @@ type DrawingTool = 'split' | 'fullSpan' | 'alignment' | 'removal' | 'assembly' |
     '(window:scroll)': 'refreshLibraryPreview()',
   },
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `
-    <div class="drawing-actions" role="group" aria-label="أدوات المخطّط" data-drawing-edit>
-      <button #splitButton type="button" class="btn btn-sm btn-primary" [disabled]="!splitTarget() || editingBlocked()"
-        (click)="openSplit()">تقسيم الخانة</button>
-      <button #fullSpanButton type="button" class="btn btn-sm btn-outline" [disabled]="editingBlocked()"
-        (click)="openFullSpan()">قاطع كامل المدى</button>
-      <button type="button" class="btn btn-sm" [disabled]="!historyAvailability().undo"
-        aria-keyshortcuts="Control+Z Meta+Z" (click)="changeHistory('undo')">تراجع</button>
-      <button type="button" class="btn btn-sm" [disabled]="!historyAvailability().redo"
-        aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y Meta+Y" (click)="changeHistory('redo')">إعادة</button>
-      <button #copyButton type="button" class="btn btn-sm btn-outline" [disabled]="!canCopy() || editingBlocked()"
-        [attr.title]="canCopy() ? null : 'قسّم المخطّط لخانتين حتى تقدر تنسخ بينهن'" (click)="openTransform('copy')">نسخ قسم</button>
-      <button #mirrorButton type="button" class="btn btn-sm btn-outline" [disabled]="editingBlocked()"
-        (click)="openTransform('mirror')">عكس المخطّط</button>
-      <button #templatesButton type="button" class="btn btn-sm btn-outline" aria-haspopup="dialog" data-drawing-templates
-        [disabled]="editingBlocked()" (click)="openTemplates()">قوالب البداية</button>
-      <button #libraryButton type="button" class="btn btn-sm btn-outline" aria-controls="drawing-assembly-library"
-        [attr.aria-expanded]="libraryOpen()" [disabled]="editingBlocked()" (click)="toggleLibrary()">مكتبة القطع</button>
-    </div>
-    <div class="drawing-feedback" role="status" [class.feedback-error]="!libraryDrag() && feedback()?.kind === 'error'">
-      @if (libraryDrag(); as drag) {
-        <span>
-          {{ drag.item.kind === 'divider' ? 'أفلت القاطع عند القياس المطلوب.' : 'أفلت داخل خانة مميّزة.' }}
-          استخدم + و− للتكبير والأسهم لإزاحة الرسم.
-        </span>
-        <span class="assembly-drag-label" aria-hidden="true" [style.left.px]="drag.point.clientX"
-          [style.top.px]="drag.point.clientY">
-          {{ drag.item.preset.name }}
-          @if (dividerPreview(); as preview) {
-            · <bdi dir="ltr" data-divider-placement-measure>{{ format(preview.atTicks) }} سم</bdi>
-            {{ preview.axis === 'x' ? 'من يسار الإطار' : 'من أعلى الإطار' }}
-          }
-        </span>
-      } @else {
-        {{ feedback()?.text ?? (snapGuide() ? 'التقاط محاذاة مؤقت.' : '') }}
-      }
-    </div>
-    @let layout = drawing();
-    @if (activeTool() === 'split') {
-      @if (splitTarget(); as target) {
-        <workshop-drawing-split-controls data-drawing-edit [design]="layout.design" [target]="target"
-          [initialDivider]="partialDivider()" (confirmed)="confirmSplit($event)" (cancelled)="closeTool()"/>
-      }
-    }
-    @if (activeTool() === 'fullSpan') {
-      <workshop-drawing-full-span-controls data-drawing-edit [design]="layout.design" [geometry]="layout.geometry"
-        [initialScope]="splitTarget()?.id" [initialPlacement]="fullDivider()" (confirmed)="confirmFullSpan($event)" (cancelled)="closeTool()"/>
-    }
-    @if (activeTool() === 'alignment') {
-      @if (selection(); as target) {
-        <workshop-drawing-alignment-controls data-drawing-edit [design]="layout.design" [geometry]="layout.geometry"
-          [dividerId]="target.id" (confirmed)="confirmAlignment($event)" (cancelled)="closeTool()"/>
-      }
-    }
-    @if (activeTool() === 'removal') {
-      @if (selection(); as target) {
-        <workshop-drawing-divider-removal-controls data-drawing-edit [design]="layout.design" [geometry]="layout.geometry"
-          [dividerId]="target.id" (confirmed)="confirmRemoval($event)" (cancelled)="closeTool()"/>
-      }
-    }
-    @if (activeTool() === 'assembly') {
-      @if (splitTarget(); as target) {
-        <workshop-drawing-assembly-controls data-drawing-edit [design]="layout.design" [geometry]="layout.geometry"
-          [target]="target" [preset]="assemblyPreset()" (confirmed)="confirmAssembly($event)" (cancelled)="closeTool()"/>
-      }
-    }
-    @let tool = activeTool();
-    @if (tool === 'copy' || tool === 'mirror') {
-      <workshop-drawing-transform-controls data-drawing-edit [operation]="tool" [design]="layout.design"
-        [geometry]="layout.geometry" [initialSource]="copySource()"
-        (confirmed)="confirmTransform($event)" (cancelled)="closeTool()"/>
-    }
-    @if (tool === 'template') {
-      <workshop-drawing-template-controls data-drawing-edit [design]="layout.design"
-        (confirmed)="confirmTemplate($event)" (cancelled)="closeTool()"/>
-    }
-    @if (tool === 'dimension') {
-      @if (measurementRequest(); as request) {
-        <workshop-modal title="تعديل القياس من الرسم" data-drawing-edit (closed)="closeTool()">
-          <workshop-drawing-properties #measurementEditor [design]="layout.design" [geometry]="layout.geometry" [selection]="selection()"
-            [measurementFields]="request.fields" [editingBlocked]="editingBlocked()" [dimensionFeedback]="dimensionFeedback()"
-            (selectionChange)="changeSelection($event)" (dimensionChange)="editDimension($event)"/>
-          <div class="modal-action">
-            <button class="btn" type="button" [disabled]="editingBlocked()" (click)="finishMeasurement(measurementEditor)">تم</button>
-          </div>
-        </workshop-modal>
-      }
-    }
-    <div class="drawing-layout" [class.with-library]="libraryOpen()">
-      <div id="drawing-assembly-library" [hidden]="!libraryOpen()" data-drawing-edit>
-        @if (libraryOpen()) {
-          <workshop-drawing-assembly-library [presets]="assemblyPresets" [selected]="pendingItem()"
-            [disabled]="editingBlocked()" [canPlaceInSelection]="!!splitTarget()"
-            (chosen)="chooseLibraryItem($event)" (placeInSelection)="placePendingItem()"
-            (dragAction)="updateLibraryDrag($event)"/>
-        }
-      </div>
-      <workshop-drawing-svg class="with-properties" [geometry]="layout.geometry" [openings]="layout.openings"
-        [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="selectDrawingTarget($event)" (dragAction)="updateDrag($event)"
-        [assemblyDropTargets]="assemblyDropTargets()" [assemblyDropTarget]="assemblyDropTarget()"
-        [libraryDragActive]="!!libraryDrag()" [dividerPlacementArmed]="pendingItem()?.kind === 'divider'"
-        [dividerPlacement]="dividerPreview()" (dividerPlacementPicked)="placePickedDivider($event)"
-        (measurementRequested)="openMeasurement($event)">
-        <workshop-drawing-properties drawingProperties class="surface" [design]="layout.design" [geometry]="layout.geometry"
-          [selection]="selection()" [editingBlocked]="editingBlocked()" [dimensionFeedback]="dimensionFeedback()"
-          [spanLockFeedback]="spanLockFeedback()" (spanLockChange)="editSpanLock($event)"
-          (selectionChange)="selectDrawingTarget($event)" (dimensionChange)="editDimension($event)"
-          (alignmentRequested)="openAlignment($event)" (removalRequested)="openRemoval($event)"
-          (assemblyRequested)="openAssembly($event)"/>
-      </workshop-drawing-svg>
-    </div>
-  `,
-  styles: `
-    :host { display: block; min-inline-size: 0; }
-    .drawing-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-end: .45rem; }
-    .drawing-feedback { block-size: 2.3rem; color: #24565d; font-size: .9rem; font-weight: 650; line-height: 1.3; }
-    .drawing-feedback.feedback-error { color: #a12f25; }
-    .assembly-drag-label {
-      position: fixed; z-index: 3; pointer-events: none; transform: translate(-50%, 1rem);
-      border-radius: .35rem; padding: .28rem .6rem; color: white; background: #174960;
-    }
-    .drawing-layout.with-library { display: grid; align-items: start; gap: .75rem; }
-    @media (min-width: 90rem) {
-      .drawing-layout.with-library { grid-template-columns: 13rem minmax(0, 1fr); }
-    }
-  `,
+  templateUrl: './drawing-workspace.html',
+  styleUrl: './drawing-workspace.css',
 })
 export class DrawingWorkspace implements OnChanges {
   readonly initialLayout = input.required<{
@@ -214,6 +91,8 @@ export class DrawingWorkspace implements OnChanges {
   protected readonly historyAvailability = computed(() => drawingHistoryAvailability(this.session()));
   protected readonly dimensionFeedback = computed(() => this.session().dimensionFeedback);
   protected readonly spanLockFeedback = computed(() => this.session().spanLockFeedback);
+  protected readonly toolsOpen = signal(false);
+  protected readonly propertiesOpen = signal(false);
   private readonly svg = viewChild(DrawingSvg);
   private readonly library = viewChild(DrawingAssemblyLibrary);
   private readonly properties = viewChild(DrawingProperties);
@@ -284,6 +163,11 @@ export class DrawingWorkspace implements OnChanges {
     this.selection.set(selection);
     this.session.update(session => session.dimensionFeedback || session.spanLockFeedback
       ? { ...session, dimensionFeedback: undefined, spanLockFeedback: undefined } : session);
+  }
+
+  protected activateSelection(viewer: DrawingSvg): void {
+    this.pendingItem.set(null);
+    viewer.setPanMode(false);
   }
 
   protected toggleLibrary(): void {
