@@ -2,6 +2,15 @@
   "profiles": {
     "Workshop.Api": {
       "commandName": "Project",
+      "launchBrowser": false,
+      "applicationUrl": "https://localhost:7098",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Workshop__ServeBuiltFrontend": "false"
+      }
+    },
+    "Workshop.Web": {
+      "commandName": "Project",
       "launchBrowser": true,
       "applicationUrl": "https://localhost:7098",
       "environmentVariables": {

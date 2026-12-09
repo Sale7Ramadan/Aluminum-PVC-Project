@@ -117,10 +117,11 @@ await using (var scope = app.Services.CreateAsyncScope())
     }
 }
 
+var serveBuiltFrontend = app.Configuration.GetValue("Workshop:ServeBuiltFrontend", true);
 var frontendRoot = Path.GetFullPath(Path.Combine(
     app.Environment.ContentRootPath, "..", "..", "frontend", "dist", "workshop", "browser"));
 var frontendIndex = Path.Combine(frontendRoot, "index.html");
-var frontendBuilt = File.Exists(frontendIndex);
+var frontendBuilt = serveBuiltFrontend && File.Exists(frontendIndex);
 
 app.UseExceptionHandler();
 app.UseStatusCodePages(context => WriteEmptyResponseAsync(context, frontendBuilt ? frontendIndex : null));
@@ -145,7 +146,7 @@ if (frontendBuilt)
     var frontend = new StaticFileOptions { FileProvider = frontendFiles };
     app.UseStaticFiles(frontend);
 }
-else
+else if (serveBuiltFrontend)
 {
     app.MapGet("/", () => Results.Problem(
         statusCode: StatusCodes.Status503ServiceUnavailable,

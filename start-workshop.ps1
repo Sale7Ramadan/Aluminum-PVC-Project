@@ -17,5 +17,5 @@ try {
 }
 
 $apiProject = Join-Path $PSScriptRoot 'backend/Workshop.Api'
-dotnet watch --project $apiProject run
+dotnet watch --project $apiProject --launch-profile Workshop.Web run
 exit $LASTEXITCODE
