@@ -293,3 +293,34 @@ Purpose: Style the three-pane drawing workspace and its compact layout.
     min-block-size: 2.75rem;
   }
 }
+
+.ribbon { display:flex; gap:.35rem; }
+.drawing-command-bar .btn {
+  flex-direction:column;
+  min-block-size:3.6rem;
+  height:auto;
+  gap:.25rem;
+  padding:.35rem .85rem; font-size:.84rem;
+  border-color:transparent;
+  background:white;
+}
+.drawing-command-bar svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.9; }
+.ribbon .btn[aria-pressed=true] { color:#005753; background:#dcf7f1; border-color:#45ad9f; }
+.drawing-catalog-heading { background:#183247; color:white; }
+.drawing-catalog-heading .switch { margin-inline-start:auto; padding-inline:.45rem; font-size:.75rem; }
+.drawing-catalog-heading .btn { background:white; color:#153047; }
+@media(min-width:1051px) {
+  .drawing-layout { grid-template-columns:clamp(16.75rem,20vw,19rem) minmax(0,1fr); }
+  workshop-drawing-sheet { margin-inline-start:auto; }
+}
+@media(max-width:1050px) {
+  .drawing-command-bar { display:flex; flex-wrap:nowrap; overflow-x:auto; gap:.25rem; padding:.4rem; }
+  .drawing-command-bar > * { flex:none; display:flex; flex-wrap:nowrap; }
+  .drawing-command-bar .btn { min-width:3.4rem; font-size:.75rem; padding:.25rem; }
+  .compact-panels { order:-1; margin:0; }
+  .drawing-catalog-heading { flex-wrap:wrap; }
+  .drawing-catalog-heading .switch { flex:1; }
+}
+
+.drawing-command-bar .btn:disabled { opacity:.48; }
+.drawing-command-bar .btn svg { width:22px; height:22px; }

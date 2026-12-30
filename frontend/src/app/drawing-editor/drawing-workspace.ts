@@ -5,6 +5,7 @@ import {
   afterNextRender, afterRenderEffect, ChangeDetectionStrategy, Component, computed, ElementRef, inject, Injector, input, linkedSignal, signal, viewChild,
 } from '@angular/core';
 import type { OnChanges, SimpleChanges } from '@angular/core';
+import { DrawingSheet } from './drawing-sheet';
 import { Icon } from '../icon';
 import { Modal } from '../modal';
 import { deriveLayout } from '../../drawing-engine/geometry/derive-layout';
@@ -58,7 +59,7 @@ type DrawingCatalogPanel = 'library' | 'templates';
   imports: [
     DrawingSvg, DrawingProperties, DrawingSplitControls, DrawingFullSpanControls,
     DrawingAlignmentControls, DrawingDividerRemovalControls, DrawingAssemblyControls, DrawingTransformControls,
-    DrawingTemplateControls, DrawingAssemblyLibrary, Icon, Modal,
+    DrawingTemplateControls, DrawingAssemblyLibrary, DrawingSheet, Icon, Modal,
   ],
   host: {
     '(document:click)': 'clearOutside($event)',
@@ -107,7 +108,7 @@ export class DrawingWorkspace implements OnChanges {
   protected readonly selection = signal<DrawingSelection | null>(null);
   protected readonly activeTool = signal<DrawingTool | null>(null);
   protected readonly assemblyPresets = BUILT_IN_ASSEMBLY_PRESETS;
-  protected readonly catalogPanel = signal<DrawingCatalogPanel | null>(null);
+  protected readonly catalogPanel = signal<DrawingCatalogPanel | null>(window.innerWidth > 520 ? 'library' : null);
   protected readonly pendingItem = signal<DrawingLibraryItem | null>(null);
   protected readonly assemblyPreset = signal<DrawingAssemblyPreset | null>(null);
   protected readonly libraryDrag = signal<{ item: DrawingLibraryItem; point: LibraryDragPoint } | null>(null);

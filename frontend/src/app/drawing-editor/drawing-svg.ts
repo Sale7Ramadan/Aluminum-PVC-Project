@@ -95,6 +95,7 @@ interface PointerDrag {
       align-items: center;
       min-inline-size: 0;
       min-block-size: clamp(22rem, 33vw, 30rem);
+      background-color: #152838;
       background-image: linear-gradient(#96aebd26 1px, transparent 1px),
         linear-gradient(90deg, #96aebd26 1px, transparent 1px);
       background-size: 1.4rem 1.4rem;
@@ -216,6 +217,10 @@ interface PointerDrag {
     .badge-tilt .badge-ring { stroke-dasharray: 2.4 1.6; }
     .badge-dot { fill: #235878; }
     .badge-cross { fill: none; stroke: #235878; stroke-width: 1.6; stroke-linecap: round; }
+    :host(.workspace-view) .drawing-dimension line { stroke:#c4d9e7; }
+    :host(.workspace-view) .drawing-dimension text { fill:white; }
+    :host(.workspace-view) .profile-face { fill:#bdd1dc; }
+    :host(.workspace-view) .glass { fill:#90d4f7; }
     .drawing-dimension line { stroke: #536d83; stroke-width: 1; vector-effect: non-scaling-stroke; }
     .drawing-dimension text, .section-label { text-anchor: middle; dominant-baseline: central; }
     .drawing-dimension text { fill: #162537; font-weight: 750; }

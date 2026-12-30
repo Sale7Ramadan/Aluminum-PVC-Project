@@ -6,23 +6,40 @@ Purpose: Arrange tools and properties around the shared SVG drawing surface.
   @let layout = drawing();
   @let catalog = catalogPanel();
   <div class="drawing-command-bar" data-drawing-edit>
+    <div class="ribbon" role="group" aria-label="أدوات الرسم">
+          <button type="button" class="btn btn-sm" data-drawing-select-mode
+            [attr.aria-pressed]="!viewer.panning() && !pendingItem()" [disabled]="viewer.viewControlsLocked()"
+            (click)="activateSelection(viewer)">
+            <span class="tool-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 3 21 13l-8 1-4 7Z"/></svg></span> تحديد
+          </button>
+          <button #splitButton type="button" class="btn btn-sm" [disabled]="!splitTarget() || editingBlocked()"
+            (click)="openSplit()"><workshop-icon name="window"/> تقسيم</button>
+          <button #fullSpanButton type="button" class="btn btn-sm" [disabled]="editingBlocked()"
+            (click)="openFullSpan()"><workshop-icon name="plus"/> قاطع كامل</button>
+          <button type="button" class="btn btn-sm" data-viewport-pan
+            [attr.aria-pressed]="viewer.panning()" [disabled]="viewer.viewControlsLocked()"
+            (click)="viewer.setPanMode(!viewer.panning())">
+            <span class="tool-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 12h20M12 2v20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4"/></svg></span> إزاحة
+          </button>
+    </div>
     <div class="drawing-history" role="group" aria-label="تاريخ التعديلات">
       <button type="button" class="btn btn-sm" [disabled]="!historyAvailability().undo"
-        aria-keyshortcuts="Control+Z Meta+Z" (click)="changeHistory('undo')">تراجع</button>
+        aria-keyshortcuts="Control+Z Meta+Z" (click)="changeHistory('undo')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 4 3 10l6 6M3 10h11a6 6 0 0 1 0 12"/></svg>تراجع</button>
       <button type="button" class="btn btn-sm" [disabled]="!historyAvailability().redo"
-        aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y Meta+Y" (click)="changeHistory('redo')">إعادة</button>
+        aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y Meta+Y" (click)="changeHistory('redo')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 4l6 6-6 6m6-6H10a6 6 0 0 0 0 12"/></svg>إعادة</button>
     </div>
     <div class="drawing-transforms" role="group" aria-label="تحويل الرسم">
       <button #copyButton type="button" class="btn btn-sm" [disabled]="!canCopy() || editingBlocked()"
-        [attr.title]="canCopy() ? null : 'قسّم المخطّط لخانتين حتى تقدر تنسخ بينهن'" (click)="openTransform('copy')">نسخ قسم</button>
+        [attr.title]="canCopy() ? null : 'قسّم المخطّط لخانتين حتى تقدر تنسخ بينهن'" (click)="openTransform('copy')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 8h13v13H8zM4 16H2V2h14v2"/></svg>نسخ قسم</button>
       <button #mirrorButton type="button" class="btn btn-sm" [disabled]="editingBlocked()"
-        (click)="openTransform('mirror')">عكس المخطّط</button>
+        (click)="openTransform('mirror')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 1v22M9 5 2 12l7 7zM15 5l7 7-7 7z"/></svg>عكس المخطّط</button>
     </div>
+    <workshop-drawing-sheet [geometry]="layout.geometry" [openings]="layout.openings" [disabled]="editingBlocked() || !!libraryDrag()"/>
     <div class="compact-panels" role="group" aria-label="لوحات المحرّر">
       <button type="button" class="btn btn-sm btn-outline" aria-controls="drawing-tools-panel"
-        [attr.aria-expanded]="toolsOpen()" [disabled]="!!libraryDrag()" (click)="toggleTools()">أدوات الرسم</button>
+        [attr.aria-expanded]="!!catalog || toolsOpen()" [disabled]="!!libraryDrag()" (click)="catalog ? toggleTools() : openCatalog('library')"><workshop-icon name="materials"/> القطع</button>
       <button type="button" class="btn btn-sm btn-outline" aria-controls="drawing-workspace-inspector"
-        [attr.aria-expanded]="propertiesOpen()" (click)="propertiesOpen.set(!propertiesOpen())">الخصائص</button>
+        [attr.aria-expanded]="propertiesOpen()" (click)="propertiesOpen.set(!propertiesOpen())"><workshop-icon name="window"/> الخصائص</button>
     </div>
   </div>
   <div class="drawing-feedback" role="status" [class.feedback-present]="!!feedback()?.text || !!snapGuide()"
@@ -90,21 +107,7 @@ Purpose: Arrange tools and properties around the shared SVG drawing surface.
       [attr.aria-labelledby]="catalog ? 'drawing-catalog-heading' : 'drawing-tools-heading'" data-drawing-edit>
       <div class="drawing-tool-groups" [attr.inert]="catalog ? '' : null">
         <div class="tool-group" role="group" aria-labelledby="drawing-tools-heading">
-          <h2 id="drawing-tools-heading">أدوات الرسم</h2>
-          <button type="button" class="btn tool-button" data-drawing-select-mode
-            [attr.aria-pressed]="!viewer.panning() && !pendingItem()" [disabled]="viewer.viewControlsLocked()"
-            (click)="activateSelection(viewer)">
-            <span class="tool-glyph" aria-hidden="true">↖</span> تحديد العناصر
-          </button>
-          <button #splitButton type="button" class="btn tool-button" [disabled]="!splitTarget() || editingBlocked()"
-            (click)="openSplit()"><workshop-icon name="window"/> تقسيم الخانة</button>
-          <button #fullSpanButton type="button" class="btn tool-button" [disabled]="editingBlocked()"
-            (click)="openFullSpan()"><workshop-icon name="plus"/> قاطع كامل المدى</button>
-          <button type="button" class="btn tool-button" data-viewport-pan
-            [attr.aria-pressed]="viewer.panning()" [disabled]="viewer.viewControlsLocked()"
-            (click)="viewer.setPanMode(!viewer.panning())">
-            <span class="tool-glyph" aria-hidden="true">↔</span> إزاحة الرسم
-          </button>
+          <h2 id="drawing-tools-heading">اختيار المكتبة</h2>
         </div>
         <div class="tool-group" role="group" aria-labelledby="drawing-library-tools-heading">
           <h2 id="drawing-library-tools-heading">المكتبة والقوالب</h2>
@@ -119,11 +122,15 @@ Purpose: Arrange tools and properties around the shared SVG drawing surface.
       <div id="drawing-catalog-panel" class="drawing-catalog" [hidden]="!catalog">
         @if (catalog) {
           <header class="drawing-catalog-heading">
-            <button #catalogBack type="button" class="btn btn-sm btn-outline" aria-label="رجوع لأدوات الرسم"
-              title="رجوع لأدوات الرسم" [disabled]="!!libraryDrag()" (click)="closeCatalog()">
+            <button #catalogBack type="button" class="btn btn-sm btn-outline" aria-label="إغلاق المكتبة"
+              title="إغلاق المكتبة" [disabled]="!!libraryDrag()" (click)="closeCatalog()">
               <span aria-hidden="true">→</span>
             </button>
-            <h2 id="drawing-catalog-heading">{{ catalog === 'library' ? 'مكتبة القطع' : 'قوالب البداية' }}</h2>
+            <h2 id="drawing-catalog-heading">{{ catalog === 'library' ? 'القطع' : 'القوالب' }}</h2>
+            <button class="btn btn-sm switch" type="button" [disabled]="!!libraryDrag() || editingBlocked()"
+              (click)="openCatalog(catalog === 'library' ? 'templates' : 'library')">
+              <workshop-icon name="projects"/>{{ catalog === 'library' ? 'القوالب' : 'القطع' }}
+            </button>
           </header>
           <p class="drawing-catalog-guide" role="status" [hidden]="!libraryDrag()">
             {{ libraryDrag()?.item?.kind === 'divider' ? 'أفلت القاطع عند القياس المطلوب.' : 'أفلت داخل خانة مميّزة.' }}

@@ -46,13 +46,14 @@ const PLACEMENT_DRAG_THRESHOLD = 6;
         <div class="library-group" role="group" [attr.aria-label]="group.name">
           <h3>{{ group.name }}</h3>
           <div class="library-options">
-            @for (card of group.cards; track card.item.preset.id) {
+            @for (card of group.cards; track card.item.preset.id; let index = $index) {
               @let item = card.item;
               @let active = selection !== null && item.preset.id === selection.preset.id;
               <div class="library-card" [class.active]="active" [attr.data-library-preset]="item.preset.id"
                 (pointerdown)="startPointer($event, item)"
                 (dragstart)="$event.preventDefault()" (click)="choose($event, item)">
                 <div class="library-thumbnail" aria-hidden="true">
+                  <span class="slot">{{ index + 1 }}</span>
                   @if (card.thumbnail; as thumbnail) {
                     <workshop-drawing-svg [geometry]="thumbnail.geometry" [openings]="thumbnail.openings"
                       [previewOnly]="true" [compactPreview]="true"/>
@@ -98,7 +99,7 @@ const PLACEMENT_DRAG_THRESHOLD = 6;
   `,
   styles: `
     :host { display: block; min-inline-size: 0; }
-    .library { display: grid; gap: .65rem; }
+    .library { container-type:inline-size; display: grid; gap: .65rem; }
     .library-group + .library-group { border-block-start: 1px solid var(--rule); padding-block-start: .5rem; }
     h3 { font-size: .78rem; font-weight: 750; margin-block-end: .3rem; }
     .library-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem; }
@@ -106,12 +107,15 @@ const PLACEMENT_DRAG_THRESHOLD = 6;
     .library-card:hover, .library-card.active { border-color: var(--color-primary); }
     .library-card.active { box-shadow: inset 0 0 0 1px var(--color-primary); background: #edf3fc; }
     .library-card:focus-within { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-    .library-thumbnail { touch-action: none; background: #ecf4f9; }
+    .slot { position:absolute; inset: 2px 2px auto auto; z-index:1; font:bold 11px/17px Arial; width:17px; text-align:center; color:white; background:#18394d; border-radius:4px; pointer-events:none }
+    @container (min-width: 242px) { .library-group:first-child .library-options {grid-template-columns:repeat(3,minmax(0,1fr))} }
+    .library-thumbnail { position:relative; touch-action: none; background: #e8f3f8; }
     .library-thumbnail > * { pointer-events: none; }
     .divider-card-icon { display: block; inline-size: 100%; }
     .card-frame { fill: #f9fcff; stroke: #4d6378; stroke-width: 2; }
     .card-crossbar { stroke: #8095a9; stroke-width: 2; }
-    .card-cut { stroke: #126f69; stroke-width: 3.5; }
+    @container (max-width: 144px) { .library-options { grid-template-columns:1fr; } }
+    .card-cut { stroke: #c55808; stroke-width: 5; }
     .library-card .btn {
       width: 100%; min-block-size: 2.35rem; height: auto; padding: .2rem; white-space: normal;
       background: transparent; border: 0; cursor: inherit; font-size: .73rem; line-height: 1.35;
