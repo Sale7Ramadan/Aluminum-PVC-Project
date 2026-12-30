@@ -1,6 +1,7 @@
 // الهدف: طباعة الرسم وقياسات المحاور والخانات للمراجعة في الورشة.
 // Purpose: Print nominal frame, divider and opening dimensions for workshop review.
 import { ChangeDetectionStrategy, Component, input, signal, ViewEncapsulation } from '@angular/core';
+import type { DesignV2 } from '../../drawing-engine/model/design-v2';
 import type { LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
 import type { OpeningGeometry } from '../../drawing-engine/geometry/derive-opening-layout';
 import { centimetres } from './drawing-measure-input';
@@ -25,6 +26,12 @@ import { DrawingSvg } from './drawing-svg';
         <h1>مِقياس · ورقة قياسات الرسم</h1>
         <strong>مشاهدة من الداخل · بالسنتيمتر · قياسات هندسية قبل خصم البروفيلات، لا تستخدم للقص النهائي.</strong>
         <workshop-drawing-svg [geometry]="layout" [openings]="openings()" [previewOnly]="true"/>
+        @if (design().profileSlot || design().glassMm) {
+          <p>اختيارات الرسم للتجربة فقط ·
+            @if (design().profileSlot) { رقم القطاع 0{{ design().profileSlot }} }
+            @if (design().glassMm) { · سماكة الزجاج {{ design().glassMm }} ملم }
+          </p>
+        }
         <p>العرض {{ cm(frame.widthTicks, true) }} · نصف العرض {{ cm(frame.widthTicks / 2, true) }} · الارتفاع {{ cm(frame.heightTicks, true) }} · نصف الارتفاع {{ cm(frame.heightTicks / 2, true) }}</p>
         <p>محيط الإطار {{ cm(layout.perimeterTicks, true) }} · مجموع أطوال القواطع {{ cm(layout.dividerLengthTicks, true) }}</p>
         @if (layout.dividers.length) {
@@ -80,6 +87,7 @@ import { DrawingSvg } from './drawing-svg';
   `,
 })
 export class DrawingSheet {
+  readonly design = input.required<DesignV2>();
   readonly geometry = input.required<LayoutGeometry>();
   readonly openings = input.required<readonly OpeningGeometry[]>();
   readonly disabled = input(false);

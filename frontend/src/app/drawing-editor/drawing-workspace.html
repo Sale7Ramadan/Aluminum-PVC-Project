@@ -34,7 +34,7 @@ Purpose: Arrange tools and properties around the shared SVG drawing surface.
       <button #mirrorButton type="button" class="btn btn-sm" [disabled]="editingBlocked()"
         (click)="openTransform('mirror')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 1v22M9 5 2 12l7 7zM15 5l7 7-7 7z"/></svg>عكس المخطّط</button>
     </div>
-    <workshop-drawing-sheet [geometry]="layout.geometry" [openings]="layout.openings" [disabled]="editingBlocked() || !!libraryDrag()"/>
+    <workshop-drawing-sheet [design]="layout.design" [geometry]="layout.geometry" [openings]="layout.openings" [disabled]="editingBlocked() || !!libraryDrag()"/>
     <div class="compact-panels" role="group" aria-label="لوحات المحرّر">
       <button type="button" class="btn btn-sm btn-outline" aria-controls="drawing-tools-panel"
         [attr.aria-expanded]="!!catalog || toolsOpen()" [disabled]="!!libraryDrag()" (click)="catalog ? toggleTools() : openCatalog('library')"><workshop-icon name="materials"/> القطع</button>
@@ -157,6 +157,8 @@ Purpose: Arrange tools and properties around the shared SVG drawing surface.
       [libraryDragActive]="!!libraryDrag()" [dividerPlacementArmed]="pendingItem()?.kind === 'divider'"
       [dividerPlacement]="dividerPreview()" (dividerPlacementPicked)="placePickedDivider($event)"
       (measurementRequested)="openMeasurement($event)">
+      <workshop-drawing-materials drawingProperties [design]="layout.design"
+        [disabled]="editingBlocked() || !!libraryDrag()" (changed)="changeMaterials($event)"/>
       <workshop-drawing-properties drawingProperties [design]="layout.design" [geometry]="layout.geometry"
         [selection]="selection()" [editingBlocked]="editingBlocked()" [dimensionFeedback]="dimensionFeedback()"
         [spanLockFeedback]="spanLockFeedback()" (spanLockChange)="editSpanLock($event)"

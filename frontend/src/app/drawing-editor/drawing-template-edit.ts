@@ -33,7 +33,11 @@ export function reviewDrawingTemplate(
       registerId(used, next);
       ids.set(original, next);
     }
-    const design = copyDesignWithNewIds(source, ids);
+    const design = {
+      ...copyDesignWithNewIds(source, ids),
+      profileSlot: current.profileSlot,
+      glassMm: current.glassMm,
+    };
     const geometry = validateDesign(design);
     const needsConfirmation = current.root.kind === 'split' || current.root.assembly !== null ||
       current.root.fixedSpan?.x !== undefined || current.root.fixedSpan?.y !== undefined ||

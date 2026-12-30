@@ -5,13 +5,14 @@ import {
   afterNextRender, afterRenderEffect, ChangeDetectionStrategy, Component, computed, ElementRef, inject, Injector, input, linkedSignal, signal, viewChild,
 } from '@angular/core';
 import type { OnChanges, SimpleChanges } from '@angular/core';
+import { DrawingMaterials } from './drawing-materials';
 import { DrawingSheet } from './drawing-sheet';
 import { Icon } from '../icon';
 import { Modal } from '../modal';
 import { deriveLayout } from '../../drawing-engine/geometry/derive-layout';
 import type { LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
 import { deriveOpeningLayout } from '../../drawing-engine/geometry/derive-opening-layout';
-import { currentDesign } from '../../drawing-engine/history/design-history';
+import { currentDesign, recordDesign } from '../../drawing-engine/history/design-history';
 import type { DesignV2, Id } from '../../drawing-engine/model/design-v2';
 import { findSection } from '../../drawing-engine/model/section-tree';
 import {
@@ -59,7 +60,7 @@ type DrawingCatalogPanel = 'library' | 'templates';
   imports: [
     DrawingSvg, DrawingProperties, DrawingSplitControls, DrawingFullSpanControls,
     DrawingAlignmentControls, DrawingDividerRemovalControls, DrawingAssemblyControls, DrawingTransformControls,
-    DrawingTemplateControls, DrawingAssemblyLibrary, DrawingSheet, Icon, Modal,
+    DrawingTemplateControls, DrawingAssemblyLibrary, DrawingMaterials, DrawingSheet, Icon, Modal,
   ],
   host: {
     '(document:click)': 'clearOutside($event)',
@@ -171,6 +172,12 @@ export class DrawingWorkspace implements OnChanges {
   protected activateSelection(viewer: DrawingSvg): void {
     this.pendingItem.set(null);
     viewer.setPanMode(false);
+  }
+
+  protected changeMaterials(design: DesignV2): void {
+    if (this.editingBlocked() || this.activeTool() || this.libraryDrag()) return;
+    const history = recordDesign(this.session().history, { kind: 'applied', design });
+    this.session.set({ history });
   }
 
   protected toggleTools(): void {
