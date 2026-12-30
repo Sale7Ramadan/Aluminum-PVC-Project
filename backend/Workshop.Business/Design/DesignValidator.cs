@@ -12,6 +12,8 @@ public static class DesignValidator
             throw new DesignException("UNSUPPORTED_VERSION");
         if (design.Unit != "mm" || design.Kind is not ("window" or "door"))
             throw new DesignException("INVALID_CONTRACT");
+        if (design.ProfileSlot is < 1 or > 6 || design.GlassMm is not (null or 6 or 8 or 12 or 20 or 24 or 40))
+            throw new DesignException("INVALID_CONTRACT");
         if (design.AlignmentGroups.Length > MaxAlignmentGroups)
             throw new DesignException("LIMIT_EXCEEDED");
 

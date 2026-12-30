@@ -1083,3 +1083,13 @@ test('removal extends two empty neighbors and rejects an incompatible retained l
   assert.equal(rejected.error.code, 'CONSTRAINT_CONFLICT');
   assert.equal(locked.root.children[0].fixedSpan.x, 3_000_000);
 });
+
+test('Drawing presets survive serialization and reject invalid slot or glass', () => {
+  const base = fixture('v2-partial-divider').design;
+  const design = { ...base, profileSlot: 3, glassMm: 24 };
+  assert.deepEqual(readLayout(writeDesignV2(design)).design, design);
+  assert.deepEqual(readDesign(design).geometry, readDesign(base).geometry);
+  for (const invalid of [{profileSlot: 0}, {profileSlot: 7}, {glassMm: 7}, {glassMm: '24'}]) {
+    rejectsDesign({ ...design, ...invalid }, 'INVALID_CONTRACT');
+  }
+});

@@ -45,7 +45,11 @@ export type LeafSection = SectionBase & {
 
 export type Section = SplitSection | LeafSection;
 
+export const GLASS_MM = [6, 8, 12, 20, 24, 40] as const;
+
 export interface DesignV2 {
+  readonly profileSlot?: number;
+  readonly glassMm?: typeof GLASS_MM[number];
   readonly schemaVersion: 2;
   readonly unit: 'mm';
   readonly kind: 'window' | 'door';

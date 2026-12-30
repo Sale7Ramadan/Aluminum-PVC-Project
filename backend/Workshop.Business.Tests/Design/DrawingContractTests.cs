@@ -7,6 +7,7 @@ var checks = new (string Name, Action Run)[]
 {
     (nameof(ReadLegacyPrecision), ReadLegacyPrecision), (nameof(DerivePartialDivider), DerivePartialDivider),
     (nameof(ValidateConstraints), ValidateConstraints), (nameof(ValidateAssemblies), ValidateAssemblies),
+    (nameof(CheckDrawingPresets), CheckDrawingPresets),
     (nameof(RejectInvalidContract), RejectInvalidContract),
 };
 foreach (var (name, run) in checks)
@@ -18,6 +19,22 @@ Console.WriteLine($"Passed {checks.Length} drawing contract checks.");
 await RepositoryInterfaceChecks.RunAsync();
 await PersistenceConflictChecks.RunAsync();
 await DrawingDraftReadChecks.RunAsync();
+
+static void CheckDrawingPresets()
+{
+    var document = Fixture("v2-partial-divider")["design"]!;
+    document["profileSlot"] = 3;
+    document["glassMm"] = 24;
+    var json = LayoutReader.WriteV2(ReadDesign(document).Design);
+    var restored = ((V2Layout)LayoutReader.Read(json)).Design;
+    Equal(3, restored.ProfileSlot!.Value, "profile slot");
+    Equal(24, restored.GlassMm!.Value, "glass thickness");
+    document["profileSlot"] = 7;
+    Reject(document.ToJsonString(), "INVALID_CONTRACT");
+    document["profileSlot"] = 1;
+    document["glassMm"] = 11;
+    Reject(document.ToJsonString(), "INVALID_CONTRACT");
+}
 
 static void ReadLegacyPrecision()
 {

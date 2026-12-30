@@ -3,7 +3,9 @@ using System.Text.Json.Serialization;
 namespace Workshop.Business.Design;
 
 /// <summary>A rectangular layout with physical coordinates viewed from inside.</summary>
-public sealed record DesignV2(int SchemaVersion, string Unit, string Kind, Extent Extent, Section Root, AlignmentGroup[] AlignmentGroups);
+public sealed record DesignV2(int SchemaVersion, string Unit, string Kind, Extent Extent, Section Root, AlignmentGroup[] AlignmentGroups,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ProfileSlot = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? GlassMm = null);
 
 /// <summary>External dimensions in units of 1/100000 mm.</summary>
 public sealed record Extent(long WidthTicks, long HeightTicks);

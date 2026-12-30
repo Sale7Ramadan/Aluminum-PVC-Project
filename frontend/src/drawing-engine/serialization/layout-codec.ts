@@ -1,3 +1,4 @@
+import { GLASS_MM } from '../model/design-v2';
 import { validateDesign } from '../constraints/validate-design';
 import type { LayoutGeometry, NominalMeasurements } from '../geometry/derive-layout';
 import {
@@ -93,7 +94,12 @@ function legacyPercentages(input: unknown): number[] {
 }
 
 function checkV2(value: JsonObject): void {
-  keys(value, ['schemaVersion', 'unit', 'kind', 'extent', 'root', 'alignmentGroups']);
+  keys(value, ['schemaVersion', 'unit', 'kind', 'extent', 'root', 'alignmentGroups'], ['profileSlot', 'glassMm']);
+  if (value.profileSlot != null) {
+    integer(value.profileSlot);
+    if (Number(value.profileSlot) < 1 || Number(value.profileSlot) > 6) invalid();
+  }
+  if (value.glassMm != null && !GLASS_MM.some(mm => mm === value.glassMm)) invalid();
   if (value.unit !== 'mm' || !oneOf(value.kind, 'window', 'door')) invalid();
   const extent = object(value.extent, ['widthTicks', 'heightTicks']);
   integer(extent.widthTicks);
