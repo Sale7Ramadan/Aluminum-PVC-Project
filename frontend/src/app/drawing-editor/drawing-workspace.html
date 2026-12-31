@@ -37,11 +37,39 @@ Purpose: Arrange tools and properties around the shared SVG drawing surface.
     <workshop-drawing-sheet [design]="layout.design" [geometry]="layout.geometry" [openings]="layout.openings" [disabled]="editingBlocked() || !!libraryDrag()"/>
     <div class="compact-panels" role="group" aria-label="لوحات المحرّر">
       <button type="button" class="btn btn-sm btn-outline" aria-controls="drawing-tools-panel"
-        [attr.aria-expanded]="!!catalog || toolsOpen()" [disabled]="!!libraryDrag()" (click)="catalog ? toggleTools() : openCatalog('library')"><workshop-icon name="materials"/> القطع</button>
+        [attr.aria-expanded]="!!catalog || toolsOpen()" [disabled]="!!libraryDrag()" (click)="expanded() ? expanded.set(false) : catalog ? toggleTools() : openCatalog('library')"><workshop-icon name="materials"/> القطع</button>
       <button type="button" class="btn btn-sm btn-outline" aria-controls="drawing-workspace-inspector"
         [attr.aria-expanded]="propertiesOpen()" (click)="propertiesOpen.set(!propertiesOpen())"><workshop-icon name="window"/> الخصائص</button>
     </div>
   </div>
+  <div class="quick-tools" data-drawing-edit>
+    <button type="button" class="btn btn-sm expand" [class.no-catalog]="!catalog" [disabled]="!!libraryDrag()" [attr.aria-pressed]="expanded()" (click)="expanded.set(!expanded())">
+      <svg viewBox="0 0 24 24" width="21" height="21" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true">
+        <path [attr.d]="expanded() ? 'M9 3V9H3M15 3V9H21M3 15H9V21M21 15H15V21' : 'M9 3H3V9M15 3H21V9M3 15V21H9M21 15V21H15'"/>
+      </svg>
+      {{ expanded() ? 'إظهار الأدوات' : 'توسيع الرسم' }}
+    </button>
+    <button type="button" class="btn btn-sm" [attr.aria-pressed]="multiple()" (click)="toggleMultiple()">تحديد متعدد {{ marked().length || '' }}</button>
+    <button type="button" class="btn btn-sm" [disabled]="selection()?.kind !== 'section'" (click)="quick('copy')">نسخ</button>
+    <button type="button" class="btn btn-sm" [disabled]="!copied()" (click)="quick('paste')">لصق</button>
+    <button type="button" class="btn btn-sm" [disabled]="!selection() && !marked().length" (click)="quick('delete')">إزالة</button>
+    <button type="button" class="btn btn-sm" [disabled]="selection()?.kind !== 'divider'" (click)="quick('equal')">توزيع متساوٍ</button>
+  </div>
+  @if (menu(); as pos) {
+    <div class="context" data-drawing-edit [style.left.px]="pos.x" [style.top.px]="pos.y">
+      @if (selection()?.kind === 'divider') {
+        <button class="btn" (click)="quick('equal')">توزيع متساوٍ</button>
+        <button class="btn" (click)="quick('delete')">إزالة القاطع</button>
+      } @else if (selection()?.kind === 'section') {
+        <button class="btn" (click)="openSplit()">تقسيم الخانة</button>
+        <button class="btn" (click)="quick('copy')">نسخ</button>
+        <button class="btn" [disabled]="!copied()" (click)="quick('paste')">لصق</button>
+        <button class="btn" (click)="quick('delete')">إزالة التجميعة</button>
+      } @else {
+        <button class="btn" (click)="openFullSpan()">قاطع كامل</button>
+      }
+    </div>
+  }
   <div class="drawing-feedback" role="status" [class.feedback-present]="!!feedback()?.text || !!snapGuide()"
     [class.feedback-error]="feedback()?.kind === 'error'">
     {{ feedback()?.text ?? (snapGuide() ? 'التقاط محاذاة مؤقت.' : '') }}
@@ -102,7 +130,7 @@ Purpose: Arrange tools and properties around the shared SVG drawing surface.
       </workshop-modal>
     }
   }
-  <div class="drawing-layout" [class.catalog-open]="!!catalog">
+  <div class="drawing-layout" [class.catalog-open]="!!catalog" [class.expanded]="expanded()">
     <aside id="drawing-tools-panel" class="drawing-tools" [class.panel-open]="toolsOpen() || !!catalog"
       [attr.aria-labelledby]="catalog ? 'drawing-catalog-heading' : 'drawing-tools-heading'" data-drawing-edit>
       <div class="drawing-tool-groups" [attr.inert]="catalog ? '' : null">
@@ -138,7 +166,7 @@ Purpose: Arrange tools and properties around the shared SVG drawing surface.
           </p>
           <div class="drawing-catalog-scroll" role="region" aria-labelledby="drawing-catalog-heading">
             @if (catalog === 'library') {
-              <workshop-drawing-assembly-library id="drawing-assembly-library" [presets]="assemblyPresets" [selected]="pendingItem()"
+              <workshop-drawing-assembly-library #mainLibrary id="drawing-assembly-library" [presets]="assemblyPresets" [selected]="pendingItem()"
                 [disabled]="editingBlocked()" [canPlaceInSelection]="!!splitTarget()"
                 (chosen)="chooseLibraryItem($event)" (placeInSelection)="placePendingItem()"
                 (dragAction)="updateLibraryDrag($event)"/>
@@ -150,21 +178,28 @@ Purpose: Arrange tools and properties around the shared SVG drawing surface.
         }
       </div>
     </aside>
-    <workshop-drawing-svg #viewer class="with-properties" [workspaceView]="true" [class.properties-open]="propertiesOpen()"
+    <workshop-drawing-assembly-library #cuts class="cuts" data-drawing-edit
+      [railOnly]="true" [presets]="assemblyPresets" [selected]="pendingItem()"
+      [disabled]="editingBlocked() || !!activeTool()" (chosen)="chooseLibraryItem($event)"
+      (dragAction)="updateLibraryDrag($event)"/>
+    <workshop-drawing-svg #viewer [design]="layout.design" class="with-properties" [marked]="marked()" (quickMenu)="context($event)" [workspaceView]="true" [class.properties-open]="propertiesOpen()"
       [class.with-catalog]="!!catalog" [geometry]="layout.geometry" [openings]="layout.openings"
       [selection]="selection()" [snapGuide]="snapGuide()" (selectionChange)="selectDrawingTarget($event)" (dragAction)="updateDrag($event)"
       [assemblyDropTargets]="assemblyDropTargets()" [assemblyDropTarget]="assemblyDropTarget()"
-      [libraryDragActive]="!!libraryDrag()" [dividerPlacementArmed]="pendingItem()?.kind === 'divider'"
+      [libraryDragActive]="!!libraryDrag()" [dividerTool]="dividerTool()"
       [dividerPlacement]="dividerPreview()" (dividerPlacementPicked)="placePickedDivider($event)"
       (measurementRequested)="openMeasurement($event)">
-      <workshop-drawing-materials drawingProperties [design]="layout.design"
-        [disabled]="editingBlocked() || !!libraryDrag()" (changed)="changeMaterials($event)"/>
       <workshop-drawing-properties drawingProperties [design]="layout.design" [geometry]="layout.geometry"
         [selection]="selection()" [editingBlocked]="editingBlocked()" [dimensionFeedback]="dimensionFeedback()"
         [spanLockFeedback]="spanLockFeedback()" (spanLockChange)="editSpanLock($event)"
         (selectionChange)="selectDrawingTarget($event)" (dimensionChange)="editDimension($event)"
         (alignmentRequested)="openAlignment($event)" (removalRequested)="openRemoval($event)"
         (assemblyRequested)="openAssembly($event)"/>
+      <workshop-finishes drawingProperties [design]="layout.design" [selection]="selection()"
+        [disabled]="editingBlocked() || !!libraryDrag()" (changed)="changeMaterials($event)"/>
+      <workshop-drawing-materials (glassDrag)="cuts.startGlassDrag($event.event,$event.mm)" [hidden]="!!selection()" drawingProperties [design]="layout.design"
+        [disabled]="editingBlocked()" (changed)="changeMaterials($event)"/>
     </workshop-drawing-svg>
   </div>
+  <workshop-cut-study [design]="layout.design"/>
 </section>

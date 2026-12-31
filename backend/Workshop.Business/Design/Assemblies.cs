@@ -13,7 +13,8 @@ public abstract record Assembly(string Id);
 public sealed record FixedAssembly(string Id, Panel Panel) : Assembly(Id);
 
 /// <summary>Fixed and opening panels distributed along one axis.</summary>
-public sealed record SwingAssembly(string Id, string Axis, PanelPlacement[] Panels) : Assembly(Id);
+public sealed record SwingAssembly(string Id, string Axis, PanelPlacement[] Panels,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FoldSide = null) : Assembly(Id);
 
 /// <summary>Sliding and fixed panels distributed along one axis with ordered tracks.</summary>
 public sealed record SlidingAssembly(string Id, string Axis, Track[] Tracks, PanelPlacement[] Panels) : Assembly(Id);
@@ -31,7 +32,12 @@ public sealed record Track(string Id);
 [JsonDerivedType(typeof(TiltSash), "tilt")]
 [JsonDerivedType(typeof(TiltTurnSash), "tiltTurn")]
 [JsonDerivedType(typeof(SlidingSash), "sliding")]
-public abstract record Panel(string Id);
+public abstract record Panel(string Id)
+{
+    /// <summary>Selections belonging to this individual panel.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Finish? Finish { get; init; }
+}
 
 /// <summary>A stationary panel that can belong to a sliding track.</summary>
 public sealed record FixedPanel(

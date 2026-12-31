@@ -1,6 +1,8 @@
 // الهدف: تجهيز معاينة النسخ والعكس من المحرّك وتوضيح أثر النسخ قبل الاعتماد.
 // Purpose: Prepare engine-backed copy and mirror previews and describe copy impacts before applying.
 
+import { deriveLayout, spanOn } from '../../drawing-engine/geometry/derive-layout';
+import { moveDivider } from '../../drawing-engine/operations/move-divider';
 import type { DesignErrorCode } from '../../drawing-engine/model/design-error';
 import type { Axis, DesignV2, Id } from '../../drawing-engine/model/design-v2';
 import { findSection, sectionElementIds } from '../../drawing-engine/model/section-tree';
@@ -77,4 +79,29 @@ function rejectCopy(code: DesignErrorCode): TransformReview {
     LIMIT_EXCEEDED: 'النسخ بيتجاوز حدّ عدد الخانات أو مستويات التقسيم. جرّب تنسخ قسم أصغر.',
   };
   return { kind: 'rejected', message: messages[code] ?? 'تعذّر نسخ القسم لهالخانة. راجع المصدر والوجهة.' };
+}
+
+// Move outwards first so a valid equal split does not cross its neighbours mid-operation.
+export function equalizeDivision(base: DesignV2, dividerId: Id): DesignV2 | undefined {
+  const layout = deriveLayout(base);
+  const bar = layout.dividers.find(item => item.id === dividerId);
+  if (!bar) return;
+  const section = findSection(base.root, bar.sectionId)?.section;
+  const bounds = layout.sections.find(item => item.id === bar.sectionId)?.bounds;
+  if (!bounds || section?.kind !== 'split') return;
+  const origin = bar.axis === 'x' ? bounds.leftTicks : bounds.topTicks;
+  const length = spanOn(bounds, bar.axis);
+  const moves = section.dividers.map((item, i) => ({
+    dividerId: item.id, previous: origin + item.offsetTicks,
+    atTicks: origin + Math.round(length * (i + 1) / section.children.length),
+  }));
+  let design = base;
+  for (const move of [...moves.filter(m => m.previous > m.atTicks), ...moves.filter(m => m.previous < m.atTicks).reverse()]) {
+    const result = moveDivider(design, move);
+    if (result.kind === 'rejected') return;
+    if (result.kind === 'applied') design = result.design;
+  }
+  const actual = deriveLayout(design).dividers;
+  if (moves.every(m => actual.some(d => d.id === m.dividerId && d.coordinateTicks === m.atTicks))) return design;
+  return undefined;
 }

@@ -21,6 +21,7 @@ export interface SwingPanelDraft {
 }
 
 export interface SwingDraft {
+  readonly foldSide?: 'left' | 'right';
   readonly axis: Axis;
   readonly panels: readonly SwingPanelDraft[];
 }
@@ -50,7 +51,7 @@ export function readSwingDraft(assembly: SwingAssembly): SwingDraft | undefined 
       swing: panel.kind === 'hinged' ? panel.swing : 'inward',
     });
   }
-  return { axis: assembly.axis, panels };
+  return { axis: assembly.axis, panels, ...(assembly.foldSide ? { foldSide: assembly.foldSide } : {}) };
 }
 
 export function startSwingDraft(span: Ticks): SwingDraft {
@@ -81,7 +82,7 @@ export function prepareSwingAssembly(draft: SwingDraft, id: Id, allocate: () => 
       startTicks: measured.startTicks, endTicks: measured.endTicks, panel: swingPanel(item, item.id ?? allocate()),
     });
   }
-  return { kind: 'prepared', assembly: { kind: 'swing', id, axis: draft.axis, panels } };
+  return { kind: 'prepared', assembly: { kind: 'swing', id, axis: draft.axis, ...(draft.foldSide ? { foldSide: draft.foldSide } : {}), panels } };
 }
 
 export function swingAssemblyRejection(assembly: SwingAssembly, bounds: Bounds): string {
@@ -109,7 +110,7 @@ export function previewSwingDraft(draft: SwingDraft, bounds: Bounds, sectionId: 
   }
   return {
     summary: { totalTicks, remainingTicks: span - totalTicks, incompleteCount } satisfies SwingDraftSummary,
-    opening: deriveAssemblyOpening(sectionId, bounds, { kind: 'swing', id: sectionId, axis: draft.axis, panels: visible }),
+    opening: deriveAssemblyOpening(sectionId, bounds, { kind: 'swing', foldSide: draft.foldSide, id: sectionId, axis: draft.axis, panels: visible }),
   };
 }
 

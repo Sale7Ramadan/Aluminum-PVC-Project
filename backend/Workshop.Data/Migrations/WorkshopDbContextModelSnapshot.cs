@@ -105,6 +105,39 @@ namespace Workshop.Data.Migrations
                     b.ToTable("drawing_drafts", (string)null);
                 });
 
+            modelBuilder.Entity("Workshop.Business.Entities.DrawingTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("category");
+
+                    b.Property<JsonElement>("Design")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("design");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("drawing_templates", (string)null);
+                });
+
             modelBuilder.Entity("Workshop.Business.Entities.Material", b =>
                 {
                     b.Property<long>("Id")

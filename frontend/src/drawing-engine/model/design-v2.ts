@@ -14,7 +14,21 @@ export interface Extent {
   readonly heightTicks: Ticks;
 }
 
+export interface Finish {
+  readonly profile?: number;
+  readonly bead?: number;
+  readonly code?: string;
+  readonly glassRef?: string;
+  readonly colour?: string;
+  readonly glass?: number;
+  readonly tint?: string;
+  readonly handle?: string;
+  readonly mesh?: boolean;
+  readonly shutter?: boolean;
+}
+
 export interface Divider {
+  readonly finish?: Finish;
   readonly id: Id;
   readonly offsetTicks: Ticks;
 }
@@ -39,15 +53,18 @@ export type SplitSection = SectionBase & {
 };
 
 export type LeafSection = SectionBase & {
+  readonly finish?: Finish;
   readonly kind: 'leaf';
   readonly assembly: Assembly | null;
 };
 
 export type Section = SplitSection | LeafSection;
 
-export const GLASS_MM = [6, 8, 12, 20, 24, 40] as const;
+export const GLASS_MM = [6, 8, 12, 20, 24, 40, 10] as const;
 
 export interface DesignV2 {
+  readonly finish?: Finish;
+  readonly profileSystem?: 'light' | 'wide' | 'pvc';
   readonly profileSlot?: number;
   readonly glassMm?: typeof GLASS_MM[number];
   readonly schemaVersion: 2;

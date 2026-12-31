@@ -1,15 +1,40 @@
 // الهدف: اختيار اختصارات القطاع والزجاج للرسم دون تغيير أبعاد التصنيع أو الأسعار.
 // Purpose: Choose drawing-wide profile and glass presets independently of pricing and machining.
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { profiles, systems, systemOf } from './drawing-systems';
 import { GLASS_MM, type DesignV2 } from '../../drawing-engine/model/design-v2';
 
 @Component({
   selector: 'workshop-drawing-materials',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <fieldset [disabled]="disabled()">
-      <legend>اختيارات الرسم كامل</legend>
-      <h3>القطاعات <small>مقاطع تجريبية</small></h3>
+    <fieldset data-drawing-edit [disabled]="disabled()">
+      <legend>مواصفات الرسم كاملًا</legend>
+      <label>نظام القطاعات
+        <select class="select" #system [value]="design().profileSystem ?? ''" (change)="selectSystem(system.value)">
+          <option value="">بدون نظام</option>
+          @for (s of systems; track s.id) { <option [selected]="design().profileSystem === s.id" [value]="s.id">{{ s.name }}</option> }
+        </select>
+      </label>
+      @if (systemOf(design()); as s) {
+        <p>توزيع تجريبي للعرض فقط. التعديلات اليدوية تبقى كما هي.</p>
+        <div class="tiles">
+          @for (part of [['إطار',s.frame],['قاطع',s.divider],['درفة',s.sash],['سحّاب',s.sliding],['حلية الزجاج',s.bead]]; track $index) {
+            <div class="auto">
+              <svg viewBox="0 0 60 40"><path [attr.d]="profiles[+part[1]-1]" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+              {{ part[0] }} {{ part[1] }}
+            </div>
+          }
+        </div>
+        <p>حدّد عنصراً بالرسم لتغيير قطاعه.</p>
+      } @else {
+      <h3>نوع البروفيل <small>مقاطع تجريبية</small></h3>
+      @if (design().profileSlot; as slot) {
+        <div class="profile-preview" role="status">
+          <svg viewBox="0 0 60 40" aria-hidden="true"><path [attr.d]="profiles[slot-1]" fill="#c2dee7" fill-rule="evenodd" stroke="currentColor" stroke-width="1.7"/></svg>
+          <div>قطاع {{ slot }}<br/><small>للرسم كله</small></div>
+        </div>
+      }
       <div class="tiles">
         @for (path of profiles; track path; let i = $index) {
           <button type="button" [attr.aria-label]="'قطاع رقم ' + (i + 1)"
@@ -17,14 +42,15 @@ import { GLASS_MM, type DesignV2 } from '../../drawing-engine/model/design-v2';
             <svg viewBox="0 0 60 40" aria-hidden="true">
               <path [attr.d]="path" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
             </svg>
-            <bdi>0{{ i + 1 }}</bdi>
+            <bdi>{{ i < 9 ? '0' : '' }}{{ i + 1 }}</bdi>
           </button>
         }
       </div>
-      <h3>الزجاج <small>السماكة بالملم</small></h3>
+      }
+      <details><summary>الزجاج · {{ design().glassMm ? design().glassMm + ' ملم' : 'اختيار' }}</summary>
       <div class="tiles">
         @for (mm of thicknesses; track mm; let i = $index) {
-          <button type="button" [attr.aria-label]="'زجاج ' + mm + ' ملم'"
+          <button type="button" class="library-thumbnail" (pointerdown)="glassDrag.emit({event:$event,mm})" [attr.aria-label]="'زجاج ' + mm + ' ملم'"
             [attr.aria-pressed]="design().glassMm === mm" (click)="choose('glassMm', mm)">
             <span>0{{ i + 1 }}</span>
             <svg viewBox="0 0 60 40" aria-hidden="true">
@@ -38,16 +64,24 @@ import { GLASS_MM, type DesignV2 } from '../../drawing-engine/model/design-v2';
           </button>
         }
       </div>
-      <p>اضغط مرة ثانية لإلغاء الاختيار. لا يتغيّر السعر أو قياس القص.</p>
+      <p>اسحب السماكة إلى خانة لتركيب زجاج ثابت. الضغط يختار السماكة للرسم كله.</p>
+      </details>
     </fieldset>
   `,
   styles: `
+    :host([hidden]) { display:none; }
     :host { display:block; margin-bottom:1rem; border-bottom:1px solid var(--rule); }
     fieldset { min-width:0; }
     legend { font-weight:800; font-size:.94rem; }
+    summary { cursor:pointer; padding:10px; color:#15435a; background:#eef5f9; border-radius:4px; margin-block:5px; }
     h3 { display:flex; align-items:center; justify-content:space-between; font-size:.85rem; margin:.55rem 0 .3rem; }
     small,p { color:#4c6175; font-size:.72rem; font-weight:500; }
     p { margin:.55rem 0; }
+    .profile-preview { display:flex; align-items:center; background:#e1f5f0; font-size:.85rem; color:#10534b; padding:.4rem; margin-bottom:.4rem; }
+    .profile-preview svg { width:49%; height:54px; }
+    .library-thumbnail { touch-action:none; cursor:grab; }
+    .auto { background:#e1f4ef; text-align:center; font-size:.76rem; padding:.3rem; }
+    select { width:100%; margin-block:.5rem; }
     .tiles { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.3rem; }
     button { position:relative; display:grid; justify-items:center; padding:.18rem; border:1px solid #afc4ce;
       background:#e0f7ee; border-radius:.4rem; color:#152d43; font:bold .91rem/1.25 Arial; cursor:pointer; }
@@ -67,16 +101,20 @@ import { GLASS_MM, type DesignV2 } from '../../drawing-engine/model/design-v2';
 export class DrawingMaterials {
   readonly design = input.required<DesignV2>();
   readonly disabled = input(false);
+  readonly glassDrag = output<{event:PointerEvent;mm:number}>();
   readonly changed = output<DesignV2>();
   protected readonly thicknesses = GLASS_MM;
-  protected readonly profiles = [
-    'M7 3h7v17h37v16H7z M14 20v16m22-16v16M7 9h7M51 25h5v-5',
-    'M6 5h48v29H6z M13 5v29M47 5v29M13 13h34M6 25h7m34 0h7',
-    'M5 4h50v8H37v24H23V12H5z M23 12h14M23 27h14M11 4v8M49 4v8',
-    'M6 5h6v19h15V5h6v19h15V5h6v30H6z M12 24v11M48 24v11M27 24h6v11',
-    'M5 4h25v12h23v20H20V24H5z M20 24h10v-8M30 24v12M42 16v20M12 4v20',
-    'M6 32V12h12V5h24v7h12v20H42v4H18v-4z M18 12v20M42 12v20M18 15h24M18 27h24',
-  ];
+  protected readonly systems = systems;
+  protected readonly systemOf = systemOf;
+  protected selectSystem(id: string): void {
+    const next = { ...this.design() };
+    const system = systems.find(item => item.id === id);
+    if (system) next.profileSystem = system.id;
+    else delete next.profileSystem;
+    this.changed.emit(next);
+  }
+  protected readonly profiles = profiles;
+
 
   protected choose<K extends 'profileSlot' | 'glassMm'>(key: K, value: NonNullable<DesignV2[K]>): void {
     const next = { ...this.design() };

@@ -1,6 +1,8 @@
 // الهدف: تجهيز حدود الرسم والتحديد في SVG وتنسيق القياسات الاسمية بالسنتيمتر.
 // Purpose: Project drawing and selection geometry onto SVG and format nominal dimensions.
 
+import { faceWidth } from './drawing-systems';
+import type { Finish } from '../../drawing-engine/model/design-v2';
 import type { Bounds, DividerGeometry, LayoutGeometry, SectionGeometry } from '../../drawing-engine/geometry/derive-layout';
 import type { OpeningGeometry } from '../../drawing-engine/geometry/derive-opening-layout';
 import type { DrawingDimensionField } from './drawing-dimension-edit';
@@ -9,9 +11,12 @@ import { projectOpening } from './drawing-opening-view-model';
 import { createDrawingTargets } from './drawing-selection';
 import type { DrawingSelection } from './drawing-selection';
 
+export { planPS50 } from './drawing-cut-plan';
+export { dimensionAxes } from './drawing-axes';
+
 export const DRAWING_WIDTH = 720;
 export const DRAWING_HEIGHT = 464;
-const FRAME_AREA = { x: 50, y: 36, width: 570, height: 320 };
+const FRAME_AREA = { x: 83, y: 79, width: 550, height: 300 };
 const MIN_MEASUREMENT_HIT_PX = 44;
 const DIVIDER_BADGE_GAP_PX = MIN_MEASUREMENT_HIT_PX / 2 + 8;
 
@@ -35,7 +40,7 @@ interface MeasurementButtonBox {
   readonly height: number;
 }
 
-export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonly OpeningGeometry[] = []) {
+export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonly OpeningGeometry[] = [], parts = new Map<string, Finish>()) {
   const { id, bounds: outer } = geometry.sections[0];
   const scale = Math.min(FRAME_AREA.width / outer.widthTicks, FRAME_AREA.height / outer.heightTicks);
   const width = outer.widthTicks * scale;
@@ -60,7 +65,7 @@ export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonl
   const bySection = new Map(openings.map(opening => [opening.sectionId, opening]));
   const dividers = geometry.dividers.map(divider => {
     const { id, axis, coordinateTicks, startTicks, endTicks } = divider;
-    const profile = dividerProfile(divider, leaves, scale);
+    const profile = dividerProfile(divider, leaves, scale, parts.get(id)?.profile);
     const positionCm = centimetres(coordinateTicks);
     if (axis === 'x') {
       const x = projectX(coordinateTicks);
@@ -77,17 +82,17 @@ export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonl
       id,
       number: String(index + 1),
       ...box,
-      opening: opening ? projectOpening(opening, projectBounds) : null,
+      opening: opening ? projectOpening(opening, projectBounds, parts) : null,
       centerX: box.x + box.width / 2,
       centerY: box.y + box.height / 2,
-      labelY: box.y + box.height * (opening ? .79 : .5),
+      labelY: box.y + box.height * (opening?.panels.some(item => item.panel.kind !== 'fixed') ? .79 : .5),
       label: `${centimetres(bounds.widthTicks)} × ${centimetres(bounds.heightTicks)}`,
       widthCm: centimetres(bounds.widthTicks),
       heightCm: centimetres(bounds.heightTicks),
     };
   });
 
-  const frame = { x, y, width, height, right, bottom, profile: 16 };
+  const frame = { x, y, width, height, right, bottom, profile: faceWidth(parts.get(id)?.profile,16) };
   // Leaves remain the first pointer targets. Compound sections can be selected from the inspector.
   const compounds = geometry.sections.filter(section => section.kind === 'split' && section.id !== id)
     .map(section => ({ id: section.id, ...projectBounds(section.bounds) }));
@@ -102,9 +107,9 @@ export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonl
 }
 
 /** Limits each painted cut so its neighboring narrow panes remain visible. */
-function dividerProfile(divider: DividerGeometry, leaves: readonly SectionGeometry[], scale: number): number {
+function dividerProfile(divider: DividerGeometry, leaves: readonly SectionGeometry[], scale: number, slot?: number): number {
   const vertical = divider.axis === 'x';
-  let width = 11;
+  let width = faceWidth(slot,11);
   for (const { bounds } of leaves) {
     const near = vertical ? bounds.leftTicks : bounds.topTicks;
     const span = vertical ? bounds.widthTicks : bounds.heightTicks;
@@ -205,4 +210,52 @@ export function drawingDividerPositionButton(
     ...target, text, label: `${label}، ${text} سم`, width, height,
     left: position.x / cssWidth * 100, top: position.y / cssHeight * 100,
   };
+}
+
+// Keep tags clear of measurements, hardware and previously placed tags.
+export function drawingTags(scene: ReturnType<typeof createDrawingSvgView>, size: number, font: number) {
+  const tags: { x: number; y: number; label: string; colour: string }[] = [];
+  const reserved: { x: number; y: number; w: number; h: number }[] = [];
+  const w = size * 1.42;
+  const h = size * .68;
+
+  function place(label: string, colour: string, x: number, y: number) {
+    if (reserved.some(box => Math.abs(x - box.x) < w + box.w && Math.abs(y - box.y) < h + box.h)) {
+      return false;
+    }
+    reserved.push({ x, y, w: w + 2, h: h + 2 });
+    tags.push({ x, y, label, colour });
+    return true;
+  }
+
+  for (const section of scene.sections) {
+    if (fitsDrawingLabel(section, font)) {
+      reserved.push({ x: section.centerX, y: section.labelY, w: font * (section.label.length * .33 + 1), h: font * .78 });
+    }
+    for (const panel of section.opening?.panels ?? []) {
+      if (panel.handle) reserved.push({ ...panel.handle, w: 8, h: 8 });
+      for (const mark of panel.marks) {
+        if (mark.badge) reserved.push({ ...mark.badge, w: 8, h: 8 });
+      }
+    }
+    if (section.width > size * 4 && section.height > size * 3) {
+      place(section.number, '#173952', section.x + size * 1.9, section.y + size * 1.25);
+    }
+    for (const panel of section.opening?.panels ?? []) {
+      const box = panel.glass;
+      if (panel.kind === 'fixed' || box.width < size * 3.5 || box.height < size * 4) continue;
+      for (const fraction of [.5, .7, .3]) {
+        if (place('د' + panel.number, '#006955', box.x + box.width * fraction, box.y + size * .85)) break;
+      }
+    }
+  }
+  scene.dividers.forEach((bar, index) => {
+    const dx = bar.x2 - bar.x1;
+    const dy = bar.y2 - bar.y1;
+    if (dx + dy < size * 5) return;
+    for (const fraction of [.32, .68, .2, .8, .5, .88, .12]) {
+      if (place('ق' + (index + 1), '#984109', bar.x1 + dx * fraction, bar.y1 + dy * fraction)) break;
+    }
+  });
+  return tags;
 }

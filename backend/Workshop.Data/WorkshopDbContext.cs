@@ -20,6 +20,7 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
         model.ApplyConfiguration(new PaymentConfiguration());
         model.ApplyConfiguration(new WorkshopUserConfiguration());
         model.ApplyConfiguration(new DrawingDraftConfiguration());
+        model.ApplyConfiguration(new DrawingTemplateConfiguration());
 
         foreach (var entity in model.Model.GetEntityTypes())
         {

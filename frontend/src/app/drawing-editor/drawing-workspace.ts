@@ -5,7 +5,11 @@ import {
   afterNextRender, afterRenderEffect, ChangeDetectionStrategy, Component, computed, ElementRef, inject, Injector, input, linkedSignal, signal, viewChild,
 } from '@angular/core';
 import type { OnChanges, SimpleChanges } from '@angular/core';
+import { reviewDrawingCopy, equalizeDivision } from './drawing-transform';
+import { reviewDrawingAssembly } from './drawing-assembly-edit';
+import { DrawingFinishes } from './drawing-finishes';
 import { DrawingMaterials } from './drawing-materials';
+import { DrawingCutStudy } from './drawing-cut-study';
 import { DrawingSheet } from './drawing-sheet';
 import { Icon } from '../icon';
 import { Modal } from '../modal';
@@ -60,7 +64,7 @@ type DrawingCatalogPanel = 'library' | 'templates';
   imports: [
     DrawingSvg, DrawingProperties, DrawingSplitControls, DrawingFullSpanControls,
     DrawingAlignmentControls, DrawingDividerRemovalControls, DrawingAssemblyControls, DrawingTransformControls,
-    DrawingTemplateControls, DrawingAssemblyLibrary, DrawingMaterials, DrawingSheet, Icon, Modal,
+    DrawingTemplateControls, DrawingAssemblyLibrary, DrawingFinishes, DrawingMaterials, DrawingCutStudy, DrawingSheet, Icon, Modal,
   ],
   host: {
     '(document:click)': 'clearOutside($event)',
@@ -97,7 +101,13 @@ export class DrawingWorkspace implements OnChanges {
   protected readonly toolsOpen = signal(false);
   protected readonly propertiesOpen = signal(false);
   private readonly svg = viewChild(DrawingSvg);
-  private readonly library = viewChild(DrawingAssemblyLibrary);
+  private readonly library = viewChild<DrawingAssemblyLibrary>('mainLibrary');
+  private readonly cuts = viewChild<DrawingAssemblyLibrary>('cuts');
+
+  private cancelPlacementDrag(): void {
+    this.cuts()?.cancelDrag();
+    this.library()?.cancelDrag();
+  }
   private readonly properties = viewChild(DrawingProperties);
   private readonly splitButton = viewChild<ElementRef<HTMLButtonElement>>('splitButton');
   private readonly fullSpanButton = viewChild<ElementRef<HTMLButtonElement>>('fullSpanButton');
@@ -106,10 +116,83 @@ export class DrawingWorkspace implements OnChanges {
   private readonly templatesButton = viewChild<ElementRef<HTMLButtonElement>>('templatesButton');
   private readonly libraryButton = viewChild<ElementRef<HTMLButtonElement>>('libraryButton');
   private readonly catalogBack = viewChild<ElementRef<HTMLButtonElement>>('catalogBack');
+  protected readonly menu = signal<{ x: number; y: number } | null>(null);
+  protected readonly copied = signal<Id | null>(null);
+  protected readonly multiple = signal(false);
+  protected readonly marked = signal<Id[]>([]);
+
+  protected context(action: { target: DrawingSelection; x: number; y: number }): void {
+    if (this.activeTool() || this.libraryDrag() || this.editingBlocked()) return;
+    this.pendingItem.set(null);
+    this.changeSelection(action.target);
+    this.menu.set({ x: Math.max(0, Math.min(action.x, innerWidth - 195)), y: Math.max(0, Math.min(action.y, innerHeight - 265)) });
+  }
+
+  protected toggleMultiple(): void {
+    this.multiple.update(enabled => !enabled);
+    this.marked.set([]);
+    this.pendingItem.set(null);
+  }
+
+  protected quick(action: 'copy' | 'paste' | 'delete' | 'equal'): void {
+    this.menu.set(null);
+    if (this.activeTool() || this.libraryDrag() || this.editingBlocked()) return;
+    const selected = this.selection();
+    const base = this.committedDesign();
+    let design = base;
+    const inform = (text: string) => this.session.update(session => ({ ...session, message: { kind: 'notice', text } }));
+    if (action === 'copy') {
+      if (selected?.kind !== 'section') return inform('حدّد خانة للنسخ.');
+      this.copied.set(selected.id);
+      return inform('اختار خانة أو عدة خانات للصق.');
+    }
+    if (action === 'equal') {
+      if (selected?.kind !== 'divider') return;
+      const result = equalizeDivision(base, selected.id);
+      if (!result) return inform('تعذّر التوزيع. راجع القياسات المثبتة والارتباطات.');
+      if (result === base) return inform('المسافات متساوية بالفعل.');
+      design = result;
+    } else if (action === 'delete' && selected?.kind === 'divider' && !this.multiple()) {
+      return this.openRemoval(selected.id);
+    } else {
+      const ids = this.multiple() ? this.marked() : selected?.kind === 'section' ? [selected.id] : [];
+      if (!ids.length) return inform('حدّد الخانات المطلوبة أولاً.');
+      const source = this.copied();
+      let replace = false;
+      for (const id of ids) {
+        if (action === 'paste') {
+          if (!source || source === id) return inform('انسخ خانة واختار وجهة مختلفة.');
+          const result = reviewDrawingCopy(design, source, id);
+          if (result.kind !== 'ready') return inform(result.message);
+          if (result.impact?.detachedGroupIds.length) return inform('استخدم نسخ قسم لمراجعة الارتباطات المتأثرة.');
+          replace ||= !!result.impact?.replacedAssembly;
+          design = result.commit.design;
+        } else {
+          const result = reviewDrawingAssembly(design, deriveLayout(design), id, { kind: 'empty' });
+          if (result.kind === 'rejected') return inform(result.message);
+          if (result.kind === 'ready') design = result.commit.design;
+        }
+      }
+      if (design === base) return inform('لا توجد تجميعات لإزالتها.');
+      if (replace && !window.confirm('استبدال التجميعات الموجودة في الخانات المحددة؟')) return;
+      if (action === 'delete' && !window.confirm('إزالة تجميعات الخانات المحددة؟')) return;
+      this.clearSelection();
+    }
+    this.session.set({ history: recordDesign(this.session().history, { kind: 'applied', design }) });
+    this.multiple.set(false);
+    this.marked.set([]);
+    inform('تم التعديل. فيك تتراجع بخطوة واحدة.');
+  }
+
   protected readonly selection = signal<DrawingSelection | null>(null);
   protected readonly activeTool = signal<DrawingTool | null>(null);
   protected readonly assemblyPresets = BUILT_IN_ASSEMBLY_PRESETS;
   protected readonly catalogPanel = signal<DrawingCatalogPanel | null>(window.innerWidth > 520 ? 'library' : null);
+  protected readonly expanded = signal(false);
+  protected readonly dividerTool = computed(() => {
+    const item = this.pendingItem();
+    return item?.kind === 'divider' ? item.preset : null;
+  });
   protected readonly pendingItem = signal<DrawingLibraryItem | null>(null);
   protected readonly assemblyPreset = signal<DrawingAssemblyPreset | null>(null);
   protected readonly libraryDrag = signal<{ item: DrawingLibraryItem; point: LibraryDragPoint } | null>(null);
@@ -151,8 +234,11 @@ export class DrawingWorkspace implements OnChanges {
     const initialLayout = changes['initialLayout'];
     if (!initialLayout || initialLayout.firstChange) return;
 
+    this.copied.set(null);
+    this.marked.set([]);
+    this.menu.set(null);
     this.svg()?.cancelActiveDrag();
-    this.library()?.cancelDrag();
+    this.cancelPlacementDrag();
     this.activeTool.set(null);
     this.pendingItem.set(null);
     this.assemblyPreset.set(null);
@@ -199,7 +285,7 @@ export class DrawingWorkspace implements OnChanges {
   protected closeCatalog(): void {
     const panel = this.catalogPanel();
     if (!panel) return;
-    this.library()?.cancelDrag();
+    this.cancelPlacementDrag();
     this.pendingItem.set(null);
     this.catalogPanel.set(null);
     afterNextRender(() => {
@@ -210,10 +296,17 @@ export class DrawingWorkspace implements OnChanges {
 
   protected chooseLibraryItem(item: DrawingLibraryItem): void {
     if (this.editingBlocked() || this.activeTool()) return;
+    this.svg()?.setPanMode(false);
     this.pendingItem.update(current => current?.preset.id === item.preset.id ? null : item);
   }
 
   protected selectDrawingTarget(selection: DrawingSelection | null): void {
+    if (this.multiple() && selection?.kind === 'section' && !this.pendingItem()) {
+      const id = selection.id;
+      this.marked.update(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id]);
+      this.changeSelection(null);
+      return;
+    }
     this.changeSelection(selection);
     if (selection?.kind === 'section') this.placePendingItem();
   }
@@ -243,6 +336,7 @@ export class DrawingWorkspace implements OnChanges {
     if (!point || this.editingBlocked() || this.activeTool()) return;
     const { design, geometry } = this.drawing();
     const placement = resolveDividerPlacement(geometry, preset, point);
+    if (placement) this.library()?.remember(preset.id);
     if (!placement) {
       this.session.update(session => ({ ...session, message: {
         kind: 'error', text: preset.span === 'partial' ? 'حطّ القاطع داخل خانة.' : 'حطّ القاطع داخل حدود الإطار.',
@@ -271,6 +365,7 @@ export class DrawingWorkspace implements OnChanges {
     if (action.kind === 'start') {
       if (this.editingBlocked() || this.activeTool()) return;
       this.pendingItem.set(null);
+      this.svg()?.setPanMode(false);
       this.libraryDrag.set({ item: action.item, point: action.point });
       return;
     }
@@ -425,7 +520,10 @@ export class DrawingWorkspace implements OnChanges {
   }
 
   protected confirmAssembly(preview: DrawingAssemblyCommit): void {
+    const preset = this.assemblyPreset();
+    const previous = this.session().history;
     this.session.update(session => applyDrawingAssembly(session, preview));
+    if (preset && previous !== this.session().history) this.library()?.remember(preset.id);
     this.closeTool();
   }
 
@@ -479,6 +577,7 @@ export class DrawingWorkspace implements OnChanges {
     const before = this.session();
     const after = changeDrawingHistory(before, direction);
     if (after === before) return;
+    this.marked.set([]);
     this.session.set(after);
 
     const selected = this.selection();
@@ -495,12 +594,28 @@ export class DrawingWorkspace implements OnChanges {
       this.svg()?.navigateLibraryPlacement(event);
       return;
     }
-    if (this.activeTool() || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey === event.metaKey) return;
+    if (this.activeTool() || event.defaultPrevented || event.isComposing || event.altKey) return;
     const target = event.target;
     if (target instanceof Element && (target.closest('input, textarea, select') ||
       (target instanceof HTMLElement && target.isContentEditable))) return;
 
     const key = event.key.toLowerCase();
+    if (event.key === 'Delete' && !event.ctrlKey && !event.metaKey && (this.selection() || this.marked().length)) {
+      event.preventDefault();
+      this.quick('delete');
+      return;
+    }
+    if (event.ctrlKey === event.metaKey) return;
+    if (event.code === 'KeyC' && this.selection()?.kind === 'section' && !window.getSelection()?.toString()) {
+      event.preventDefault();
+      this.quick('copy');
+      return;
+    }
+    if (event.code === 'KeyV' && this.copied()) {
+      event.preventDefault();
+      this.quick('paste');
+      return;
+    }
     const arabicKey = /[\u0600-\u06ff]/.test(key);
     const usesZ = key === 'z' || (arabicKey && event.code === 'KeyZ');
     const usesY = key === 'y' || (arabicKey && event.code === 'KeyY');
@@ -513,8 +628,10 @@ export class DrawingWorkspace implements OnChanges {
   }
 
   protected escape(): void {
+    if (this.menu()) { this.menu.set(null); return; }
+    if (this.multiple()) { this.toggleMultiple(); return; }
     if (this.libraryDrag()) {
-      this.library()?.cancelDrag();
+      this.cancelPlacementDrag();
       return;
     }
     if (this.activeTool() || this.svg()?.cancelActiveDrag()) return;
@@ -528,6 +645,7 @@ export class DrawingWorkspace implements OnChanges {
   }
 
   protected clearOutside(event: MouseEvent): void {
+    this.menu.set(null);
     if (this.activeTool() || !this.selection() || this.session().drag || this.libraryDrag()) return;
     const target = event.target;
     const inSelectionSurface = target instanceof Element && this.host.nativeElement.contains(target) &&

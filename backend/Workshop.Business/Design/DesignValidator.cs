@@ -12,7 +12,9 @@ public static class DesignValidator
             throw new DesignException("UNSUPPORTED_VERSION");
         if (design.Unit != "mm" || design.Kind is not ("window" or "door"))
             throw new DesignException("INVALID_CONTRACT");
-        if (design.ProfileSlot is < 1 or > 6 || design.GlassMm is not (null or 6 or 8 or 12 or 20 or 24 or 40))
+        if (design.ProfileSystem is not (null or "light" or "wide" or "pvc"))
+            throw new DesignException("INVALID_CONTRACT");
+        if (design.ProfileSlot is < 1 or > 12 || design.GlassMm is not (null or 6 or 8 or 10 or 12 or 20 or 24 or 40))
             throw new DesignException("INVALID_CONTRACT");
         if (design.AlignmentGroups.Length > MaxAlignmentGroups)
             throw new DesignException("LIMIT_EXCEEDED");
@@ -41,6 +43,7 @@ public static class DesignValidator
             }
         }
 
+        ValidateFinish(design.Finish);
         Visit(design.Root);
         return geometry;
 
@@ -48,14 +51,26 @@ public static class DesignValidator
         {
             if (section is SplitSection split)
             {
+                foreach (var bar in split.Dividers) ValidateFinish(bar.Finish);
                 foreach (var child in split.Children)
                     Visit(child);
             }
-            else if (section is LeafSection { Assembly: { } assembly })
+            else if (section is LeafSection leaf)
             {
-                ValidateAssembly(assembly, bounds[section.Id], ids);
+                ValidateFinish(leaf.Finish);
+                if (leaf.Assembly is { } assembly) ValidateAssembly(assembly, bounds[section.Id], ids);
             }
         }
+    }
+
+    private static void ValidateFinish(Finish? value)
+    {
+        if (value is null) return;
+        if (value.Profile is < 1 or > 12 || value.Bead is < 1 or > 12)
+            throw new DesignException("INVALID_CONTRACT");
+        if (value.GlassRef?.Length > 48 || value.Code?.Length > 48 || value.Colour?.Length > 48 || value.Handle?.Length > 48 ||
+            value.Tint?.Length > 48 || value.Glass is not (null or 6 or 8 or 10 or 12 or 20 or 24 or 40))
+            throw new DesignException("INVALID_CONTRACT");
     }
 
     private static void ValidateAssembly(Assembly assembly, Bounds bounds, HashSet<string> ids)
@@ -65,6 +80,7 @@ public static class DesignValidator
         {
             if (fixedAssembly.Panel is not FixedPanel { TrackId: null } fixedPanel)
                 throw new DesignException("INVALID_ASSEMBLY", fixedAssembly.Panel.Id);
+            ValidateFinish(fixedPanel.Finish);
             DesignException.RegisterId(ids, fixedPanel.Id);
             return;
         }
@@ -73,6 +89,10 @@ public static class DesignValidator
         {
             case SwingAssembly swing:
                 ValidatePlacements(swing.Id, swing.Axis, swing.Panels, bounds, ids, null);
+                if (swing.FoldSide is not null &&
+                    (swing.FoldSide is not ("left" or "right") || swing.Axis != "x" || swing.Panels.Length < 2 ||
+                     swing.Panels.Any(p => p.Panel is not HingedSash { HingeEdge: "left" or "right" })))
+                    throw new DesignException("INVALID_ASSEMBLY", swing.Id);
                 break;
             case SlidingAssembly sliding:
                 var trackEnds = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -110,6 +130,7 @@ public static class DesignValidator
                 throw new DesignException("INVALID_CONTRACT");
             (var panel, long start, long end) = placement;
             ValidateOpening(panel);
+            ValidateFinish(panel.Finish);
             DesignException.RegisterId(ids, panel.Id);
 
             if (panel is not FixedPanel && sliding != (panel is SlidingSash) ||

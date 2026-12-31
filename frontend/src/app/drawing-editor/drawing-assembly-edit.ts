@@ -1,9 +1,11 @@
 // الهدف: تجهيز التجميعات ومعرّفاتها وفحص إضافتها أو تعديلها أو استبدالها أو إزالتها.
 // Purpose: Prepare assemblies and validate adding, editing, replacing, or removing them.
 
+import { panelsOf, updatePanels } from './drawing-finish-edit';
 import type { Bounds, LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
 import { deriveLayout } from '../../drawing-engine/geometry/derive-layout';
 import { deriveOpeningLayout } from '../../drawing-engine/geometry/derive-opening-layout';
+import { centimetres } from './drawing-measure-input';
 import { TICKS_PER_CM } from '../../drawing-engine/geometry/units';
 import type { Assembly, HingedSash, SwingPanel } from '../../drawing-engine/model/assemblies';
 import type { DesignV2, Id, Ticks } from '../../drawing-engine/model/design-v2';
@@ -20,7 +22,7 @@ export type OpeningDirection = HingedSash['swing'];
 
 export type DrawingAssemblyConfiguration =
   | { readonly kind: 'empty' }
-  | { readonly kind: 'fixed' }
+  | { readonly kind: 'fixed'; readonly glass?: number }
   | { readonly kind: 'sliding'; readonly draft: SlidingDraft }
   | { readonly kind: 'swing'; readonly draft: SwingDraft }
   | { readonly kind: 'hinged'; readonly hingeEdge: OpeningEdge; readonly swing: OpeningDirection }
@@ -30,12 +32,42 @@ export type DrawingAssemblyConfiguration =
 
 export type DrawingAssemblyPresetConfiguration =
   | Exclude<DrawingAssemblyConfiguration, { kind: 'empty' | 'sliding' | 'swing' }>
-  | { readonly kind: 'sliding' };
+  | { readonly kind: 'sliding'; readonly count?: 2 | 3 | 4 }
+  | { readonly kind: 'folding' }
+  | { readonly kind: 'pair'; readonly fixedLeft: boolean };
 
 export function prepareDrawingAssemblyPreset(
   preset: DrawingAssemblyPresetConfiguration, widthTicks: Ticks,
 ): DrawingAssemblyConfiguration | undefined {
+  if (preset.kind === 'folding') {
+    if (widthTicks < 4) return undefined;
+    const panels: SwingDraft['panels'] = Array.from({length:4}, (_, i) => ({
+      key: 'fold-' + i, kind: 'hinged', hingeEdge: i % 2 ? 'right' : 'left', swing: 'inward',
+      length: centimetres(Math.round(widthTicks * (i + 1) / 4) - Math.round(widthTicks * i / 4), true),
+    }));
+    return { kind:'swing', draft:{ axis:'x', foldSide:'left', panels } };
+  }
+  if (preset.kind === 'pair') {
+    if (widthTicks < 2) return undefined;
+    const half = Math.ceil(widthTicks / 2);
+    return { kind: 'swing', draft: { axis: 'x', panels: [
+      { key: 'first', kind: preset.fixedLeft ? 'fixed' : 'hinged', length: centimetres(half, true), hingeEdge: 'left', swing: 'inward' },
+      { key: 'second', kind: 'hinged', length: centimetres(widthTicks - half, true), hingeEdge: 'right', swing: 'inward' },
+    ] } };
+  }
   if (preset.kind !== 'sliding') return preset;
+  const count = preset.count ?? 2;
+  if (widthTicks < count) return undefined;
+  if (count > 2) {
+    const tracks = Array.from({ length: count }, (_, i) => ({ key: 'track-' + i }));
+    const panels = tracks.map((track, i) => ({
+      key: 'panel-' + i, trackKey: track.key, kind: 'sliding' as const,
+      direction: i === 0 ? 'positive' as const : i === count - 1 ? 'negative' as const : 'both' as const,
+      start: centimetres(Math.round(widthTicks * i / count), true),
+      end: centimetres(Math.round(widthTicks * (i + 1) / count), true),
+    }));
+    return { kind: 'sliding', draft: { axis: 'x', tracks, panels } };
+  }
   const draft = startSlidingDraft(widthTicks);
   return draft.panels.length === 2 ? { kind: 'sliding', draft } : undefined;
 }
@@ -71,6 +103,7 @@ export function drawingAssemblyName(assembly: Assembly | null): string {
   if (!assembly) return 'غير مكوّنة';
   if (assembly.kind === 'fixed') return 'لوح ثابت';
   if (assembly.kind === 'sliding') return 'تجميعة سحّابة';
+  if (assembly.foldSide) return 'أكورديون';
   const mechanisms = new Set(assembly.panels.map(({ panel }) => panel.kind).filter(kind => kind !== 'fixed'));
   const [kind] = mechanisms;
   if (mechanisms.size === 1 && kind === 'hinged' && assembly.panels.length > 1) return 'تجميعة مفصلية بعدّة عناصر';
@@ -85,7 +118,7 @@ export function editableDrawingAssembly(assembly: Assembly | null): DrawingAssem
     const draft = readSwingDraft(assembly);
     return draft && { kind: 'swing', draft };
   }
-  const { id: _id, ...configuration } = assembly.panels[0].panel;
+  const { id: _id, finish: _finish, ...configuration } = assembly.panels[0].panel;
   return configuration.kind === 'fixed' ? undefined : configuration;
 }
 
@@ -117,6 +150,14 @@ export function reviewDrawingAssembly(
     explainRejection = () => swingAssemblyRejection(candidate.assembly, bounds);
   } else if (configuration.kind !== 'empty') {
     assembly = buildSinglePanelAssembly(bounds, configuration, keepAssembly ? current : null, allocate);
+  }
+  if (keepAssembly && current && assembly) {
+    const finishes = new Map(panelsOf(current).flatMap(panel => panel.finish ? [[panel.id, panel.finish] as const] : []));
+    assembly = updatePanels(assembly, finishes);
+  }
+  if (configuration.kind === 'fixed' && configuration.glass && assembly?.kind === 'fixed') {
+    const fixed = current?.kind === 'fixed' ? current : assembly;
+    assembly = { ...fixed, panel: { ...fixed.panel, finish: { ...fixed.panel.finish, glass: configuration.glass } } };
   }
   if (current && assembly && snapshotKey(current) === snapshotKey(assembly)) return { kind: 'unchanged' };
   const checked = setAssembly(design, { sectionId, assembly });

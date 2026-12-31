@@ -389,3 +389,32 @@ test('the vertical swing preview shows surplus and keeps the rendered part withi
   ]);
   assert.equal(review(design, design.root.id, { kind: 'swing', draft }).kind, 'rejected');
 });
+
+test('Three and four sliders, paired and mixed presets preserve the full span', () => {
+  for (const preset of [{kind:'sliding',count:3},{kind:'sliding',count:4},{kind:'pair',fixedLeft:false},{kind:'pair',fixedLeft:true}]) {
+    const view = drawingAssemblyThumbnail(preset);
+    assert.equal(view.openings[0].panels.length, preset.count ?? 2);
+    const draft = prepareDrawingAssemblyPreset(preset, 100000001).draft;
+    if (preset.kind === 'sliding') assert.equal(draft.panels.at(-1).end,'100.000001');
+    else assert.equal(draft.panels[0].length,'50.000001');
+  }
+});
+
+test('Folding preview identifies the stacking edge and four panels', () => {
+  const opening = drawingAssemblyThumbnail({kind:'folding'}).openings[0];
+  assert.equal(opening.foldSide, 'left');
+  assert.equal(opening.panels.length, 4);
+});
+
+test('A glass drop binds thickness only to the new fixed pane and preserves other finishes', () => {
+  const base = emptyDoor();
+  const first = review(base, base.root.id, {kind:'fixed', glass:8}).commit.design;
+  assert.equal(first.root.assembly.panel.finish.glass, 8);
+  assert.equal(first.glassMm, undefined);
+  assert.equal(base.root.assembly, null);
+  first.root.assembly.panel.finish.tint = 'أخضر';
+  const changed = reviewDrawingAssembly(first, deriveLayout(first), first.root.id, {kind:'fixed', glass:12}, 'preset');
+  assert.equal(changed.commit.intent, 'replace');
+  assert.deepEqual(changed.commit.design.root.assembly.panel.finish, {glass:12, tint:'أخضر'});
+  assert.equal(first.root.assembly.panel.finish.glass, 8);
+});

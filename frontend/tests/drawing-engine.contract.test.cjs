@@ -1089,7 +1089,11 @@ test('Drawing presets survive serialization and reject invalid slot or glass', (
   const design = { ...base, profileSlot: 3, glassMm: 24 };
   assert.deepEqual(readLayout(writeDesignV2(design)).design, design);
   assert.deepEqual(readDesign(design).geometry, readDesign(base).geometry);
-  for (const invalid of [{profileSlot: 0}, {profileSlot: 7}, {glassMm: 7}, {glassMm: '24'}]) {
+  for (let profileSlot = 1; profileSlot <= 12; profileSlot++) {
+    const preset = { ...design, profileSlot };
+    assert.deepEqual(readLayout(writeDesignV2(preset)).design, preset);
+  }
+  for (const invalid of [{profileSlot: 0}, {profileSlot: 13}, {glassMm: 7}, {glassMm: '24'}]) {
     rejectsDesign({ ...design, ...invalid }, 'INVALID_CONTRACT');
   }
 });

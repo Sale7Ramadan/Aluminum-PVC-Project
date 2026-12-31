@@ -203,7 +203,7 @@ test('mirror previews both physical axes, reverses hinges and preserves the orig
 
 test('starter templates are valid V2 designs and each application gets independent panel and track IDs', () => {
   const current = displayedDrawing(openSample());
-  assert.equal(new Set(BUILT_IN_DRAWING_TEMPLATES.map(item => item.templateId)).size, 3);
+  assert.equal(new Set(BUILT_IN_DRAWING_TEMPLATES.map(item => item.templateId)).size, 4);
   for (const template of BUILT_IN_DRAWING_TEMPLATES) {
     assert.equal(template.templateRevision, 1);
     const original = structuredClone(template.design);
@@ -281,4 +281,14 @@ test('templates with invalid geometry or reused IDs cannot be prepared', () => {
   assert.equal(reviewDrawingTemplate(current, broken).kind, 'rejected');
   assert.equal(reviewDrawingTemplate(current, template, () => current.root.id).kind, 'rejected');
   assert.equal(reviewDrawingTemplate(current, template, () => 'repeated-id').kind, 'rejected');
+});
+
+test('Equal distribution uses the selected split and rejects missing dividers', () => {
+  const { equalizeDivision } = require('../dist/drawing-viewer/app/drawing-editor/drawing-transform.js');
+  const base = displayedDrawing(openSample());
+  assert.equal(equalizeDivision(base, 'v1'), undefined); // Fixed width.
+  const result = equalizeDivision(base, 'h1');
+  assert.equal(result.root.children[1].dividers[0].offsetTicks, base.extent.heightTicks / 2);
+  assert.equal(base.root.children[1].dividers[0].offsetTicks, 40000000);
+  assert.equal(equalizeDivision(base, 'missing'), undefined);
 });

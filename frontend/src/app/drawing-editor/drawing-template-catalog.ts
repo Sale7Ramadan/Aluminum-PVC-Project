@@ -7,7 +7,8 @@ import type { DesignV2, Ticks } from '../../drawing-engine/model/design-v2';
 export interface DrawingTemplateDefinition {
   readonly templateId: string;
   readonly templateRevision: number;
-  readonly kind: 'builtIn';
+  readonly kind: 'builtIn' | 'custom';
+  readonly category?: string;
   readonly name: string;
   readonly design: DesignV2;
 }
@@ -74,6 +75,22 @@ export const BUILT_IN_DRAWING_TEMPLATES: readonly DrawingTemplateDefinition[] = 
             startTicks: 0, endTicks: cm(90),
             panel: { id: 'door-sash', kind: 'hinged', hingeEdge: 'left', swing: 'inward' },
           }],
+        },
+      },
+      alignmentGroups: [],
+    },
+  },
+  {
+    templateId: 'double-door', templateRevision: 1, kind: 'builtIn', name: 'باب بدرفتين',
+    design: {
+      schemaVersion: 2, unit: 'mm', kind: 'door',
+      extent: { widthTicks: cm(180), heightTicks: cm(210) },
+      root: {
+        id: 'entry', kind: 'leaf', assembly: {
+          id: 'pair', kind: 'swing', axis: 'x', panels: [
+            { startTicks: 0, endTicks: cm(90), panel: { id: 'left', kind: 'hinged', hingeEdge: 'left', swing: 'inward' } },
+            { startTicks: cm(90), endTicks: cm(180), panel: { id: 'right', kind: 'hinged', hingeEdge: 'right', swing: 'inward' } },
+          ],
         },
       },
       alignmentGroups: [],

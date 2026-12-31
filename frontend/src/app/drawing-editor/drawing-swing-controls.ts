@@ -20,6 +20,13 @@ import type { SwingDraft, SwingDraftSummary, SwingPanelDraft } from './drawing-s
           <option value="y" [selected]="configuration.axis === 'y'">عمودي من الأعلى للأسفل</option>
         </select>
       </label>
+      @if (configuration.axis === 'x') {
+        <label>طي الدرف
+          <select class="select" #fold [value]="configuration.foldSide ?? ''" (change)="changeFold(fold.value)">
+            <option value="">مستقلة</option><option value="left">أكورديون لليسار</option><option value="right">أكورديون لليمين</option>
+          </select>
+        </label>
+      }
       @let measures = summary();
       <div class="span-note">
         <div class="span-values">
@@ -122,8 +129,12 @@ export class DrawingSwingControls {
 
   protected readonly format = centimetres;
 
+  protected changeFold(side: string): void {
+    this.draft.update(draft => ({ ...draft, foldSide: side === 'left' || side === 'right' ? side : undefined }));
+  }
+
   protected changeAxis(axis: string): void {
-    if (axis === 'x' || axis === 'y') this.draft.update(draft => ({ ...draft, axis }));
+    if (axis === 'x' || axis === 'y') this.draft.update(draft => ({ ...draft, axis, foldSide: axis === 'x' ? draft.foldSide : undefined }));
   }
 
   protected changeKind(key: Id, kind: string): void {

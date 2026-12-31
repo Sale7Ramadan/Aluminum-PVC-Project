@@ -1,23 +1,27 @@
 // الهدف: ربط التكبير والإزاحة والسحب والتقاط المحاذاة بعارض SVG.
 // Purpose: Connect viewport controls, divider dragging, and snap guides to the SVG viewer.
 
+import { resolveProfiles } from './drawing-systems';
+import { centimetres } from './drawing-measure-input';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, input, linkedSignal, output, signal, viewChild, afterNextRender } from '@angular/core';
 import type { LayoutGeometry } from '../../drawing-engine/geometry/derive-layout';
 import type { OpeningGeometry } from '../../drawing-engine/geometry/derive-opening-layout';
-import type { Id } from '../../drawing-engine/model/design-v2';
+import type { DesignV2, Id } from '../../drawing-engine/model/design-v2';
+
 import {
   createDividerDragAnchor, dividerDragPosition, dividerPlacementPosition, dividerSnapTolerance,
   exceedsDividerDragThreshold, projectDividerPlacement,
 } from './drawing-drag-pointer';
 import type { DividerDragAnchor } from './drawing-drag-pointer';
-import type { DrawingDividerPlacement, DrawingDividerPoint } from './drawing-divider-placement';
+import { resolveDividerPlacement } from './drawing-divider-placement';
+import type { DrawingDividerPlacement, DrawingDividerPoint, DrawingDividerPreset } from './drawing-divider-placement';
 import type { DrawingDragAction, DrawingDragPreview } from './drawing-edit-session';
 import { projectDrawingSnapGuide } from './drawing-snap-guides';
 import type { DrawingSnapGuide } from './drawing-snap-guides';
 import { findDrawingTarget, resolveDrawingHit, sameDrawingSelection } from './drawing-selection';
 import type { DrawingPointer, DrawingSelection, DrawingTarget } from './drawing-selection';
 import {
-  createDrawingSvgView, drawingDividerPositionButton, drawingMeasurementButtons, DRAWING_WIDTH, fitsDrawingLabel,
+  drawingTags, dimensionAxes, createDrawingSvgView, drawingDividerPositionButton, drawingMeasurementButtons, DRAWING_WIDTH, fitsDrawingLabel,
 } from './drawing-svg-view-model';
 import type { DrawingMeasurementTarget } from './drawing-svg-view-model';
 import {
@@ -77,7 +81,7 @@ interface PointerDrag {
     :host(.workspace-view) {
       column-gap: 0;
       align-items: stretch;
-      grid-template-columns: minmax(0, 1fr) clamp(13rem, 17vw, 16rem);
+      grid-template-columns: minmax(0, 1fr) clamp(12.75rem, 15vw, 15rem);
     }
     :host(.workspace-view) :is(.drawing-board, .dimensions) {
       border: 0;
@@ -100,7 +104,13 @@ interface PointerDrag {
         linear-gradient(90deg, #96aebd26 1px, transparent 1px);
       background-size: 1.4rem 1.4rem;
     }
-    :host(.workspace-view) .drawing-viewport { inline-size: 100%; }
+    :host(.workspace-view) .drawing-viewport { inline-size: 100%; max-inline-size: min(76rem, max(55rem, 108vh)); }
+    .aiming, .aiming * { cursor:crosshair !important; }
+    .aim-banner { flex-wrap:wrap; justify-content:center; display:flex; align-items:center; gap:.45rem; background:#fff; padding:4px 9px; color:#074f49; font-size:.85rem; font-weight:700; border-radius:5px; pointer-events:none; }
+    .aim-banner svg { width:31px; height:26px; }
+    @media(max-width:650px) { .aim-banner { font-size:.76rem; } }
+    .aim-banner { min-height:38px; }
+    .aim-banner bdi { color:#fff; background:#006659; padding:2px 6px; border-radius:4px; }
     :host(.workspace-view) .drawing-inspector {
       min-inline-size: 0;
       padding: 0.9rem;
@@ -151,7 +161,7 @@ interface PointerDrag {
     .drawing-selection { pointer-events: none; }
     .assembly-drop-highlight { pointer-events: none; fill: #07845712; stroke: #148858; stroke-width: 1; }
     .assembly-drop-highlight.drop-target { fill: #07845738; stroke: #006240; stroke-width: 3; }
-    .divider-placement-guide { pointer-events: none; stroke: #006954; stroke-width: 3; stroke-dasharray: 7 4; }
+    .divider-placement-guide { pointer-events: none; stroke: #006954; stroke-width: 5; stroke-dasharray: 10 3; }
     .drawing-snap-guide {
       stroke: #0e7588; stroke-width: 2; stroke-dasharray: 5 4;
       vector-effect: non-scaling-stroke; pointer-events: none;
@@ -197,14 +207,25 @@ interface PointerDrag {
       background: #f1f6fc;
       border-block-end: 1px solid var(--rule);
     }
-    svg { display: block; inline-size: 100%; block-size: auto; user-select: none; }
+    svg[data-drawing-surface] { display: block; inline-size: 100%; block-size: auto; user-select: none; }
+    .mode-picker { display:flex; gap:2px; background:#102333; padding:3px; border-radius:6px; }
+    .mode-picker button { min-height:36px; padding:6px 9px; font-size:.8rem; cursor:pointer; color:#deeef7; border-radius:4px; }
+    .mode-picker button[aria-pressed=true] { color:#123446; background:#b8ede4; font-weight:700; }
+    .seam { fill:none; stroke:#1a303e; stroke-width:1; opacity:.75; }
+    .real .opening-mark,.real .opening-badge,.real .fold-mark,.real .glass-reflection { display:none; }
+    :host(.workspace-view) .shop .glass,:host(.workspace-view) .shop .profile-face { fill:#f4f8fa; }
+    .shop .glass { fill-opacity:1; }
+    .shop .opening-mark { stroke:#162e43; }
+    .real .glass { fill-opacity:.85; }
+    .shop .sash-profile { fill:none; stroke:#cdd6dd; }
+    .shop .glass-reflection { display:none; }
     .profile-body { fill: #334959; stroke: #172d41; stroke-width: 1.5; }
     .profile-face { fill: #9aaeba; stroke: #627a8b; stroke-width: 1; }
     .section-face { fill: #e6f2fa; }
     .section-empty { fill: #f4f5f4; }
     .glass { fill: #cbe9fa; fill-opacity: .73; }
     .glass-reflection { fill: none; stroke: #f8fdff; stroke-width: 4; stroke-linecap: round; opacity: .84; }
-    .sash-profile { fill: none; stroke: #577489; }
+    .sash-profile { fill: none; stroke: #a7bdcb; }
     .sash-edge { fill: none; stroke: #233e53; }
     .divider-border { stroke: #2e4659; }
     .divider-metal { stroke: #9aafbd; }
@@ -221,6 +242,17 @@ interface PointerDrag {
     :host(.workspace-view) .drawing-dimension text { fill:white; }
     :host(.workspace-view) .profile-face { fill:#bdd1dc; }
     :host(.workspace-view) .glass { fill:#90d4f7; }
+    .annotations { pointer-events:none; fill:#203d54; font-weight:700; text-anchor:middle; }
+    :host(.workspace-view) .annotations { fill:#edf8ff; }
+    .annotations line { stroke:currentColor; stroke-width:1; vector-effect:non-scaling-stroke; }
+    .annotations { color:#465f72; }
+    :host(.workspace-view) .annotations { color:#adc8d8; }
+    .annotations .centre { stroke:#e77616; stroke-dasharray:6 4; stroke-width:1.6; }
+    .id-tag { fill:white; font-weight:750; text-anchor:middle; dominant-baseline:central; pointer-events:none; }
+    .id-tag rect { stroke:white; stroke-width:1; }
+    .viewport-controls button[aria-pressed=true] { background:#08685f; color:white; }
+    .axis-summary { display:flex; flex-wrap:wrap; justify-content:center; gap:.5rem; padding:.4rem; background:#e5f5f4; color:#174654; font-size:.86rem; }
+    .opening-mark { vector-effect:non-scaling-stroke; }
     .drawing-dimension line { stroke: #536d83; stroke-width: 1; vector-effect: non-scaling-stroke; }
     .drawing-dimension text, .section-label { text-anchor: middle; dominant-baseline: central; }
     .drawing-dimension text { fill: #162537; font-weight: 750; }
@@ -250,6 +282,29 @@ interface PointerDrag {
   `,
 })
 export class DrawingSvg {
+  private static nextId = 0;
+  protected readonly prefix = 'window-' + DrawingSvg.nextId++;
+  protected readonly mode = signal('هندسي');
+  protected readonly modes = ['واقعي', 'هندسي', 'ورشة'];
+
+  protected switchMode(mode: string): void {
+    this.mode.set(mode);
+    this.showDimensions.set(mode !== 'واقعي');
+    this.showNumbers.set(mode === 'ورشة');
+    this.showCentre.set(false);
+  }
+
+  protected seams(box: {x:number; y:number; width:number; height:number}, depth: number): string {
+    const { x, y, width, height } = box;
+    return ['M',x,y,'l',-depth,-depth,'M',x+width,y,'l',depth,-depth,
+      'M',x,y+height,'l',-depth,depth,'M',x+width,y+height,'l',depth,depth].join(' ');
+  }
+  readonly design = input<DesignV2>();
+  protected readonly colours: Record<string, string> = {
+    'أبيض':'#f7f8fa', 'فضي':'#a8bac9', 'أسود':'#272d32', 'برونزي':'#916443', 'خشبي':'#b5723f',
+    'أزرق':'#74c4ed', 'شفاف':'#e3f6ff', 'دخاني':'#7993a4', 'أخضر':'#8ad0b7', 'مصنفر':'#f7fcff',
+  };
+  protected readonly finishes = computed(() => resolveProfiles(this.design()));
   readonly geometry = input.required<LayoutGeometry>();
   readonly previewOnly = input(false);
   readonly compactPreview = input(false);
@@ -257,16 +312,41 @@ export class DrawingSvg {
   readonly assemblyDropTargets = input<ReadonlySet<Id> | null>(null);
   readonly assemblyDropTarget = input<Id | null>(null);
   readonly libraryDragActive = input(false);
-  readonly dividerPlacementArmed = input(false);
+  readonly dividerTool = input<DrawingDividerPreset | null>(null);
+  protected readonly dividerPlacementArmed = computed(() => !!this.dividerTool());
+  private readonly aim = linkedSignal<DrawingDividerPoint | null>(() => {
+    this.dividerTool();
+    this.geometry();
+    this.view();
+    return null;
+  });
+  protected readonly candidate = computed(() => {
+    const tool = this.dividerTool();
+    const point = this.aim();
+    if (!tool || !point || this.panMode()) return null;
+    return resolveDividerPlacement(this.geometry(), tool, point);
+  });
+  protected readonly formatPosition = centimetres;
   readonly dividerPlacement = input<DrawingDividerPlacement | null>(null);
   readonly openings = input<readonly OpeningGeometry[]>([]);
   readonly selection = input<DrawingSelection | null>(null);
   readonly snapGuide = input<DrawingSnapGuide | null>(null);
+  readonly marked = input<readonly Id[]>([]);
+  readonly quickMenu = output<{ target: DrawingSelection; x: number; y: number }>();
+  protected context(event: MouseEvent): void {
+    if (this.previewOnly() || this.viewControlsLocked()) return;
+    const pointer = this.drawingPointer(event, false);
+    const target = pointer && resolveDrawingHit(this.scene().targets, pointer);
+    if (!target) return;
+    event.preventDefault();
+    this.quickMenu.emit({ target, x: event.clientX, y: event.clientY });
+  }
+
   readonly selectionChange = output<DrawingSelection | null>();
   readonly dragAction = output<DrawingDragAction>();
   readonly measurementRequested = output<DrawingMeasurementTarget>();
   readonly dividerPlacementPicked = output<DrawingDividerPoint | null>();
-  protected readonly scene = computed(() => createDrawingSvgView(this.geometry(), this.openings()));
+  protected readonly scene = computed(() => createDrawingSvgView(this.geometry(), this.openings(), this.finishes()));
   protected readonly assemblyDropSections = computed(() => {
     const eligible = this.assemblyDropTargets();
     return eligible ? this.scene().sections.filter(section => eligible.has(section.id)) : [];
@@ -276,7 +356,7 @@ export class DrawingSvg {
     return guide ? projectDrawingSnapGuide(guide, this.projection()) : null;
   });
   protected readonly dividerPlacementLine = computed(() => {
-    const placement = this.dividerPlacement();
+    const placement = this.dividerPlacement() ?? this.candidate();
     return placement && projectDividerPlacement(placement, this.projection());
   });
   private readonly hover = linkedSignal<DrawingSelection | null>(() => {
@@ -336,16 +416,34 @@ export class DrawingSvg {
 
   protected readonly fontSize = computed(() => {
     const width = this.viewportWidth();
-    return Math.min(42, Math.max(12, 14 * DRAWING_WIDTH / width)) / this.view().zoom;
+    return Math.min(42, Math.max(13, 16 * DRAWING_WIDTH / width)) / this.view().zoom;
+  });
+  protected readonly showDimensions = signal(true);
+  protected readonly showNumbers = signal(false);
+  protected readonly showCentre = signal(false);
+  protected readonly annotationSize = computed(() => Math.min(17, this.fontSize()));
+  protected readonly tags = computed(() => drawingTags(this.scene(), this.annotationSize(), this.fontSize()));
+  protected readonly axes = computed(() => dimensionAxes(this.geometry(), this.scene().frame, this.annotationSize()));
+  protected readonly selectedDistances = computed(() => {
+    const selected = this.selection();
+    if (selected?.kind !== 'divider') return null;
+    const layout = this.geometry();
+    const bar = layout.dividers.find(item => item.id === selected.id);
+    if (!bar) return null;
+    const frame = layout.sections[0].bounds;
+    const vertical = bar.axis === 'x';
+    const total = vertical ? frame.widthTicks : frame.heightTicks;
+    return (vertical ? 'يسار ' : 'أعلى ') + centimetres(bar.coordinateTicks) + ' سم · ' +
+      (vertical ? 'يمين ' : 'أسفل ') + centimetres(total - bar.coordinateTicks) + ' سم';
   });
   protected readonly fitsDrawingLabel = fitsDrawingLabel;
   protected readonly handleSize = computed(() => 44 * viewportBox(this.view()).width / this.viewportWidth());
   protected readonly measurementButtons = computed(() => {
-    if (this.previewOnly() || this.panMode() || this.dragging() || this.viewMoving()) return [];
+    if (this.dividerPlacementArmed() || !this.showDimensions() || this.previewOnly() || this.panMode() || this.dragging() || this.viewMoving()) return [];
     return drawingMeasurementButtons(this.scene(), this.fontSize(), viewportBox(this.view()), this.viewportWidth());
   });
   protected readonly dividerPositionButton = computed(() => {
-    if (this.previewOnly() || this.dragging() || this.viewMoving()) return null;
+    if (!this.showDimensions() || this.previewOnly() || this.dragging() || this.viewMoving()) return null;
     const grip = this.dividerGrip();
     const divider = grip && this.scene().dividers.find(item => item.id === grip.id);
     return grip && divider
@@ -506,6 +604,11 @@ export class DrawingSvg {
     if (this.viewGestures.active || this.panMode()) return;
     const gesture = this.gesture;
     if (!gesture) {
+      if (this.dividerPlacementArmed()) {
+        this.aim.set(this.dividerPointAt(event, event.pointerType !== 'mouse'));
+        this.hover.set(null);
+        return;
+      }
       this.hoverAt(event);
       return;
     }
@@ -652,6 +755,7 @@ export class DrawingSvg {
   }
 
   protected clearHover(): void {
+    this.aim.set(null);
     this.hover.set(null);
   }
 

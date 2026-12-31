@@ -29,7 +29,9 @@ static void CheckDrawingPresets()
     var restored = ((V2Layout)LayoutReader.Read(json)).Design;
     Equal(3, restored.ProfileSlot!.Value, "profile slot");
     Equal(24, restored.GlassMm!.Value, "glass thickness");
-    document["profileSlot"] = 7;
+    document["profileSlot"] = 12;
+    Equal(12, ReadDesign(document).Design.ProfileSlot!.Value, "last profile slot");
+    document["profileSlot"] = 13;
     Reject(document.ToJsonString(), "INVALID_CONTRACT");
     document["profileSlot"] = 1;
     document["glassMm"] = 11;

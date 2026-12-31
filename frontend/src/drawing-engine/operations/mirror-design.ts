@@ -40,7 +40,8 @@ function mirrorAssembly(assembly: Assembly, axis: Axis, extent: Extent): Assembl
   }
 
   return assembly.kind === 'swing'
-    ? { ...assembly, panels: placements(assembly.panels) }
+    ? { ...assembly, panels: placements(assembly.panels),
+        ...(reflect && assembly.foldSide ? { foldSide: assembly.foldSide === 'left' ? 'right' as const : 'left' as const } : {}) }
     : { ...assembly, panels: placements(assembly.panels) };
 }
 

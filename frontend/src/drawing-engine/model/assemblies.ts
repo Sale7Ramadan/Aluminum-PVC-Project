@@ -1,12 +1,13 @@
-import type { Axis, Id, Ticks } from './design-v2';
+import type { Axis, Id, Ticks, Finish } from './design-v2';
 
 type Edge = 'left' | 'right' | 'top' | 'bottom';
 type Swing = 'inward' | 'outward';
 
-export type FixedPanel = { readonly id: Id; readonly kind: 'fixed'; readonly trackId?: Id };
-export type HingedSash = { readonly id: Id; readonly kind: 'hinged'; readonly hingeEdge: Edge; readonly swing: Swing };
-export type TiltSash = { readonly id: Id; readonly kind: 'tilt'; readonly pivotEdge: Edge; readonly swing: Swing };
+export type FixedPanel = { readonly finish?: Finish; readonly id: Id; readonly kind: 'fixed'; readonly trackId?: Id };
+export type HingedSash = { readonly finish?: Finish; readonly id: Id; readonly kind: 'hinged'; readonly hingeEdge: Edge; readonly swing: Swing };
+export type TiltSash = { readonly finish?: Finish; readonly id: Id; readonly kind: 'tilt'; readonly pivotEdge: Edge; readonly swing: Swing };
 export type TiltTurnSash = {
+  readonly finish?: Finish;
   readonly id: Id;
   readonly kind: 'tiltTurn';
   readonly hingeEdge: Edge;
@@ -15,6 +16,7 @@ export type TiltTurnSash = {
   readonly tiltSwing: Swing;
 };
 export type SlidingSash = {
+  readonly finish?: Finish;
   readonly id: Id;
   readonly kind: 'sliding';
   readonly trackId: Id;
@@ -33,7 +35,7 @@ export interface PanelPlacement<P extends Panel> {
 
 export type Assembly = { readonly id: Id } & (
   | { readonly kind: 'fixed'; readonly panel: FixedPanel }
-  | { readonly kind: 'swing'; readonly axis: Axis; readonly panels: readonly PanelPlacement<SwingPanel>[] }
+  | { readonly kind: 'swing'; readonly foldSide?: 'left' | 'right'; readonly axis: Axis; readonly panels: readonly PanelPlacement<SwingPanel>[] }
   | {
     readonly kind: 'sliding';
     readonly axis: Axis;

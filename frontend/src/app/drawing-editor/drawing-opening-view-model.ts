@@ -2,7 +2,8 @@
 // Purpose: Prepare glass, sash profiles, and opening symbols in SVG display coordinates.
 
 import type { Panel } from '../../drawing-engine/model/assemblies';
-import type { Axis } from '../../drawing-engine/model/design-v2';
+import { faceWidth } from './drawing-systems';
+import type { Axis, Finish } from '../../drawing-engine/model/design-v2';
 import type { Bounds } from '../../drawing-engine/geometry/derive-layout';
 import type { OpeningGeometry, OpeningPanelGeometry } from '../../drawing-engine/geometry/derive-opening-layout';
 
@@ -23,34 +24,61 @@ interface OpeningMark {
   readonly badge?: { readonly x: number; readonly y: number; readonly scale: number; readonly direction: SideOfOpening };
 }
 
-export function projectOpening(opening: OpeningGeometry, projectBounds: (bounds: Bounds) => DrawingBox) {
+export function projectOpening(opening: OpeningGeometry, projectBounds: (bounds: Bounds) => DrawingBox, parts = new Map<string, Finish>()) {
   // Paint the back tracks first and leave the front track visible from inside.
   const depth = (item: OpeningPanelGeometry) => item.trackIndex ?? Number.POSITIVE_INFINITY;
+  const order = new Map(opening.panels.map(({ panel }, index) => [panel.id, index + 1]));
   const panels = [...opening.panels].sort((left, right) => {
     const leftDepth = depth(left);
     const rightDepth = depth(right);
     return leftDepth === rightDepth ? 0 : leftDepth > rightDepth ? -1 : 1;
-  }).map(item => projectPanel(item, opening.axis, projectBounds(item.bounds)));
+  }).map(item => ({
+    ...projectPanel(item, opening.axis, projectBounds(item.bounds), parts.get(item.panel.id)),
+    number: order.get(item.panel.id),
+  }));
 
   return {
     id: opening.assemblyId,
+    foldSide: opening.foldSide,
     panels,
     descriptions: opening.panels.map(({ panel }) => describePanel(panel, opening.axis)),
   };
 }
 
-function projectPanel({ panel, trackIndex }: OpeningPanelGeometry, axis: Axis | null, box: DrawingBox) {
+function projectPanel({ panel, trackIndex }: OpeningPanelGeometry, axis: Axis | null, box: DrawingBox, finish?: Finish) {
   const span = Math.min(box.width, box.height);
   // An inset trim keeps a rear sash legible when two tracks overlap in projection.
   const rearTrim = trackIndex === null || trackIndex === 0 ? 0 : Math.min(9, 4 + trackIndex * 2, span * .11);
   const visibleBox = inset(box, rearTrim);
-  const profile = Math.min(panel.kind === 'fixed' ? 4.5 : 7, Math.min(visibleBox.width, visibleBox.height) * .18);
+  const profile = Math.min(faceWidth(finish?.profile, panel.kind === 'fixed' ? 6 : 12), Math.min(visibleBox.width, visibleBox.height) * .18);
   const frame = inset(visibleBox, profile / 2);
   const glass = inset(visibleBox, profile);
   const reflection = span >= 44 ? reflect(glass) : '';
   const marks = span >= MIN_SYMBOL_SPAN ? openingMarks(panel, axis, glass) : [];
 
-  return { id: panel.id, kind: panel.kind, trackIndex, box, profile, frame, glass, reflection, marks };
+  const edge = panel.kind === 'hinged' || panel.kind === 'tiltTurn' ? panel.hingeEdge
+    : panel.kind === 'tilt' ? panel.pivotEdge : null;
+  const hinges = [];
+  if (edge && span >= MIN_SYMBOL_SPAN) {
+    for (const ratio of [.16, .84]) {
+      hinges.push({
+        x: edge === 'left' ? frame.x : edge === 'right' ? frame.x + frame.width : frame.x + frame.width * ratio,
+        y: edge === 'top' ? frame.y : edge === 'bottom' ? frame.y + frame.height : frame.y + frame.height * ratio,
+        angle: edge === 'top' || edge === 'bottom' ? 90 : 0,
+      });
+    }
+  }
+  const slide = panel.kind === 'sliding' && span >= MIN_SYMBOL_SPAN;
+  const handle = slide ? {
+    x: axis === 'x' ? frame.x + (panel.direction === 'positive' ? 0 : frame.width) : frame.x + frame.width / 2,
+    y: axis === 'y' ? frame.y + (panel.direction === 'positive' ? 0 : frame.height) : frame.y + frame.height / 2,
+    angle: axis === 'x' ? 0 : 90,
+  } : edge && span >= MIN_SYMBOL_SPAN ? {
+    x: edge === 'left' ? frame.x + frame.width : edge === 'right' ? frame.x : glass.x + glass.width / 2,
+    y: edge === 'top' ? frame.y + frame.height : edge === 'bottom' ? frame.y : glass.y + glass.height / 2,
+    angle: edge === 'top' || edge === 'bottom' ? 90 : 0,
+  } : null;
+  return { bead: faceWidth(finish?.bead,profile * .29), hinges, handle, id: panel.id, kind: panel.kind, trackIndex, box, profile, frame, glass, reflection, marks };
 }
 
 function inset(box: DrawingBox, gap: number): DrawingBox {
@@ -119,7 +147,7 @@ function slidePath(box: DrawingBox, axis: Axis, direction: 'negative' | 'positiv
   return [line, direction !== 'positive' ? arrow(-1) : '', direction !== 'negative' ? arrow(1) : ''].join(' ').trim();
 }
 
-function describePanel(panel: Panel, axis: Axis | null): string {
+export function describePanel(panel: Panel, axis: Axis | null): string {
   const inwardOutward = (direction: SideOfOpening) => direction === 'inward' ? 'للداخل' : 'للخارج';
   switch (panel.kind) {
     case 'fixed': return 'لوح ثابت';

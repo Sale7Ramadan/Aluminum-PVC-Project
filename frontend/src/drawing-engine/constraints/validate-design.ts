@@ -54,6 +54,11 @@ function validateAssembly(assembly: Assembly, bounds: Bounds, ids: Set<Id>): voi
     return;
   }
 
+  if (assembly.kind === 'swing' && assembly.foldSide &&
+      (assembly.axis !== 'x' || assembly.panels.length < 2 ||
+       assembly.panels.some(({ panel }) => panel.kind !== 'hinged' || !['left', 'right'].includes(panel.hingeEdge)))) {
+    throw new DesignError('INVALID_ASSEMBLY', assembly.id);
+  }
   const sliding = assembly.kind === 'sliding';
   const trackEnds = new Map<Id, number>();
   if (sliding) {

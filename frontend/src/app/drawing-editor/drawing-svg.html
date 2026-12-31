@@ -7,36 +7,117 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
 @let horizontal = drawing.widthDimension;
 @let vertical = drawing.heightDimension;
 <figure class="drawing-board">
-  <div class="drawing-canvas">
+  @if (dividerTool(); as tool) {
+    <div class="aim-banner">
+      <svg viewBox="0 0 40 32" aria-hidden="true">
+        <rect x="2" y="2" width="36" height="28" fill="#e5f6ff" stroke="#28435c" stroke-width="2"/>
+        <path [attr.d]="tool.axis === 'x' ? 'M20 2V30' : 'M2 16H38'" stroke="#007261" stroke-width="4"/>
+        <path d="M22 14L26 30L29 24L36 22Z" fill="white" stroke="#12334a" stroke-width="1.5"/>
+      </svg>
+      {{ tool.name }} · اضغط داخل الرسم
+      @if (candidate(); as spot) { <bdi>{{ formatPosition(spot.atTicks) }} سم {{ spot.axis === 'x' ? 'من اليسار' : 'من الأعلى' }}</bdi> }
+    </div>
+  }
+  <div class="drawing-canvas" [class.aiming]="dividerPlacementArmed()">
     <div #surface class="drawing-viewport" [class.pan-mode]="panMode()" [class.view-moving]="viewMoving()"
         (pointerdown)="pointerDown($event)" (pointermove)="pointerMove($event)" (pointerup)="pointerUp($event)"
         (pointercancel)="pointerInterrupted($event)" (lostpointercapture)="pointerInterrupted($event)"
         (pointerleave)="clearHover()" (click)="selectAt($event)">
-      <svg #viewport data-drawing-surface [attr.viewBox]="viewBox()" [style.font-size.px]="fontSize()" dir="ltr" role="img"
+      <svg #viewport data-drawing-surface [class.real]="mode() === 'واقعي'" [class.shop]="mode() === 'ورشة'" (contextmenu)="context($event)" [attr.viewBox]="viewBox()" [style.font-size.px]="fontSize()" dir="ltr" role="img"
         [class.can-select]="canSelect() && !panMode()" [class.can-drag]="canDrag() && !panMode()" [class.drag-in-progress]="dragging()"
         [attr.aria-label]="'المخطط من الداخل. عرض الإطار ' + horizontal.text + ' سم، وارتفاعه ' + vertical.text + ' سم. تكوينات الخانات في الجدول.'">
+        @let sizePx = annotationSize();
+        @let detail = !compactPreview();
+        @if (detail) {
+          <defs>
+            <linearGradient [attr.id]="prefix+'sky'" x2="25%" y2="100%">
+              <stop stop-color="#174964" stop-opacity=".29"/>
+              <stop offset=".48" stop-color="#fff" stop-opacity=".35"/>
+              <stop offset="1" stop-color="#4c8ca6" stop-opacity=".26"/>
+            </linearGradient>
+            <pattern [attr.id]="prefix+'mesh'" width="4" height="4" patternUnits="userSpaceOnUse">
+              <path d="M0 4V0H4" stroke="#203f49" stroke-width=".75" fill="none"/>
+            </pattern>
+            <pattern [attr.id]="prefix+'slats'" width="8" height="8" patternUnits="userSpaceOnUse">
+              <rect width="8" height="8" fill="#bfcfd8"/>
+              <path d="M0 1H8" stroke="#f5fbff"/><path d="M0 7H8" stroke="#5a707c"/>
+            </pattern>
+          </defs>
+        }
         <rect class="profile-body"
           [attr.x]="frame.x - frame.profile" [attr.y]="frame.y - frame.profile"
           [attr.width]="frame.width + 2 * frame.profile" [attr.height]="frame.height + 2 * frame.profile"/>
-        <rect class="profile-face"
+        <rect class="profile-face" [style.fill]="colours[design()?.finish?.colour ?? '']"
           [attr.x]="frame.x - frame.profile + 3" [attr.y]="frame.y - frame.profile + 3"
           [attr.width]="frame.width + 2 * (frame.profile - 3)" [attr.height]="frame.height + 2 * (frame.profile - 3)"/>
+        @if (detail) {
+          @for (gap of [frame.profile*.3, frame.profile*.75]; track gap) {
+            <rect fill="none" stroke="#fff" opacity=".6" [attr.x]="frame.x-gap" [attr.y]="frame.y-gap"
+              [attr.width]="frame.width+2*gap" [attr.height]="frame.height+2*gap"/>
+            <rect class="seam" [attr.x]="frame.x-gap+1" [attr.y]="frame.y-gap+1"
+              [attr.width]="frame.width+2*gap-2" [attr.height]="frame.height+2*gap-2"/>
+          }
+          <path class="seam" [attr.d]="seams(frame,frame.profile)"/>
+        }
         @for (section of drawing.sections; track section.id) {
           <rect class="section-face" [class.section-empty]="!section.opening"
             [attr.x]="section.x" [attr.y]="section.y" [attr.width]="section.width" [attr.height]="section.height"/>
           @if (section.opening; as opening) {
             @for (panel of opening.panels; track panel.id) {
               <g [attr.data-panel-kind]="panel.kind" [attr.data-track-index]="panel.trackIndex">
-                <rect class="glass" [attr.x]="panel.glass.x" [attr.y]="panel.glass.y"
+                <rect class="glass" [style.fill]="colours[finishes().get(panel.id)?.tint ?? '']" [attr.x]="panel.glass.x" [attr.y]="panel.glass.y"
                   [attr.width]="panel.glass.width" [attr.height]="panel.glass.height"/>
+                @let finish = finishes().get(panel.id);
+                @let g = panel.glass;
+                @if (detail && mode() !== 'ورشة') {
+                  <svg [attr.x]="g.x" [attr.y]="g.y" [attr.width]="g.width" [attr.height]="g.height" viewBox="0 0 100 100" preserveAspectRatio="none" overflow="hidden">
+                    <rect width="100" height="100" [attr.fill]="'url(#'+prefix+'sky)'"/>
+                    <path d="M0 0H75L0 60ZM0 68L86 0H99L0 78Z" fill="#fff" opacity=".16"/>
+                  </svg>
+                  @if (finish?.mesh) {
+                    <rect [attr.x]="g.x" [attr.y]="g.y" [attr.width]="g.width" [attr.height]="g.height" [attr.fill]="'url(#'+prefix+'mesh)'"/>
+                  }
+                  @if (finish?.shutter) {
+                    <rect [attr.x]="g.x" [attr.y]="g.y" [attr.width]="g.width" [attr.height]="g.height*.31" [attr.fill]="'url(#'+prefix+'slats)'"/>
+                    <rect [attr.x]="g.x" [attr.y]="g.y" [attr.width]="g.width" [attr.height]="g.height*.06" fill="#647b89"/>
+                  }
+                }
                 @if (panel.reflection) {
                   <path class="glass-reflection" [attr.d]="panel.reflection"/>
                 }
-                <rect class="sash-profile" [attr.x]="panel.frame.x" [attr.y]="panel.frame.y"
+                <rect class="sash-profile" [style.stroke]="colours[finishes().get(panel.id)?.colour ?? '']" [attr.x]="panel.frame.x" [attr.y]="panel.frame.y"
                   [attr.width]="panel.frame.width" [attr.height]="panel.frame.height" [attr.stroke-width]="panel.profile"/>
                 <rect class="sash-edge" [attr.x]="panel.glass.x" [attr.y]="panel.glass.y"
                   [attr.width]="panel.glass.width" [attr.height]="panel.glass.height"
-                  [attr.stroke-width]="panel.profile * .29"/>
+                  [attr.stroke-width]="panel.bead"/>
+                @if (detail && panel.profile >= 5) {
+                  <rect class="seam" [attr.x]="panel.frame.x" [attr.y]="panel.frame.y" [attr.width]="panel.frame.width" [attr.height]="panel.frame.height"/>
+                  <rect fill="none" stroke="#fff" opacity=".72" [attr.x]="panel.frame.x+1" [attr.y]="panel.frame.y+1" [attr.width]="panel.frame.width-2" [attr.height]="panel.frame.height-2"/>
+                  <rect fill="none" stroke="#263b45" [attr.x]="g.x+1" [attr.y]="g.y+1" [attr.width]="g.width-2" [attr.height]="g.height-2"/>
+                  <path class="seam" [attr.d]="seams(g,panel.profile)"/>
+                  @if (panel.kind === 'sliding') {
+                    <rect class="seam" [attr.x]="panel.box.x" [attr.y]="panel.box.y" [attr.width]="panel.box.width" [attr.height]="panel.box.height"/>
+                  }
+                  @for (pin of panel.hinges; track $index) {
+                    <g [attr.transform]="'translate('+pin.x+' '+pin.y+') rotate('+pin.angle+')'">
+                      <rect x="-3" y="-9" width="6" height="18" rx="1.5" fill="#647782" stroke="#203746"/>
+                      <path d="M-1.5 -8V8" stroke="white"/><path d="M-3 -3H3M-3 3H3" stroke="#142733"/>
+                    </g>
+                  }
+                }
+                @if (panel.handle; as handle) {
+                  <g [attr.transform]="'translate(' + handle.x + ' ' + handle.y + ') rotate(' + handle.angle + ')'">
+                    <rect x="-3" y="-8" width="6" height="16" rx="2" fill="#f8fcff" stroke="#203f55"/>
+                    @if (finish?.handle === 'غاطس' || (!finish?.handle && panel.kind === 'sliding')) {
+                      <rect x="-2" y="-6" width="4" height="12" rx="1.5" fill="#293f50"/>
+                    } @else {
+                      <path d="M0 -4V10" stroke="#1f3240" stroke-width="5" stroke-linecap="round"/>
+                      <path d="M-1 -4V9" stroke="#cddbe3" stroke-width="2" stroke-linecap="round"/>
+                      @if (finish?.handle === 'بقفل') { <circle cy="-5" r="1.6" fill="#dfaf59"/> }
+                      @if (finish?.handle === 'مزدوج') { <path d="M0 -4H6V10" stroke="#283b47" stroke-width="3" fill="none"/> }
+                    }
+                  </g>
+                }
                 @for (mark of panel.marks; track mark.mode) {
                   <path class="opening-mark" [class.opening-tilt]="mark.mode === 'tilt'"
                     [attr.data-opening-mode]="mark.mode" [attr.d]="mark.path"/>
@@ -54,14 +135,23 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
                 }
               </g>
             }
+            @if (opening.foldSide && section.width > 75 && section.height > 60) {
+              <g class="fold-mark" [attr.transform]="'translate(' + section.centerX + ' ' + (section.y + section.height * .64) + ') scale(' + (opening.foldSide === 'left' ? 1 : -1) + ' 1)'">
+                <path d="M-22 -6L-30 0L-22 6M-30 0H-14L-9 -5L0 5L9 -5L18 5L27 -5" stroke="#005951" stroke-width="3" fill="none"/>
+              </g>
+            }
           }
         }
         @for (divider of drawing.dividers; track divider.id) {
           <g class="drawing-divider">
             <line class="divider-border" [attr.x1]="divider.x1" [attr.y1]="divider.y1" [attr.x2]="divider.x2"
               [attr.y2]="divider.y2" [attr.stroke-width]="divider.profile"/>
-            <line class="divider-metal" [attr.x1]="divider.x1" [attr.y1]="divider.y1" [attr.x2]="divider.x2"
+            <line class="divider-metal" [style.stroke]="colours[finishes().get(divider.id)?.colour ?? '']" [attr.x1]="divider.x1" [attr.y1]="divider.y1" [attr.x2]="divider.x2"
               [attr.y2]="divider.y2" [attr.stroke-width]="divider.profile * .61"/>
+            @if (detail && divider.profile > 6) {
+              <line [attr.x1]="divider.x1" [attr.y1]="divider.y1" [attr.x2]="divider.x2" [attr.y2]="divider.y2" stroke="#fff" opacity=".65"
+                [attr.transform]="divider.axis === 'x' ? 'translate(-2 0)' : 'translate(0 -2)'"/>
+            }
           </g>
         }
         <rect class="frame-inner-edge" [attr.x]="frame.x" [attr.y]="frame.y"
@@ -76,10 +166,18 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
             [attr.x1]="guide.x1" [attr.y1]="guide.y1" [attr.x2]="guide.x2" [attr.y2]="guide.y2"/>
         }
         @if (dividerPlacementLine(); as guide) {
+          <line stroke="white" stroke-width="8" vector-effect="non-scaling-stroke" pointer-events="none"
+            [attr.x1]="guide.x1" [attr.y1]="guide.y1" [attr.x2]="guide.x2" [attr.y2]="guide.y2"/>
           <line class="divider-placement-guide" data-divider-placement-guide aria-hidden="true" vector-effect="non-scaling-stroke"
             [attr.x1]="guide.x1" [attr.y1]="guide.y1" [attr.x2]="guide.x2" [attr.y2]="guide.y2"/>
         }
         <g class="drawing-selection" aria-hidden="true">
+          @for (cell of drawing.sections; track cell.id) {
+            @if (marked().includes(cell.id)) {
+              <rect [attr.x]="cell.x" [attr.y]="cell.y" [attr.width]="cell.width" [attr.height]="cell.height"
+                fill="#14b8a633" stroke="#006655" stroke-width="4"/>
+            }
+          }
           @for (outline of outlines(); track outline.selected) {
             @let target = outline.target;
             @if (target.kind === 'divider') {
@@ -96,10 +194,50 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
             }
           }
         </g>
+        @if (!compactPreview() && showNumbers()) {
+          <g class="id-tag" [attr.font-size]="sizePx * .84">
+            @for (tag of tags(); track $index) {
+              <g [attr.transform]="'translate(' + tag.x + ' ' + tag.y + ')'">
+                <rect [attr.fill]="tag.colour" [attr.x]="-sizePx * 1.42" [attr.y]="-sizePx * .68"
+                  [attr.width]="sizePx * 2.84" [attr.height]="sizePx * 1.36" rx="5"/>
+                <text direction="rtl">{{ tag.label }}</text>
+              </g>
+            }
+          </g>
+        }
+        @if (showDimensions() && !compactPreview()) {
+        <g class="annotations" [attr.font-size]="sizePx">
+          @for (axis of axes(); track axis.axis) {
+            @let sign = axis.axis === 'x' ? -1 : 1;
+            <g [attr.transform]="axis.transform">
+              <line x1="0" [attr.x2]="axis.span" [attr.y1]="sign * 53" [attr.y2]="sign * 53"/>
+              @for (tick of axis.ticks; track tick.at) {
+                <line [attr.x1]="tick.at" [attr.x2]="tick.at" [attr.y1]="sign * 53" [attr.y2]="sign * (tick.label ? 61 : 57)"/>
+                @if (tick.label) {
+                  <text [attr.x]="tick.at" [attr.y]="sign * 69" dominant-baseline="central" [attr.font-size]="sizePx * .84">{{ tick.label }}</text>
+                }
+              }
+              @if (axis.intervals.length > 1) {
+                @for (part of axis.intervals; track part.start) {
+                  <line [attr.x1]="part.start" [attr.x2]="part.end" [attr.y1]="sign * 27" [attr.y2]="sign * 27"/>
+                  <line [attr.x1]="part.start" [attr.x2]="part.start" [attr.y1]="sign * 17" [attr.y2]="sign * 33"/>
+                  @if (part.fits) {
+                    <text [attr.x]="part.mid" [attr.y]="sign * 40" dominant-baseline="central">{{ part.text }}</text>
+                  }
+                }
+                <line [attr.x1]="axis.span" [attr.x2]="axis.span" [attr.y1]="sign * 17" [attr.y2]="sign * 33"/>
+              }
+            </g>
+          }
+          @if (showCentre()) {
+            <line class="centre" [attr.x1]="horizontal.x" [attr.x2]="horizontal.x" [attr.y1]="frame.y" [attr.y2]="frame.bottom"/>
+            <line class="centre" [attr.y1]="vertical.y" [attr.y2]="vertical.y" [attr.x1]="frame.x" [attr.x2]="frame.right"/>
+          }
+        </g>
         @for (section of drawing.sections; track section.id) {
           @if (fitsDrawingLabel(section, fontSize())) {
-            <text class="section-label" [attr.x]="section.centerX"
-              [attr.y]="section.labelY">{{ section.label }} سم</text>
+            <text class="section-label" direction="ltr" unicode-bidi="bidi-override" [attr.x]="section.centerX"
+              [attr.y]="section.labelY"><tspan>{{ section.label }}</tspan><tspan direction="rtl" unicode-bidi="isolate"> سم</tspan></text>
           }
         }
         <g class="drawing-dimension" aria-hidden="true">
@@ -114,6 +252,7 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
           <line [attr.x1]="frame.right + frame.profile + 4" [attr.x2]="vertical.x + 6" [attr.y1]="frame.bottom" [attr.y2]="frame.bottom"/>
           <text [attr.transform]="'translate(' + vertical.textX + ' ' + vertical.y + ') rotate(-90)'">{{ vertical.text }} سم</text>
         </g>
+        }
         @if (dividerGrip(); as grip) {
           @let size = handleSize();
           <g class="divider-grip-visual" aria-hidden="true"
@@ -159,6 +298,13 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
           [disabled]="busy || (view().zoom === 1 && !panMode())" (click)="resetView()">ملاءمة الشاشة</button>
       </div>
       <div class="viewport-controls">
+        @if (workspaceView()) {
+          <div class="mode-picker" role="group" aria-label="وضع العرض">
+            @for (option of modes; track option) {
+              <button type="button" [attr.aria-pressed]="mode() === option" (click)="switchMode(option)">{{ option }}</button>
+            }
+          </div>
+        }
         @if (!workspaceView()) {
           <button type="button" class="btn btn-sm" [class.btn-outline]="!panMode()" [class.btn-primary]="panMode()"
             [attr.aria-pressed]="panMode()" [disabled]="busy" data-viewport-pan (click)="setPanMode(!panMode())">إزاحة الرسم</button>
@@ -176,11 +322,22 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
           </div>
         }
       </div>
-      <span class="measurement-hint">اضغط على رقم القياس، أو حدّد قاطع ليظهر موضعه</span>
+      <div class="viewport-controls">
+        <button class="btn btn-sm" type="button" [attr.aria-pressed]="showDimensions()" (click)="showDimensions.set(!showDimensions()); showCentre.set(false)">القياسات</button>
+        <button class="btn btn-sm" type="button" [attr.aria-pressed]="showNumbers()" (click)="showNumbers.set(!showNumbers())">الترقيم</button>
+        <button class="btn btn-sm" type="button" [attr.aria-pressed]="showCentre()" (click)="showCentre.set(!showCentre()); showDimensions.set(true)">المركز</button>
+      </div>
+    </div>
+  }
+  @if (!previewOnly() && showDimensions() && (showCentre() || selectedDistances())) {
+    <div class="axis-summary">
+      @if (showCentre()) { <span>نصف العرض {{ axes()[0].half }} سم · نصف الارتفاع {{ axes()[1].half }} سم</span> }
+      @if (selectedDistances()) { <span>{{ selectedDistances() }}</span> }
     </div>
   }
   <figcaption class="drawing-key">
     <ul aria-label="مفتاح الرسم">
+      @if (showNumbers()) { <li>رقم الخانة · د درفة · ق قاطع</li> }
       <li><span class="key-swatch key-empty" aria-hidden="true"></span>خانة غير مكوّنة</li>
       <li><span class="key-swatch key-glass" aria-hidden="true"></span>زجاج</li>
       <li><span class="key-line" aria-hidden="true"></span>مفصلي</li>
@@ -213,7 +370,9 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
           <td><bdi dir="ltr">{{ section.heightCm }}</bdi></td>
           <td>
             @if (section.opening; as opening) {
-              {{ opening.descriptions.join('، ') }}
+              @for (description of opening.descriptions; track $index) {
+                <span>{{ $index + 1 }} · {{ description }}</span>
+              }
             } @else {
               غير مكوّنة
             }

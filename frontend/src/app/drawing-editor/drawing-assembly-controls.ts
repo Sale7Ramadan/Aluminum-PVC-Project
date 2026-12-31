@@ -49,6 +49,9 @@ const actionLabels = { add: 'اعتمد التجميعة', update: 'اعتمد �
     <workshop-modal [title]="target().assembly ? 'تعديل التجميعة' : 'تكوين الخانة'"
       [wide]="distributed" (closed)="cancelled.emit()">
       <form class="form-stack" (submit)="apply($event)">
+        @if (values.kind === 'fixed' && preset(); as source) {
+          <strong>{{ source.name }}</strong>
+        }
         @if (target().assembly) {
           <p class="current-assembly">التجميعة الحالية <strong>{{ currentName() }}</strong></p>
         }
@@ -254,7 +257,9 @@ export class DrawingAssemblyControls {
     if (this.preset() && !this.initialConfiguration() && form.kind === '') {
       return { kind: 'rejected', message: 'الخانة ضيّقة لتكوين درفتين. وسّع الخانة أو اختار تكويناً آخر.' } as const;
     }
-    const configuration: DrawingAssemblyConfiguration | undefined = form.kind === 'sliding'
+    const initial = this.initialConfiguration();
+    const configuration: DrawingAssemblyConfiguration | undefined = form.kind === 'fixed' && initial?.kind === 'fixed'
+      ? initial : form.kind === 'sliding'
       ? { kind: 'sliding', draft: this.slidingDraft() }
       : form.kind === 'swing' ? { kind: 'swing', draft: this.swingDraft() } : configurationFrom(form);
     return configuration && reviewDrawingAssembly(

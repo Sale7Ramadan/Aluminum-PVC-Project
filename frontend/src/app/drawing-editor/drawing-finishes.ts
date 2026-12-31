@@ -1,0 +1,182 @@
+// الهدف: حفظ مواصفات الإطار والقاطع والخانة والدرفة مع العنصر نفسه.
+// Purpose: Attach workshop selections to their owning frame, divider, leaf or panel.
+import { ChangeDetectionStrategy, Component, computed, inject, signal, input, linkedSignal, output } from '@angular/core';
+import { profiles as slots, systemOf } from './drawing-systems';
+import { WorkshopApi } from '../api';
+import type { Material } from '../models';
+import { GLASS_MM, type DesignV2, type Finish, type Section } from '../../drawing-engine/model/design-v2';
+import { dividersIn, findSection, replaceSection } from '../../drawing-engine/model/section-tree';
+import type { DrawingSelection } from './drawing-selection';
+
+import { panelsOf, updatePanels } from './drawing-finish-edit';
+@Component({
+  selector: 'workshop-finishes',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @if (target(); as part) {
+      @for (id of [part.id]; track id) {
+      <details data-drawing-edit>
+        <summary>{{ part.kind === 'divider' ? 'قطاع القاطع ولونه' : part.kind === 'section' ? 'القطاع والزجاج والإضافات' : 'قطاع الإطار ولونه' }}</summary>
+      <fieldset [disabled]="disabled()" data-drawing-edit>
+        <legend>مواصفات {{ part.kind === 'divider' ? 'القاطع' : part.kind === 'section' ? 'الخانة' : 'الإطار' }}</legend>
+        @if (panels().length) {
+          <select #panel class="select" aria-label="العنصر" (change)="panelId.set(panel.value)" [value]="panelId()">
+            <option value="">الخانة كاملة</option>
+            @for (item of panels(); track item.id) {
+              <option [value]="item.id">{{ item.kind === 'fixed' ? 'لوح' : 'درفة' }} {{ $index + 1 }}</option>
+            }
+          </select>
+        }
+        <label>قطاع العرض
+          <select #face class="select" [value]="finish().profile ?? ''" (change)="patch({profile:+face.value || undefined})">
+            <option value="">تلقائي · {{ defaults().face ?? 'عادي' }}</option>
+            @for (path of slots; track path) { <option [selected]="finish().profile === $index+1" [value]="$index+1">قطاع {{ $index+1 }}</option> }
+          </select>
+        </label>
+        @if (part.kind === 'section') {
+          <label>حلية تثبيت الزجاج
+            <select #bead class="select" [value]="finish().bead ?? ''" (change)="patch({bead:+bead.value || undefined})">
+              <option value="">تلقائي · {{ defaults().bead ?? 'عادي' }}</option>
+              @for (path of slots; track path) { <option [selected]="finish().bead === $index+1" [value]="$index+1">حلية {{ $index+1 }}</option> }
+            </select>
+          </label>
+        }
+        @if (catalog().length) {
+          <label>قطاع من مواد الورشة
+            <select class="select" #stock [value]="finish().code ?? ''" (change)="patch({code:stock.value})">
+              <option value="">اختيار يدوي</option>
+              @for (m of catalog(); track m.id) {
+                @if (m.category === 'profile') { <option [value]="reference(m)">{{ m.name }}</option> }
+              }
+            </select>
+          </label>
+        }
+        <label>رمز القطاع<input #code class="input" list="workshop-profiles" maxlength="48" [value]="finish().code ?? ''"
+          placeholder="من كتالوج الورشة" (change)="patch({code:code.value.trim()})"/></label>
+        <datalist id="workshop-profiles">
+          @for (entry of profiles; track entry) { <option [value]="entry"></option> }
+        </datalist>
+        <label>لون القطاع<select #colour class="select" [value]="finish().colour ?? ''" (change)="patch({colour:colour.value})">
+          <option value="">افتراضي</option><option>أبيض</option><option>فضي</option><option>أسود</option><option>برونزي</option><option>خشبي</option>
+        </select></label>
+        @if (part.kind === 'section') {
+          <label>زجاج من مواد الورشة
+            <select class="select" #sheet [value]="finish().glassRef ?? ''" (change)="patch({glassRef:sheet.value})">
+              <option value="">غير محدد</option>
+              @for (m of catalog(); track m.id) {
+                @if (m.category === 'glass') { <option [value]="reference(m)">{{ m.name }}</option> }
+              }
+            </select>
+          </label>
+          <label>الزجاج (ملم)<select #glass class="select" [value]="finish().glass ?? ''" (change)="patch({glass:+glass.value || undefined})">
+            <option value="">افتراضي</option>
+            @for (mm of sizes; track mm) { <option [value]="mm">{{ mm }}</option> }
+          </select></label>
+          <label>لون الزجاج<select #tint class="select" [value]="finish().tint ?? ''" (change)="patch({tint:tint.value})">
+            <option value="">افتراضي</option><option>شفاف</option><option>أزرق</option><option>دخاني</option><option>أخضر</option><option>مصنفر</option>
+          </select></label>
+          @if (!panelId()) {
+            <label><input #mesh type="checkbox" [checked]="finish().mesh" (change)="patch({mesh:mesh.checked})"/> شبك ناموس</label>
+            <label><input #shutter type="checkbox" [checked]="finish().shutter" (change)="patch({shutter:shutter.checked})"/> رول شتر</label>
+          } @else if (panelType() !== 'fixed') {
+            <label>المقبض<select #handle class="select" [value]="finish().handle ?? ''" (change)="patch({handle:handle.value})">
+              <option value="">افتراضي</option><option>عادي</option><option>بقفل</option><option>غاطس</option><option>مزدوج</option>
+            </select></label>
+          }
+        }
+      </fieldset>
+      </details>
+      }
+    }
+  `,
+  styles: `
+    summary { cursor:pointer; padding:.65rem; background:#edf5fa; font-weight:700; font-size:.82rem; color:#193c51; margin-block:.5rem; border-radius:.35rem; }
+    fieldset { margin-bottom: .8rem; padding: .65rem; border: 1px solid var(--rule); border-radius: .5rem; min-width:0; }
+    legend { font-weight:700; }
+    label,legend { font-size:.81rem; }
+    label { display:block; margin-block:.3rem; }
+    select,.input { width:100%; height:2.35rem; }
+  `,
+})
+export class DrawingFinishes {
+  readonly design = input.required<DesignV2>();
+  readonly selection = input<DrawingSelection | null>(null);
+  readonly disabled = input(false);
+  readonly changed = output<DesignV2>();
+  protected readonly catalog = signal<Material[]>([]);
+
+  constructor() {
+    inject(WorkshopApi).materials().subscribe({
+      next: rows => this.catalog.set(rows.filter(row => row.isActive)),
+      error: () => this.catalog.set([]),
+    });
+  }
+
+  protected reference(material: Material): string {
+    return ('#' + material.id + ' · ' + material.name).slice(0, 48);
+  }
+
+  protected readonly slots = slots;
+  protected readonly defaults = computed(() => {
+    const system = systemOf(this.design());
+    const kind = this.target()?.kind;
+    const leaf = this.leaf();
+    const inherited = this.panelId() ? leaf?.finish : undefined;
+    const sash = leaf?.assembly?.kind === 'sliding' ? system?.sliding : system?.sash;
+    const face = kind === 'frame' ? system?.frame : kind === 'divider' ? system?.divider : inherited?.profile ?? sash;
+    return {face, bead: inherited?.bead ?? system?.bead};
+  });
+  protected readonly sizes = GLASS_MM;
+  protected readonly profiles = ['1500','1502','1504','1505','1506','1507','1508','1509','1511','1512'];
+  protected readonly target = computed(() => {
+    const selected = this.selection();
+    if (selected?.kind === 'section' && findSection(this.design().root, selected.id)?.section.kind !== 'leaf') return null;
+    return selected;
+  });
+  protected readonly leaf = computed(() => {
+    const selected = this.target();
+    if (selected?.kind !== 'section') return null;
+    const section = findSection(this.design().root, selected.id)?.section;
+    return section?.kind === 'leaf' ? section : null;
+  });
+  protected readonly panels = computed(() => panelsOf(this.leaf()?.assembly ?? null));
+  protected readonly panelId = linkedSignal(() => {
+    this.selection();
+
+    return '';
+  });
+  protected readonly panelType = computed(() => this.panels().find(p => p.id === this.panelId())?.kind);
+  protected readonly finish = computed<Finish>(() => {
+    const part = this.target();
+    if (part?.kind === 'frame') return this.design().finish ?? {};
+    if (part?.kind === 'divider') return [...dividersIn(this.design().root)].find(d => d.id === part.id)?.finish ?? {};
+    if (this.panelId()) return this.panels().find(p => p.id === this.panelId())?.finish ?? {};
+    return this.leaf()?.finish ?? {};
+  });
+
+  protected patch(change: Finish): void {
+    const part = this.target();
+    if (!part) return;
+    const design = this.design();
+    const finish = Object.fromEntries(Object.entries({ ...this.finish(), ...change }).filter(([,value]) => !!value));
+    if (part.kind === 'frame') {
+      this.changed.emit({ ...design, finish });
+      return;
+    }
+    if (part.kind === 'divider') {
+      function visit(section: Section): Section {
+        if (section.kind === 'leaf') return section;
+        return { ...section, children: section.children.map(visit),
+          dividers: section.dividers.map(bar => bar.id === part?.id ? { ...bar, finish } : bar) };
+      }
+      this.changed.emit({ ...design, root: visit(design.root) });
+      return;
+    }
+    const leaf = this.leaf();
+    if (!leaf) return;
+    const next = leaf.assembly && this.panelId()
+      ? { ...leaf, assembly: updatePanels(leaf.assembly, new Map([[this.panelId(), finish]])) }
+      : { ...leaf, finish };
+    this.changed.emit({ ...design, root: replaceSection(design.root, next) });
+  }
+}

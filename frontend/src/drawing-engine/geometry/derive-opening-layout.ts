@@ -16,6 +16,7 @@ export interface OpeningPanelGeometry {
 export interface OpeningGeometry {
   readonly sectionId: Id;
   readonly assemblyId: Id;
+  readonly foldSide?: 'left' | 'right';
   readonly axis: Axis | null;
   readonly panels: readonly OpeningPanelGeometry[];
 }
@@ -52,5 +53,5 @@ export function deriveAssemblyOpening(sectionId: Id, bounds: Bounds, assembly: A
       : { ...bounds, topTicks: bounds.topTicks + startTicks, heightTicks: endTicks - startTicks },
     trackIndex: 'trackId' in panel && panel.trackId !== undefined ? tracks?.get(panel.trackId) ?? null : null,
   }));
-  return { sectionId, assemblyId: assembly.id, axis, panels };
+  return { sectionId, assemblyId: assembly.id, axis, panels, ...(assembly.kind === 'swing' && assembly.foldSide ? {foldSide: assembly.foldSide} : {}) };
 }

@@ -198,6 +198,9 @@ test('opening symbols distinguish hinged and tilt directions and follow the phys
   }
   const left = symbol({ id: 'one', kind: 'hinged', hingeEdge: 'left', swing: 'inward' });
   const right = symbol({ id: 'two', kind: 'hinged', hingeEdge: 'right', swing: 'outward' });
+  assert.equal(left.panels[0].hinges.length, 2);
+  assert.ok(left.panels[0].hinges.every(pin => pin.x < left.panels[0].handle.x));
+  assert.ok(right.panels[0].hinges.every(pin => pin.x > right.panels[0].handle.x));
   assert.deepEqual(left.descriptions, ['مفصلي للداخل']);
   assert.deepEqual(right.descriptions, ['مفصلي للخارج']);
   assert.notEqual(left.panels[0].marks[0].path, right.panels[0].marks[0].path);
@@ -282,4 +285,62 @@ test('a single leaf and its outer frame remain distinct even when they share a r
   const targets = createDrawingTargets('root', frame, [{ ...frame, id: 'root' }], []);
   assert.deepEqual(resolveDrawingHit(targets, pointer(7, 20)), { kind: 'frame', id: 'root' });
   assert.deepEqual(resolveDrawingHit(targets, pointer(25, 45)), { kind: 'section', id: 'root' });
+});
+
+test('Projected dimensions use nominal axis gaps, deduplicate aligned bars and retain exact halves', () => {
+  const { dimensionAxes, drawingTags } = require('../dist/drawing-viewer/app/drawing-editor/drawing-svg-view-model.js');
+  const geometry = input();
+  const scene = createDrawingSvgView(geometry);
+  const [x, y] = dimensionAxes({ ...geometry, dividers: [...geometry.dividers, geometry.dividers[0]] }, scene.frame, 14);
+  assert.deepEqual(x.intervals.map(part => part.text), ['70', '110']);
+  assert.deepEqual(y.intervals.map(part => part.text), ['40', '100']);
+  assert.deepEqual([x.half, y.half], ['90', '70']);
+  near(x.ticks[0].at, 0);
+  assert.ok(x.ticks.every(tick => tick.at <= scene.frame.width));
+  const tags = drawingTags(scene, 14, 14);
+  assert.deepEqual(tags.map(tag => tag.label), ['1', '2', '3', 'ق1', 'ق2']);
+  for (const tag of tags) {
+    assert.ok(tags.every(other => other === tag || Math.abs(other.x - tag.x) >= 14 * 2.84 ||
+      Math.abs(other.y - tag.y) >= 14 * 1.36));
+  }
+});
+
+test('Rulers stay bounded and narrow gaps keep their values without drawing overlapping labels', () => {
+  const { dimensionAxes } = require('../dist/drawing-viewer/app/drawing-editor/drawing-svg-view-model.js');
+  const geometry = input();
+  const [x] = dimensionAxes(geometry, { x: 0, y: 0, width: 10, height: 8 }, 16);
+  assert.equal(x.intervals[0].fits, false);
+  assert.equal(x.intervals[0].text, '70');
+  assert.ok(x.ticks.length < 10);
+});
+
+test('PS50 study groups stock by code, includes kerf, and rejects impossible cuts', () => {
+  const { planPS50 } = require('../dist/drawing-viewer/app/drawing-editor/drawing-svg-view-model.js');
+  const plan = planPS50(1800, 1400, 2, 6000, 3, false);
+  near(plan.glass.width, 872.65);
+  near(plan.glass.height, 1241.4);
+  assert.equal(plan.bars.filter(bar => bar.code === '1507').length, 1);
+  for (const bar of plan.bars) {
+    near(bar.remaining + bar.cuts.reduce((sum, length) => sum + length + 3, 0), 6000);
+  }
+  assert.equal(planPS50(1800, 1400, 3, 1500, 3, false), null);
+  assert.equal(planPS50(1800, 1400, 4, 6000, 3, true).rows[4].code, '1505');
+});
+
+test('System changes projected faces without moving dividers and retains manual choices', () => {
+  const {resolveProfiles} = require('../dist/drawing-viewer/app/drawing-editor/drawing-systems.js');
+  const design = structuredClone(sample.design);
+  const geometry = input();
+  const draw = () => createDrawingSvgView(geometry,deriveOpeningLayout(design.root,geometry),resolveProfiles(design));
+  const legacy = draw();
+  design.profileSystem = 'light';
+  const light = draw();
+  design.profileSystem = 'pvc';
+  const pvc = draw();
+  assert.ok(light.frame.profile < legacy.frame.profile && pvc.frame.profile > legacy.frame.profile);
+  assert.equal(light.dividers[0].x1,pvc.dividers[0].x1);
+  assert.notEqual(light.dividers[0].profile,pvc.dividers[0].profile);
+  design.root.dividers[0].finish = {profile:3};
+  assert.equal(draw().dividers[0].profile,light.dividers[0].profile);
+  assert.notEqual(light.sections[0].opening.panels[0].bead,pvc.sections[0].opening.panels[0].bead);
 });

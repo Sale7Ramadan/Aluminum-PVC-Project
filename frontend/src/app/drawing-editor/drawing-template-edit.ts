@@ -35,11 +35,13 @@ export function reviewDrawingTemplate(
     }
     const design = {
       ...copyDesignWithNewIds(source, ids),
-      profileSlot: current.profileSlot,
-      glassMm: current.glassMm,
+      finish: template.kind === 'custom' ? source.finish : current.finish,
+      profileSystem: template.kind === 'custom' ? source.profileSystem : current.profileSystem,
+      profileSlot: template.kind === 'custom' ? source.profileSlot : current.profileSlot,
+      glassMm: template.kind === 'custom' ? source.glassMm : current.glassMm,
     };
     const geometry = validateDesign(design);
-    const needsConfirmation = current.root.kind === 'split' || current.root.assembly !== null ||
+    const needsConfirmation = template.kind === 'custom' || current.root.kind === 'split' || current.root.assembly !== null ||
       current.root.fixedSpan?.x !== undefined || current.root.fixedSpan?.y !== undefined ||
       current.kind !== design.kind || current.extent.widthTicks !== design.extent.widthTicks ||
       current.extent.heightTicks !== design.extent.heightTicks;

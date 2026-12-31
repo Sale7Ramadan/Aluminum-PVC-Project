@@ -94,10 +94,12 @@ function legacyPercentages(input: unknown): number[] {
 }
 
 function checkV2(value: JsonObject): void {
-  keys(value, ['schemaVersion', 'unit', 'kind', 'extent', 'root', 'alignmentGroups'], ['profileSlot', 'glassMm']);
+  keys(value, ['schemaVersion', 'unit', 'kind', 'extent', 'root', 'alignmentGroups'], ['profileSlot', 'glassMm', 'finish','profileSystem']);
+  if (value.profileSystem !== undefined && !['light','wide','pvc'].includes(value.profileSystem as string)) invalid();
+  checkFinish(value.finish);
   if (value.profileSlot != null) {
     integer(value.profileSlot);
-    if (Number(value.profileSlot) < 1 || Number(value.profileSlot) > 6) invalid();
+    if (Number(value.profileSlot) < 1 || Number(value.profileSlot) > 12) invalid();
   }
   if (value.glassMm != null && !GLASS_MM.some(mm => mm === value.glassMm)) invalid();
   if (value.unit !== 'mm' || !oneOf(value.kind, 'window', 'door')) invalid();
@@ -126,13 +128,15 @@ function checkSection(input: unknown, depth: number): void {
   }
 
   if (value.kind === 'leaf') {
-    keys(value, ['id', 'kind', 'assembly'], ['fixedSpan']);
+    keys(value, ['id', 'kind', 'assembly'], ['fixedSpan','finish']);
+    checkFinish(value.finish);
     if (value.assembly !== null) checkAssembly(value.assembly);
   } else if (value.kind === 'split') {
     keys(value, ['id', 'kind', 'axis', 'dividers', 'children'], ['fixedSpan']);
     axis(value.axis);
     for (const divider of array(value.dividers)) {
-      const dividerValue = object(divider, ['id', 'offsetTicks']);
+      const dividerValue = object(divider, ['id', 'offsetTicks'], ['finish']);
+      checkFinish(dividerValue.finish);
       string(dividerValue.id);
       integer(dividerValue.offsetTicks);
     }
@@ -151,7 +155,8 @@ function checkAssembly(input: unknown): void {
       checkPanel(value.panel, 'fixed');
       return;
     case 'swing':
-      keys(value, ['id', 'kind', 'axis', 'panels']);
+      keys(value, ['id', 'kind', 'axis', 'panels'], ['foldSide']);
+      if (value.foldSide !== undefined && !oneOf(value.foldSide, 'left', 'right')) invalid();
       break;
     case 'sliding':
       keys(value, ['id', 'kind', 'axis', 'panels', 'tracks']);
@@ -169,33 +174,50 @@ function checkAssembly(input: unknown): void {
   }
 }
 
+function checkFinish(input: unknown): void {
+  if (input == null) return;
+  const finish = object(input, [], ['code', 'glassRef', 'colour', 'glass', 'tint', 'handle', 'mesh', 'shutter','profile','bead']);
+  for (const slot of [finish.profile,finish.bead]) {
+    if (slot != null && (!Number.isInteger(slot) || Number(slot)<1 || Number(slot)>12)) invalid();
+  }
+  for (const key of ['code', 'glassRef', 'colour', 'tint', 'handle']) {
+    const value = finish[key];
+    if (value != null && (typeof value !== 'string' || value.length > 48)) invalid();
+  }
+  for (const flag of [finish.mesh, finish.shutter]) {
+    if (flag != null && typeof flag !== 'boolean') invalid();
+  }
+  if (finish.glass != null && !GLASS_MM.some(mm => mm === finish.glass)) invalid();
+}
+
 function checkPanel(input: unknown, assembly: 'fixed' | 'swing' | 'sliding'): void {
   const value = object(input);
   string(value.id);
+  checkFinish(value.finish);
   switch (value.kind) {
     case 'fixed':
-      keys(value, ['id', 'kind'], ['trackId']);
+      keys(value, ['id', 'kind'], ['trackId', 'finish']);
       if (Object.hasOwn(value, 'trackId')) string(value.trackId);
       return;
     case 'hinged':
-      keys(value, ['id', 'kind', 'hingeEdge', 'swing']);
+      keys(value, ['id', 'kind', 'hingeEdge', 'swing'], ['finish']);
       edge(value.hingeEdge);
       swing(value.swing);
       break;
     case 'tilt':
-      keys(value, ['id', 'kind', 'pivotEdge', 'swing']);
+      keys(value, ['id', 'kind', 'pivotEdge', 'swing'], ['finish']);
       edge(value.pivotEdge);
       swing(value.swing);
       break;
     case 'tiltTurn':
-      keys(value, ['id', 'kind', 'hingeEdge', 'tiltPivotEdge', 'turnSwing', 'tiltSwing']);
+      keys(value, ['id', 'kind', 'hingeEdge', 'tiltPivotEdge', 'turnSwing', 'tiltSwing'], ['finish']);
       edge(value.hingeEdge);
       edge(value.tiltPivotEdge);
       swing(value.turnSwing);
       swing(value.tiltSwing);
       break;
     case 'sliding':
-      keys(value, ['id', 'kind', 'trackId', 'direction']);
+      keys(value, ['id', 'kind', 'trackId', 'direction'], ['finish']);
       string(value.trackId);
       if (!oneOf(value.direction, 'positive', 'negative', 'both')) invalid();
       break;
