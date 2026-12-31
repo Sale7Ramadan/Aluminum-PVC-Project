@@ -1,6 +1,6 @@
 // الهدف: اختيار اختصارات القطاع والزجاج للرسم دون تغيير أبعاد التصنيع أو الأسعار.
 // Purpose: Choose drawing-wide profile and glass presets independently of pricing and machining.
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, signal, input, output } from '@angular/core';
 import { profiles, systems, systemOf } from './drawing-systems';
 import { GLASS_MM, type DesignV2 } from '../../drawing-engine/model/design-v2';
 
@@ -20,13 +20,25 @@ import { GLASS_MM, type DesignV2 } from '../../drawing-engine/model/design-v2';
         <p>توزيع تجريبي للعرض فقط. التعديلات اليدوية تبقى كما هي.</p>
         <div class="tiles">
           @for (part of [['إطار',s.frame],['قاطع',s.divider],['درفة',s.sash],['سحّاب',s.sliding],['حلية الزجاج',s.bead]]; track $index) {
-            <div class="auto">
+            <button type="button" class="auto" [attr.aria-pressed]="active() === $index" (click)="active.set(active() === $index ? -1 : $index)">
               <svg viewBox="0 0 60 40"><path [attr.d]="profiles[+part[1]-1]" fill="none" stroke="currentColor" stroke-width="2"/></svg>
               {{ part[0] }} {{ part[1] }}
-            </div>
+            </button>
           }
         </div>
-        <p>حدّد عنصراً بالرسم لتغيير قطاعه.</p>
+        @if (active() >= 0) {
+          @let n = [s.frame,s.divider,s.sash,s.sliding,s.bead][active()];
+          <div class="zoom" role="status">
+            <svg viewBox="0 0 60 40" aria-hidden="true"><path [attr.d]="profiles[n-1]" fill="#c3e6eb" fill-rule="evenodd" stroke="#183e53" stroke-width="1.4"/></svg>
+            <svg viewBox="0 0 100 65" aria-hidden="true">
+              <rect x="5" y="5" width="90" height="55" fill="#d5ecf6" stroke="#668492" stroke-width="5"/>
+              <path d="M47 5V60 M52 10H90V55H52Z" stroke="#668492" stroke-width="3" fill="none"/>
+              <path [attr.d]="['M5 5H95V60H5Z','M47 5V60','M52 10H90V55H52Z','M6 54H94M22 46H42L35 40M42 46L35 51','M57 15H85V50H57Z'][active()]" stroke="#bd4800" stroke-width="4" fill="none"/>
+            </svg>
+            {{ ['الحلق حول الشباك','الفاصل بين الخانات','إطار الدرفة المتحركة','درفة على مسار سحّاب','حافة تثبيت الزجاج'][active()] }}
+          </div>
+        }
+        <p>اضغط على المقطع لتكبيره. لتغييره، حدّد العنصر على الرسم.</p>
       } @else {
       <h3>نوع البروفيل <small>مقاطع تجريبية</small></h3>
       @if (design().profileSlot; as slot) {
@@ -80,6 +92,8 @@ import { GLASS_MM, type DesignV2 } from '../../drawing-engine/model/design-v2';
     .profile-preview { display:flex; align-items:center; background:#e1f5f0; font-size:.85rem; color:#10534b; padding:.4rem; margin-bottom:.4rem; }
     .profile-preview svg { width:49%; height:54px; }
     .library-thumbnail { touch-action:none; cursor:grab; }
+    .zoom { background:#f0f7fa; text-align:center; font-weight:700; font-size:.82rem; margin-top:.5rem; padding:.4rem; }
+    .zoom svg { height:90px; }
     .auto { background:#e1f4ef; text-align:center; font-size:.76rem; padding:.3rem; }
     select { width:100%; margin-block:.5rem; }
     .tiles { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.3rem; }
@@ -104,9 +118,11 @@ export class DrawingMaterials {
   readonly glassDrag = output<{event:PointerEvent;mm:number}>();
   readonly changed = output<DesignV2>();
   protected readonly thicknesses = GLASS_MM;
+  protected readonly active = signal(-1);
   protected readonly systems = systems;
   protected readonly systemOf = systemOf;
   protected selectSystem(id: string): void {
+    this.active.set(-1);
     const next = { ...this.design() };
     const system = systems.find(item => item.id === id);
     if (system) next.profileSystem = system.id;

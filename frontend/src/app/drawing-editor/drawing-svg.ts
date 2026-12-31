@@ -117,6 +117,9 @@ interface PointerDrag {
       border-inline-start: 1px solid var(--rule);
       background: var(--color-base-100);
     }
+    @media(min-width:1051px) {
+      :host(.workspace-view) .drawing-inspector { min-height:0; height:0; min-block-size:100%; overflow-y:auto; scrollbar-gutter:stable; }
+    }
     :host(.workspace-view) .dimensions {
       border-block-start: 1px solid var(--rule);
       border-block-end: 1px solid var(--rule);

@@ -15,10 +15,9 @@ import { panelsOf, updatePanels } from './drawing-finish-edit';
   template: `
     @if (target(); as part) {
       @for (id of [part.id]; track id) {
-      <details data-drawing-edit>
-        <summary>{{ part.kind === 'divider' ? 'قطاع القاطع ولونه' : part.kind === 'section' ? 'القطاع والزجاج والإضافات' : 'قطاع الإطار ولونه' }}</summary>
+
       <fieldset [disabled]="disabled()" data-drawing-edit>
-        <legend>مواصفات {{ part.kind === 'divider' ? 'القاطع' : part.kind === 'section' ? 'الخانة' : 'الإطار' }}</legend>
+
         @if (panels().length) {
           <select #panel class="select" aria-label="العنصر" (change)="panelId.set(panel.value)" [value]="panelId()">
             <option value="">الخانة كاملة</option>
@@ -27,20 +26,30 @@ import { panelsOf, updatePanels } from './drawing-finish-edit';
             }
           </select>
         }
-        <label>قطاع العرض
-          <select #face class="select" [value]="finish().profile ?? ''" (change)="patch({profile:+face.value || undefined})">
-            <option value="">تلقائي · {{ defaults().face ?? 'عادي' }}</option>
-            @for (path of slots; track path) { <option [selected]="finish().profile === $index+1" [value]="$index+1">قطاع {{ $index+1 }}</option> }
-          </select>
-        </label>
-        @if (part.kind === 'section') {
-          <label>حلية تثبيت الزجاج
-            <select #bead class="select" [value]="finish().bead ?? ''" (change)="patch({bead:+bead.value || undefined})">
-              <option value="">تلقائي · {{ defaults().bead ?? 'عادي' }}</option>
-              @for (path of slots; track path) { <option [selected]="finish().bead === $index+1" [value]="$index+1">حلية {{ $index+1 }}</option> }
-            </select>
-          </label>
+        @for (role of (part.kind === 'section' ? ['profile','bead'] : ['profile']); track role) {
+          @let bead = role === 'bead';
+          @let chosen = bead ? finish().bead : finish().profile;
+          @let current = chosen ?? (bead ? defaults().bead : defaults().face);
+          <details class="picker">
+            <summary>
+              @if (current) {
+                <svg viewBox="0 0 60 40"><path [attr.d]="slots[current-1]"/></svg>
+              }
+              {{ bead ? 'حلية الزجاج' : part.kind === 'frame' ? 'قطاع الإطار' : part.kind === 'divider' ? 'قطاع القاطع' : 'قطاع الخانة' }}
+              {{ current }} · تغيير
+            </summary>
+            <button type="button" class="reset" [disabled]="!chosen" (click)="patch(bead ? {bead:undefined} : {profile:undefined})">تلقائي حسب النظام</button>
+            <div class="choices">
+              @for (path of slots; track path) {
+                <button type="button" [attr.aria-pressed]="current === $index+1" [attr.aria-label]="(bead ? 'حلية ' : 'قطاع ') + ($index+1)"
+                  (click)="patch(bead ? {bead:$index+1} : {profile:$index+1})">
+                  <svg viewBox="0 0 60 40"><path [attr.d]="path"/></svg>{{ $index+1 }}
+                </button>
+              }
+            </div>
+          </details>
         }
+        <details><summary>اللون والمواد والإضافات</summary>
         @if (catalog().length) {
           <label>قطاع من مواد الورشة
             <select class="select" #stock [value]="finish().code ?? ''" (change)="patch({code:stock.value})">
@@ -84,12 +93,18 @@ import { panelsOf, updatePanels } from './drawing-finish-edit';
             </select></label>
           }
         }
+        </details>
       </fieldset>
-      </details>
       }
     }
   `,
   styles: `
+    .choices { display:grid;grid-template-columns:repeat(3,1fr);gap:4px; }
+    button { border:1px solid #b4cbd5; border-radius:5px; padding:4px; cursor:pointer; color:#17354a; }
+    button[aria-pressed=true] { background:#c2f3df; border-color:#006957; }
+    .reset { width:100%; margin-bottom:.4rem; font-size:.8rem; }
+    .picker svg { width:100%; height:34px; fill:#c9e6ec; fill-rule:evenodd; stroke:#163d52; stroke-width:2; }
+    summary svg { display:block; height:53px !important; }
     summary { cursor:pointer; padding:.65rem; background:#edf5fa; font-weight:700; font-size:.82rem; color:#193c51; margin-block:.5rem; border-radius:.35rem; }
     fieldset { margin-bottom: .8rem; padding: .65rem; border: 1px solid var(--rule); border-radius: .5rem; min-width:0; }
     legend { font-weight:700; }
