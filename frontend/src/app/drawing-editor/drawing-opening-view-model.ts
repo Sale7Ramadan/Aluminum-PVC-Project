@@ -3,7 +3,8 @@
 
 import type { Panel } from '../../drawing-engine/model/assemblies';
 import { faceWidth } from './drawing-systems';
-import type { Axis, Finish } from '../../drawing-engine/model/design-v2';
+import type {DisplayFinish} from './drawing-systems';
+import type { Axis } from '../../drawing-engine/model/design-v2';
 import type { Bounds } from '../../drawing-engine/geometry/derive-layout';
 import type { OpeningGeometry, OpeningPanelGeometry } from '../../drawing-engine/geometry/derive-opening-layout';
 
@@ -24,7 +25,7 @@ interface OpeningMark {
   readonly badge?: { readonly x: number; readonly y: number; readonly scale: number; readonly direction: SideOfOpening };
 }
 
-export function projectOpening(opening: OpeningGeometry, projectBounds: (bounds: Bounds) => DrawingBox, parts = new Map<string, Finish>()) {
+export function projectOpening(opening: OpeningGeometry, projectBounds: (bounds: Bounds) => DrawingBox, parts = new Map<string, DisplayFinish>()) {
   // Paint the back tracks first and leave the front track visible from inside.
   const depth = (item: OpeningPanelGeometry) => item.trackIndex ?? Number.POSITIVE_INFINITY;
   const order = new Map(opening.panels.map(({ panel }, index) => [panel.id, index + 1]));
@@ -45,12 +46,12 @@ export function projectOpening(opening: OpeningGeometry, projectBounds: (bounds:
   };
 }
 
-function projectPanel({ panel, trackIndex }: OpeningPanelGeometry, axis: Axis | null, box: DrawingBox, finish?: Finish) {
+function projectPanel({ panel, trackIndex }: OpeningPanelGeometry, axis: Axis | null, box: DrawingBox, finish?: DisplayFinish) {
   const span = Math.min(box.width, box.height);
   // An inset trim keeps a rear sash legible when two tracks overlap in projection.
   const rearTrim = trackIndex === null || trackIndex === 0 ? 0 : Math.min(9, 4 + trackIndex * 2, span * .11);
   const visibleBox = inset(box, rearTrim);
-  const profile = Math.min(faceWidth(finish?.profile, panel.kind === 'fixed' ? 6 : 12), Math.min(visibleBox.width, visibleBox.height) * .18);
+  const profile = Math.min(faceWidth(finish?.profile, panel.kind === 'fixed' ? 6 : 12,finish?.faceMm), Math.min(visibleBox.width, visibleBox.height) * .18);
   const frame = inset(visibleBox, profile / 2);
   const glass = inset(visibleBox, profile);
   const reflection = span >= 44 ? reflect(glass) : '';
@@ -78,7 +79,7 @@ function projectPanel({ panel, trackIndex }: OpeningPanelGeometry, axis: Axis | 
     y: edge === 'top' ? frame.y + frame.height : edge === 'bottom' ? frame.y : glass.y + glass.height / 2,
     angle: edge === 'top' || edge === 'bottom' ? 90 : 0,
   } : null;
-  return { bead: faceWidth(finish?.bead,profile * .29), hinges, handle, id: panel.id, kind: panel.kind, trackIndex, box, profile, frame, glass, reflection, marks };
+  return { bead: faceWidth(finish?.bead,profile * .29,finish?.beadMm), hinges, handle, id: panel.id, kind: panel.kind, trackIndex, box, profile, frame, glass, reflection, marks };
 }
 
 function inset(box: DrawingBox, gap: number): DrawingBox {

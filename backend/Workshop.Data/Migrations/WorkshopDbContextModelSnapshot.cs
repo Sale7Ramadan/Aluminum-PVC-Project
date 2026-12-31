@@ -255,6 +255,26 @@ namespace Workshop.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Workshop.Business.Entities.ProfileCatalog", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<JsonElement>("Content")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("content");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("profile_catalog", (string)null);
+                });
+
             modelBuilder.Entity("Workshop.Business.Entities.Project", b =>
                 {
                     b.Property<long>("Id")

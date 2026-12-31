@@ -53,6 +53,13 @@ interface PointerDrag {
   templateUrl: './drawing-svg.html',
   styles: `
     :host { display: block; min-inline-size: 0; }
+    :host(.workspace-view.with-properties.basic-view) {
+      grid-template-columns:minmax(0,1fr);
+      grid-template-areas:"board";
+    }
+    :host(.workspace-view.basic-view) :is(.drawing-inspector,.dimensions,.drawing-key) {display:none;}
+    :host(.workspace-view.basic-view) .drawing-viewport { max-inline-size:min(78rem, max(43rem,96vh)); }
+    :host(.workspace-view.basic-view) .drawing-canvas { background-size:2rem 2rem; }
     .drawing-inspector:empty { display: none; }
     :host(.preview-only) :is(.drawing-key, .dimensions) { display: none; }
     :host(.compact-preview) :is(.drawing-dimension, .section-label) { display: none; }

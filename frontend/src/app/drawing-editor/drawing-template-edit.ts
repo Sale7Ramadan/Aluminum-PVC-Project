@@ -36,6 +36,7 @@ export function reviewDrawingTemplate(
     const design = {
       ...copyDesignWithNewIds(source, ids),
       finish: template.kind === 'custom' ? source.finish : current.finish,
+      workshopSystem: template.kind === 'custom' ? source.workshopSystem : current.workshopSystem,
       profileSystem: template.kind === 'custom' ? source.profileSystem : current.profileSystem,
       profileSlot: template.kind === 'custom' ? source.profileSlot : current.profileSlot,
       glassMm: template.kind === 'custom' ? source.glassMm : current.glassMm,

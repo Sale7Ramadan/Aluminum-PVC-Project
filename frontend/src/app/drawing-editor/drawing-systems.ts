@@ -23,11 +23,17 @@ export const systems = [
 ] as const;
 
 export function systemOf(design?: DesignV2) {
+  const saved = design?.workshopSystem;
+  if (saved) {
+    return {name:saved.name,frame:saved.frame.shape,divider:saved.divider.shape,sash:saved.sash.shape,
+      sliding:saved.sliding.shape,bead:saved.bead.shape};
+  }
   return systems.find(item => item.id === design?.profileSystem);
 }
 
 // SVG units only. These are not fabrication dimensions.
-export function faceWidth(slot: number | undefined, fallback: number) {
+export function faceWidth(slot: number | undefined, fallback: number, face?:number|null) {
+  if (face) return fallback * Math.max(.6, Math.min(1.48,face / (fallback < 6 ? 15 : 55)));
   const ratios = [0.78,1.32,0.82,0.92,0.86,1.25,1.35,0.68,1.18,1.26,1.12,1.48];
   return slot ? fallback * (ratios[slot-1] ?? 1) : fallback;
 }
@@ -35,15 +41,17 @@ export function faceWidth(slot: number | undefined, fallback: number) {
 import type { Finish } from '../../drawing-engine/model/design-v2';
 import { sectionsIn } from '../../drawing-engine/model/section-tree';
 
+export type DisplayFinish = Finish & { faceMm?: number|null; beadMm?:number|null };
 export function resolveProfiles(design?: DesignV2) {
-  const parts = new Map<string, Finish>();
+  const parts = new Map<string, DisplayFinish>();
   if (!design) return parts;
+  const saved = design.workshopSystem;
   const system = systemOf(design);
-  parts.set(design.root.id, { ...design.finish, profile:design.finish?.profile ?? system?.frame });
+  parts.set(design.root.id, { ...design.finish, faceMm:design.finish?.profile ? null : saved?.frame.face, profile:design.finish?.profile ?? system?.frame });
   for (const section of sectionsIn(design.root)) {
     if (section.kind === 'split') {
       for (const bar of section.dividers) {
-        parts.set(bar.id, {...bar.finish, profile:bar.finish?.profile ?? system?.divider});
+        parts.set(bar.id, {...bar.finish, faceMm:bar.finish?.profile ? null : saved?.divider.face, profile:bar.finish?.profile ?? system?.divider});
       }
       continue;
     }
@@ -54,6 +62,8 @@ export function resolveProfiles(design?: DesignV2) {
       const fallback = assembly.kind === 'sliding' ? system?.sliding : system?.sash;
       parts.set(panel.id, {
         ...section.finish, ...panel.finish,
+        faceMm: panel.finish?.profile || section.finish?.profile ? null : (assembly.kind === 'sliding' ? saved?.sliding : saved?.sash)?.face,
+        beadMm: panel.finish?.bead || section.finish?.bead ? null : saved?.bead.face,
         profile: panel.finish?.profile ?? section.finish?.profile ?? fallback,
         bead: panel.finish?.bead ?? section.finish?.bead ?? system?.bead,
       });

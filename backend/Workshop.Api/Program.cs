@@ -38,6 +38,8 @@ builder.Services.AddScoped<IDrawingDraftRepository, DrawingDraftRepository>();
 builder.Services.AddScoped<DrawingDraftService>();
 builder.Services.AddScoped<IDrawingTemplateRepository, DrawingTemplateRepository>();
 builder.Services.AddScoped<DrawingTemplateService>();
+builder.Services.AddScoped<IProfileCatalogRepository, ProfileCatalogRepository>();
+builder.Services.AddScoped<ProfileCatalogService>();
 builder.Services.AddScoped<IWorkshopUnitOfWork, WorkshopUnitOfWork>();
 builder.Services.AddScoped<CustomerService>();
 builder.Services.AddScoped<CatalogService>();

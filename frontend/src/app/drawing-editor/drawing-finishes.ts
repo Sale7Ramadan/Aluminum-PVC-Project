@@ -13,7 +13,18 @@ import { panelsOf, updatePanels } from './drawing-finish-edit';
   selector: 'workshop-finishes',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (target(); as part) {
+    @if (simpleGlass()) {
+      <fieldset class="glass-strip" data-drawing-edit [disabled]="disabled()">
+        <legend>سماكة كل ألواح الخانة بالملم</legend>
+        @for (mm of sizes; track mm) {
+          <button type="button" [attr.aria-pressed]="commonGlass() === mm" (click)="patch({glass:mm})">
+            <svg viewBox="0 0 30 28" width="30" height="28" aria-hidden="true"><path d="M3 8L18 2V20L3 26Z" fill="#a6dfff" stroke="#28577a"/><path [attr.d]="'M18 2h'+(2+mm/5)+'v18H18Z'" fill="#467a92"/></svg>
+            {{ mm }}
+          </button>
+        }
+        <button type="button" (click)="patch({glass:undefined})">تلقائي</button>
+      </fieldset>
+    } @else if (target(); as part) {
       @for (id of [part.id]; track id) {
 
       <fieldset [disabled]="disabled()" data-drawing-edit>
@@ -99,6 +110,8 @@ import { panelsOf, updatePanels } from './drawing-finish-edit';
     }
   `,
   styles: `
+    .glass-strip { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem; margin:.5rem; }
+    .glass-strip button { display:flex; align-items:center; min-height:44px; }
     .choices { display:grid;grid-template-columns:repeat(3,1fr);gap:4px; }
     button { border:1px solid #b4cbd5; border-radius:5px; padding:4px; cursor:pointer; color:#17354a; }
     button[aria-pressed=true] { background:#c2f3df; border-color:#006957; }
@@ -114,14 +127,17 @@ import { panelsOf, updatePanels } from './drawing-finish-edit';
   `,
 })
 export class DrawingFinishes {
+  readonly simpleGlass = input(false);
   readonly design = input.required<DesignV2>();
   readonly selection = input<DrawingSelection | null>(null);
   readonly disabled = input(false);
   readonly changed = output<DesignV2>();
   protected readonly catalog = signal<Material[]>([]);
 
-  constructor() {
-    inject(WorkshopApi).materials().subscribe({
+  private readonly api = inject(WorkshopApi);
+  ngOnInit(): void {
+    if (this.simpleGlass()) return;
+    this.api.materials().subscribe({
       next: rows => this.catalog.set(rows.filter(row => row.isActive)),
       error: () => this.catalog.set([]),
     });
@@ -169,6 +185,11 @@ export class DrawingFinishes {
     return this.leaf()?.finish ?? {};
   });
 
+  protected readonly commonGlass = computed(() => {
+    const values = this.panels().map(panel => panel.finish?.glass ?? this.leaf()?.finish?.glass ?? this.design().glassMm);
+    return values.every(value => value === values[0]) ? values[0] : undefined;
+  });
+
   protected patch(change: Finish): void {
     const part = this.target();
     if (!part) return;
@@ -189,6 +210,17 @@ export class DrawingFinishes {
     }
     const leaf = this.leaf();
     if (!leaf) return;
+    if (this.simpleGlass() && leaf.assembly) {
+      const overrides = new Map<string, Finish>();
+      for (const panel of this.panels()) {
+        if (!panel.finish?.glass) continue;
+        const {glass, ...rest} = panel.finish;
+        overrides.set(panel.id, rest);
+      }
+      const assembly = updatePanels(leaf.assembly, overrides);
+      this.changed.emit({ ...design, root: replaceSection(design.root, { ...leaf, assembly, finish }) });
+      return;
+    }
     const next = leaf.assembly && this.panelId()
       ? { ...leaf, assembly: updatePanels(leaf.assembly, new Map([[this.panelId(), finish]])) }
       : { ...leaf, finish };

@@ -14,6 +14,20 @@ export interface Extent {
   readonly heightTicks: Ticks;
 }
 
+export interface ProfileSnapshot {
+  code: string;
+  shape: number;
+  face: number | null;
+}
+export interface SystemSnapshot {
+  name: string;
+  frame: ProfileSnapshot;
+  divider: ProfileSnapshot;
+  sash: ProfileSnapshot;
+  sliding: ProfileSnapshot;
+  bead: ProfileSnapshot;
+}
+
 export interface Finish {
   readonly profile?: number;
   readonly bead?: number;
@@ -64,6 +78,7 @@ export const GLASS_MM = [6, 8, 12, 20, 24, 40, 10] as const;
 
 export interface DesignV2 {
   readonly finish?: Finish;
+  readonly workshopSystem?: SystemSnapshot;
   readonly profileSystem?: 'light' | 'wide' | 'pvc';
   readonly profileSlot?: number;
   readonly glassMm?: typeof GLASS_MM[number];

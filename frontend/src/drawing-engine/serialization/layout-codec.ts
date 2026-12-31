@@ -94,7 +94,18 @@ function legacyPercentages(input: unknown): number[] {
 }
 
 function checkV2(value: JsonObject): void {
-  keys(value, ['schemaVersion', 'unit', 'kind', 'extent', 'root', 'alignmentGroups'], ['profileSlot', 'glassMm', 'finish','profileSystem']);
+  keys(value, ['schemaVersion', 'unit', 'kind', 'extent', 'root', 'alignmentGroups'], ['profileSlot', 'glassMm', 'finish','profileSystem','workshopSystem']);
+  if (value.workshopSystem !== undefined) {
+    const roles = ['frame','divider','sash','sliding','bead'];
+    const system = object(value.workshopSystem, ['name', ...roles], []);
+    if (typeof system.name !== 'string' || !system.name.trim() || system.name.length > 48) invalid();
+    for (const role of roles) {
+      const p = object(system[role], ['code','shape'], ['face']);
+      if (typeof p.code !== 'string' || !p.code.trim() || p.code.length > 48 ||
+          !Number.isInteger(p.shape) || Number(p.shape)<1 || Number(p.shape)>12) invalid();
+      if (p.face != null && (typeof p.face !== 'number' || !(p.face > 0 && p.face <= 1000))) invalid();
+    }
+  }
   if (value.profileSystem !== undefined && !['light','wide','pvc'].includes(value.profileSystem as string)) invalid();
   checkFinish(value.finish);
   if (value.profileSlot != null) {

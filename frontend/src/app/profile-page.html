@@ -1,0 +1,57 @@
+<!-- الهدف: اختيار القطاعات وتحرير الأنظمة. Purpose: Edit profiles and system defaults. -->
+<header><h1>الأنظمة والقطاعات</h1>
+@if (data(); as c) {
+<button class="btn btn-primary" [disabled]="saving() || (!dirty && c.revision > 0)" (click)="save(c)">{{ saving() ? 'جارٍ الحفظ…' : 'حفظ الكتالوج' }}</button>
+}</header>
+<p role="status">{{ message() || (dirty ? 'تعديلات غير محفوظة' : '') }}</p>
+@if (data(); as c) {
+<fieldset [disabled]="saving()" (input)="touch()" (change)="dirty=true">
+<nav><button [class.active]="!systems" (click)="systems=false; index=0">القطاعات · {{ c.profiles.length }}</button>
+<button [class.active]="systems" (click)="systems=true; index=0">الأنظمة · {{ c.systems.length }}</button>
+<button (click)="add(c)">＋ {{ systems ? 'إضافة نظام' : 'إضافة قطاع' }}</button></nav>
+<p>بيانات البداية من <a href="https://altestgroup.com/pdf/system/14/en.pdf#page=9" target="_blank" rel="noopener">كتالوج ALTEST</a> للأرقام والأوزان النظرية فقط. الرسومات وتوزيع القطاعات تقريبية للتجربة. الأسعار لا تدخل في تسعير المشروع.</p>
+<div class="layout">
+<aside>
+@if (systems) {
+  @for (s of c.systems; track $index) {
+    <button [class.active]="index===$index" (click)="index=$index">{{s.name || 'نظام جديد'}} {{s.active?'':'· مخفي'}}</button>
+  }
+} @else {
+  @for (p of c.profiles; track $index) {
+    <button [class.active]="index===$index" (click)="index=$index"><svg viewBox="0 0 60 40"><path [attr.d]="paths[p.shape-1]"/></svg>
+      <bdi>{{p.code || 'جديد'}}</bdi> <bdi>{{p.name.endsWith(' · '+p.code) ? p.name.slice(0,-p.code.length-3) : p.name}}</bdi> {{p.active?'':'· مخفي'}}</button>
+  }
+}
+</aside>
+<section>
+@if (systems) {
+  @let s = c.systems[index];
+  <h2>توزيع القطاعات الافتراضي</h2>
+  <div class="fields">
+    <label>اسم النظام<input maxlength="48" [(ngModel)]="s.name"/></label>
+    <label>المادة<input maxlength="48" [(ngModel)]="s.material"/></label>
+    @for (role of roles; track role[0]) {
+      <label>{{role[1]}}<select [(ngModel)]="s[role[0]]">
+        @for (p of c.profiles; track $index) { <option [value]="p.code">{{p.code}} · {{p.name}} {{p.active?'':'(مخفي)'}}</option> }
+      </select></label>
+    }
+  </div>
+  <label><input type="checkbox" [(ngModel)]="s.active"/> متاح في محرّر الرسم</label>
+} @else {
+  @let p = c.profiles[index];
+  <header><h2>بيانات القطاع</h2><svg class="big" viewBox="0 0 60 40"><path [attr.d]="paths[p.shape-1]"/></svg></header>
+  <div class="fields">
+    <label>رمز القطاع<input maxlength="48" #code [value]="p.code" (change)="rename(c,p,code.value);code.value=p.code"/></label>
+    <label>اسم القطاع<input maxlength="48" [(ngModel)]="p.name"/></label>
+    @for (field of numbers; track field[0]) {
+      <label>{{field[1]}}<input type="number" min="0" step="any" dir="ltr" placeholder="—" [(ngModel)]="p[field[0]]"/></label>
+    }
+  </div>
+  <label><input type="checkbox" [(ngModel)]="p.active"/> متاح للاختيار</label>
+  <h3>أقرب شكل توضيحي للمقطع</h3>
+  <div class="shapes">@for (path of paths; track path) {
+    <button [class.active]="p.shape===$index+1" (click)="p.shape=$index+1;touch()"><svg viewBox="0 0 60 40"><path [attr.d]="path"/></svg>{{$index+1}}</button>
+  }</div>
+}
+</section></div></fieldset>
+}

@@ -2,7 +2,7 @@
 // Purpose: Project drawing and selection geometry onto SVG and format nominal dimensions.
 
 import { faceWidth } from './drawing-systems';
-import type { Finish } from '../../drawing-engine/model/design-v2';
+import type { DisplayFinish } from './drawing-systems';
 import type { Bounds, DividerGeometry, LayoutGeometry, SectionGeometry } from '../../drawing-engine/geometry/derive-layout';
 import type { OpeningGeometry } from '../../drawing-engine/geometry/derive-opening-layout';
 import type { DrawingDimensionField } from './drawing-dimension-edit';
@@ -40,7 +40,7 @@ interface MeasurementButtonBox {
   readonly height: number;
 }
 
-export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonly OpeningGeometry[] = [], parts = new Map<string, Finish>()) {
+export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonly OpeningGeometry[] = [], parts = new Map<string, DisplayFinish>()) {
   const { id, bounds: outer } = geometry.sections[0];
   const scale = Math.min(FRAME_AREA.width / outer.widthTicks, FRAME_AREA.height / outer.heightTicks);
   const width = outer.widthTicks * scale;
@@ -65,7 +65,7 @@ export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonl
   const bySection = new Map(openings.map(opening => [opening.sectionId, opening]));
   const dividers = geometry.dividers.map(divider => {
     const { id, axis, coordinateTicks, startTicks, endTicks } = divider;
-    const profile = dividerProfile(divider, leaves, scale, parts.get(id)?.profile);
+    const profile = dividerProfile(divider, leaves, scale, parts.get(id));
     const positionCm = centimetres(coordinateTicks);
     if (axis === 'x') {
       const x = projectX(coordinateTicks);
@@ -92,7 +92,7 @@ export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonl
     };
   });
 
-  const frame = { x, y, width, height, right, bottom, profile: faceWidth(parts.get(id)?.profile,16) };
+  const frame = { x, y, width, height, right, bottom, profile: faceWidth(parts.get(id)?.profile,16,parts.get(id)?.faceMm) };
   // Leaves remain the first pointer targets. Compound sections can be selected from the inspector.
   const compounds = geometry.sections.filter(section => section.kind === 'split' && section.id !== id)
     .map(section => ({ id: section.id, ...projectBounds(section.bounds) }));
@@ -107,9 +107,9 @@ export function createDrawingSvgView(geometry: LayoutGeometry, openings: readonl
 }
 
 /** Limits each painted cut so its neighboring narrow panes remain visible. */
-function dividerProfile(divider: DividerGeometry, leaves: readonly SectionGeometry[], scale: number, slot?: number): number {
+function dividerProfile(divider: DividerGeometry, leaves: readonly SectionGeometry[], scale: number, part?: DisplayFinish): number {
   const vertical = divider.axis === 'x';
-  let width = faceWidth(slot,11);
+  let width = faceWidth(part?.profile,11,part?.faceMm);
   for (const { bounds } of leaves) {
     const near = vertical ? bounds.leftTicks : bounds.topTicks;
     const span = vertical ? bounds.widthTicks : bounds.heightTicks;

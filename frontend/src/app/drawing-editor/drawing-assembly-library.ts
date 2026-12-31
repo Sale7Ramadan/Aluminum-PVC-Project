@@ -170,6 +170,15 @@ const PLACEMENT_DRAG_THRESHOLD = 6;
     .library-group + .library-group { border-block-start: 1px solid var(--rule); padding-block-start: .5rem; }
     h3 { font-size: .78rem; font-weight: 750; margin-block-end: .3rem; }
     .library-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .3rem; }
+    :host(.picture-library) :is(nav,.star,.slot,.library-hint,h3) { display:none; }
+    :host(.picture-library) .families svg { width:clamp(30px,3vw,46px); }
+    :host(.picture-library) .families button { min-height:56px; font-size:.8rem; }
+    :host(.picture-library) .library-options { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+    :host(.picture-library) .library-card .btn { font-size:.82rem; font-weight:700; }
+    @container(max-width:160px) {
+      :host(.picture-library) .families { grid-template-columns:1fr 1fr; }
+      :host(.picture-library) .library-options { grid-template-columns:1fr; }
+    }
     .families { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; }
     .families button { cursor:pointer; color:#26455e; background:#f5f8fb; border:1px solid #cedce5; border-radius:5px; padding:6px 0; font-weight:700; font-size:.72rem; }
     .families button[aria-pressed=true] { color:#005c58; background:#d9f5ef; border-color:#087770; }
@@ -224,6 +233,10 @@ export class DrawingAssemblyLibrary {
   readonly chosen = output<DrawingLibraryItem>();
   readonly placeInSelection = output<void>();
   readonly dragAction = output<LibraryDragAction>();
+
+  showParts(): void {
+    this.filter.set('القطع');
+  }
 
   protected readonly tabs = ['القطع', 'المفضلة', 'الأخيرة'];
   protected readonly filter = signal('القطع');

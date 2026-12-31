@@ -12,6 +12,7 @@ public sealed class WorkshopDbContext(DbContextOptions<WorkshopDbContext> option
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder model)
     {
+        model.ApplyConfiguration(new ProfileCatalogConfiguration());
         model.ApplyConfiguration(new CustomerConfiguration());
         model.ApplyConfiguration(new MaterialConfiguration());
         model.ApplyConfiguration(new ProjectConfiguration());

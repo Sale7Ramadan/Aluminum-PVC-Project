@@ -12,6 +12,17 @@ public static class DesignValidator
             throw new DesignException("UNSUPPORTED_VERSION");
         if (design.Unit != "mm" || design.Kind is not ("window" or "door"))
             throw new DesignException("INVALID_CONTRACT");
+        if (design.WorkshopSystem is { } system)
+        {
+            if (string.IsNullOrWhiteSpace(system.Name) || system.Name.Length > 48)
+                throw new DesignException("INVALID_CONTRACT");
+            foreach (var p in new[] { system.Frame, system.Divider, system.Sash, system.Sliding, system.Bead })
+            {
+                if (p is null || string.IsNullOrWhiteSpace(p.Code) || p.Code.Length > 48 ||
+                    p.Shape is < 1 or > 12 || p.Face is <= 0 or > 1000)
+                    throw new DesignException("INVALID_CONTRACT");
+            }
+        }
         if (design.ProfileSystem is not (null or "light" or "wide" or "pvc"))
             throw new DesignException("INVALID_CONTRACT");
         if (design.ProfileSlot is < 1 or > 12 || design.GlassMm is not (null or 6 or 8 or 10 or 12 or 20 or 24 or 40))

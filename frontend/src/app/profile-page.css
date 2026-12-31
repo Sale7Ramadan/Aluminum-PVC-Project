@@ -1,0 +1,21 @@
+/* الهدف: تنسيق الكتالوج المتجاوب. Purpose: Responsive catalogue layout. */
+:host{display:block;color:#17324b}
+header,nav,button{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+header{justify-content:space-between}
+fieldset{min-width:0}
+nav button,aside button,.shapes button{border:1px solid #cddce4;background:white;border-radius:6px;padding:.6rem;cursor:pointer}
+aside button.active,nav button.active,.shapes button.active,button:hover:not(.btn){background:#ddf5ef;border-color:#148071;color:#075951}
+.layout{display:grid;grid-template-columns:minmax(210px,28%) minmax(0,1fr);gap:1rem}
+aside{max-height:68vh;overflow:auto}
+aside button{width:100%;margin-bottom:.35rem;overflow-wrap:anywhere}
+section{background:white;border:1px solid #d6e1ec;border-radius:10px;padding:1rem;min-width:0}
+.fields,.shapes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:.7rem;margin-block:1rem}
+.shapes{grid-template-columns:repeat(auto-fit,minmax(78px,1fr))}
+.shapes button{justify-content:center}
+svg{width:44px;height:34px;stroke:currentColor;stroke-width:2;fill:#c0e5f2;fill-rule:evenodd}
+.big{width:116px;height:76px}
+input:not([type=checkbox]),select{display:block;width:100%;padding:.6rem;border:1px solid #bdcedf;border-radius:5px;margin-top:.25rem}
+p{margin-block:.7rem;color:#476077}a{text-decoration:underline}
+[role=status]{color:#065e58;font-weight:700}
+@media(max-width:740px){.layout{grid-template-columns:100%}aside{max-height:164px}}
+h1{font-size:1.6rem;font-weight:800}h2{font-size:1.15rem;font-weight:700}p{margin-block:.7rem}aside button.active,nav button.active,.shapes button.active{box-shadow:inset 0 0 0 1px #148071}

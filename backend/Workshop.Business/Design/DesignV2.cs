@@ -7,6 +7,7 @@ public sealed record DesignV2(int SchemaVersion, string Unit, string Kind, Exten
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ProfileSlot = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? GlassMm = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ProfileSystem = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SystemSnapshot? WorkshopSystem = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Finish? Finish = null);
 
 /// <summary>Optional workshop selections independent of nominal dimensions and pricing.</summary>
@@ -43,3 +44,10 @@ public sealed record LeafSection(string Id, Assembly? Assembly, FixedSpan? Fixed
 /// <summary>A rectangle divided along one axis with children in physical order.</summary>
 public sealed record SplitSection(string Id, string Axis, Divider[] Dividers, Section[] Children, FixedSpan? FixedSpan = null)
     : Section(Id, FixedSpan);
+
+/// <summary>Profile as originally chosen for a drawing.</summary>
+public sealed record ProfileSnapshot(string Code, int Shape, decimal? Face);
+
+/// <summary>Role assignments independent of future catalogue changes.</summary>
+public sealed record SystemSnapshot(string Name, ProfileSnapshot Frame, ProfileSnapshot Divider,
+    ProfileSnapshot Sash, ProfileSnapshot Sliding, ProfileSnapshot Bead);

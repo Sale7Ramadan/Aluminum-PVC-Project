@@ -99,6 +99,29 @@ export class DrawingWorkspace implements OnChanges {
   protected readonly dimensionFeedback = computed(() => this.session().dimensionFeedback);
   protected readonly spanLockFeedback = computed(() => this.session().spanLockFeedback);
   protected readonly toolsOpen = signal(false);
+  protected readonly simple = signal(true);
+  protected readonly glassOpen = signal(false);
+
+  protected setSimple(simple: boolean): void {
+    if (this.libraryDrag() || this.activeTool() || this.editingBlocked()) return;
+    this.menu.set(null);
+    this.glassOpen.set(false);
+    if (this.multiple()) this.toggleMultiple();
+    this.pendingItem.set(null);
+    this.propertiesOpen.set(false);
+    if (simple) this.library()?.showParts();
+    this.simple.set(simple);
+  }
+
+  protected measureSelected(): void {
+    const target = this.selection();
+    if (!target) return;
+    this.openMeasurement({
+      target, key: target.kind + '-' + target.id,
+      fields: target.kind === 'divider' ? ['position'] : ['width','height'],
+    });
+  }
+
   protected readonly propertiesOpen = signal(false);
   private readonly svg = viewChild(DrawingSvg);
   private readonly library = viewChild<DrawingAssemblyLibrary>('mainLibrary');
@@ -125,6 +148,7 @@ export class DrawingWorkspace implements OnChanges {
     if (this.activeTool() || this.libraryDrag() || this.editingBlocked()) return;
     this.pendingItem.set(null);
     this.changeSelection(action.target);
+    if (this.simple()) return;
     this.menu.set({ x: Math.max(0, Math.min(action.x, innerWidth - 195)), y: Math.max(0, Math.min(action.y, innerHeight - 265)) });
   }
 
@@ -250,6 +274,7 @@ export class DrawingWorkspace implements OnChanges {
 
   protected changeSelection(selection: DrawingSelection | null): void {
     if (sameDrawingSelection(this.selection(), selection)) return;
+    this.glassOpen.set(false);
     this.selection.set(selection);
     this.session.update(session => session.dimensionFeedback || session.spanLockFeedback
       ? { ...session, dimensionFeedback: undefined, spanLockFeedback: undefined } : session);
@@ -296,6 +321,7 @@ export class DrawingWorkspace implements OnChanges {
 
   protected chooseLibraryItem(item: DrawingLibraryItem): void {
     if (this.editingBlocked() || this.activeTool()) return;
+    this.glassOpen.set(false);
     this.svg()?.setPanMode(false);
     this.pendingItem.update(current => current?.preset.id === item.preset.id ? null : item);
   }
@@ -483,6 +509,7 @@ export class DrawingWorkspace implements OnChanges {
 
   private activateTool(tool: DrawingTool): void {
     this.pendingItem.set(null);
+    this.glassOpen.set(false);
     this.activeTool.set(tool);
   }
 
@@ -578,6 +605,7 @@ export class DrawingWorkspace implements OnChanges {
     const after = changeDrawingHistory(before, direction);
     if (after === before) return;
     this.marked.set([]);
+    this.glassOpen.set(false);
     this.session.set(after);
 
     const selected = this.selection();
@@ -628,6 +656,7 @@ export class DrawingWorkspace implements OnChanges {
   }
 
   protected escape(): void {
+    if (this.glassOpen()) { this.glassOpen.set(false); return; }
     if (this.menu()) { this.menu.set(null); return; }
     if (this.multiple()) { this.toggleMultiple(); return; }
     if (this.libraryDrag()) {

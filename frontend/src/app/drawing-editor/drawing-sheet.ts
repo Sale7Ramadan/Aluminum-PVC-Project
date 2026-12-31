@@ -118,6 +118,8 @@ export class DrawingSheet {
     }
     const design = this.design();
     const parts = resolveProfiles(design);
+    const saved = design.workshopSystem;
+    if (saved) rows.push('افتراضيات الورشة · إطار '+saved.frame.code+' · قاطع '+saved.divider.code+' · درفة '+saved.sash.code+' · سحّاب '+saved.sliding.code+' · حلية '+saved.bead.code);
     const system = systemOf(design);
     if (system) rows.push('نظام عرض تجريبي · ' + system.name);
     add('الإطار', parts.get(design.root.id));

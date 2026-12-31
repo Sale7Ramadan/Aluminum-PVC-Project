@@ -1,3 +1,6 @@
+import { inject } from '@angular/core';
+import { WorkshopApi } from '../api';
+import {Catalog, snapshot, starter} from '../profile-catalog';
 // الهدف: اختيار اختصارات القطاع والزجاج للرسم دون تغيير أبعاد التصنيع أو الأسعار.
 // Purpose: Choose drawing-wide profile and glass presets independently of pricing and machining.
 import { ChangeDetectionStrategy, Component, signal, input, output } from '@angular/core';
@@ -11,8 +14,14 @@ import { GLASS_MM, type DesignV2 } from '../../drawing-engine/model/design-v2';
     <fieldset data-drawing-edit [disabled]="disabled()">
       <legend>مواصفات الرسم كاملًا</legend>
       <label>نظام القطاعات
-        <select class="select" #system [value]="design().profileSystem ?? ''" (change)="selectSystem(system.value)">
+        <select class="select" #system [value]="design().workshopSystem ? 'saved' : design().profileSystem ?? ''" (change)="selectSystem(system.value)">
           <option value="">بدون نظام</option>
+          @if (design().workshopSystem; as saved) { <option value="saved" selected>{{saved.name}} · محفوظ</option> }
+          <optgroup label="أنظمة الورشة">
+            @for (item of catalog()?.systems; track $index) {
+              @if (item.active) { <option [value]="'shop'+$index">{{ item.name }} · {{item.material}}</option> }
+            }
+          </optgroup>
           @for (s of systems; track s.id) { <option [selected]="design().profileSystem === s.id" [value]="s.id">{{ s.name }}</option> }
         </select>
       </label>
@@ -22,7 +31,7 @@ import { GLASS_MM, type DesignV2 } from '../../drawing-engine/model/design-v2';
           @for (part of [['إطار',s.frame],['قاطع',s.divider],['درفة',s.sash],['سحّاب',s.sliding],['حلية الزجاج',s.bead]]; track $index) {
             <button type="button" class="auto" [attr.aria-pressed]="active() === $index" (click)="active.set(active() === $index ? -1 : $index)">
               <svg viewBox="0 0 60 40"><path [attr.d]="profiles[+part[1]-1]" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-              {{ part[0] }} {{ part[1] }}
+              {{ part[0] }} <bdi>{{ design().workshopSystem?.[roleKeys[$index]]?.code ?? part[1] }}</bdi>
             </button>
           }
         </div>
@@ -113,17 +122,31 @@ import { GLASS_MM, type DesignV2 } from '../../drawing-engine/model/design-v2';
   `,
 })
 export class DrawingMaterials {
+  readonly roleKeys = ['frame','divider','sash','sliding','bead'] as const;
   readonly design = input.required<DesignV2>();
   readonly disabled = input(false);
   readonly glassDrag = output<{event:PointerEvent;mm:number}>();
   readonly changed = output<DesignV2>();
   protected readonly thicknesses = GLASS_MM;
+  protected readonly catalog = signal<Catalog|null>(null);
+  constructor() {
+    inject(WorkshopApi).profileCatalog().subscribe({
+      next: value => this.catalog.set(value ?? starter()),
+      error: () => this.catalog.set(null)
+    });
+  }
   protected readonly active = signal(-1);
   protected readonly systems = systems;
   protected readonly systemOf = systemOf;
   protected selectSystem(id: string): void {
+    if (id === 'saved') return;
     this.active.set(-1);
     const next = { ...this.design() };
+    delete next.workshopSystem;
+    const catalog = this.catalog();
+    if (catalog && id.startsWith('shop')) {
+      next.workshopSystem = snapshot(catalog,catalog.systems[Number(id.slice(4))]);
+    }
     const system = systems.find(item => item.id === id);
     if (system) next.profileSystem = system.id;
     else delete next.profileSystem;

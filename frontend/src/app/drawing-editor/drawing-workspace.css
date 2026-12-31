@@ -348,3 +348,27 @@ Purpose: Style the three-pane drawing workspace and its compact layout.
 .quick-tools .btn { font-size:.79rem; background:white; }
 .quick-tools [aria-pressed=true] { background:#11695f; color:white; }
 .context { position:fixed; z-index:20; display:grid; width:185px; gap:.25rem; background:white; padding:.4rem; border:1px solid var(--rule); border-radius:.55rem; box-shadow:0 6px 24px #14293726; }
+
+.level,.level button,.gesture { display:flex; align-items:center; gap:.35rem; }
+.level { padding:4px; background:#e8eff5; border-radius:9px; }
+.level button { cursor:pointer; padding:.55rem .75rem; border-radius:6px; color:#28455a; font-size:.85rem; font-weight:700; min-height:44px; }
+.level button[aria-pressed=true] { color:white; background:#09665c; }
+.level button:focus-visible { outline:2px solid #216adc; }
+.quick-tools { align-items:center; min-height:55px; }
+.quick-tools svg,.level svg { width:22px; height:22px; stroke:currentColor; stroke-width:1.9; fill:none; stroke-linejoin:round; }
+.quick-tools .remove { color:#a92f25; }
+.gesture { color:#175b63; font-weight:700; font-size:.87rem; }
+.gesture svg { width:56px; height:30px; }
+.simple .drawing-transforms,.simple .ribbon button:not([data-viewport-pan]),.simple .compact-panels button[aria-controls="drawing-workspace-inspector"] { display:none; }
+.simple .quick-tools button { min-height:42px; }
+@media(min-width:1051px){
+  .simple .drawing-layout.catalog-open:not(.expanded) { grid-template-columns:clamp(16rem,21vw,20rem) 5rem minmax(0,1fr); }
+  .simple .drawing-catalog { max-block-size:100%; }
+}
+@media(max-width:1050px){
+  .simple .drawing-command-bar { flex-wrap:wrap; }
+  .simple .compact-panels { order:0; }
+  .simple .level { margin-inline-end:auto; }
+  .level button { padding:.3rem; font-size:.78rem; }
+  .simple .quick-tools .btn { padding-inline:.35rem; }
+}

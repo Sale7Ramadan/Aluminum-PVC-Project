@@ -1,3 +1,4 @@
+import type {Catalog} from './profile-catalog';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import type { DesignV2 } from '../drawing-engine/model/design-v2';
@@ -10,6 +11,13 @@ import {
 export class WorkshopApi {
   private readonly http = inject(HttpClient);
   private readonly base = '/api';
+
+  profileCatalog() {
+    return this.http.get<Catalog|null>(this.base + '/profile-catalog');
+  }
+  saveProfileCatalog(catalog:Catalog) {
+    return this.http.put<Catalog>(this.base + '/profile-catalog',catalog);
+  }
 
   customers() { return this.http.get<Customer[]>(this.base + '/customers'); }
   saveCustomer(body: CustomerInput, id?: number) {
