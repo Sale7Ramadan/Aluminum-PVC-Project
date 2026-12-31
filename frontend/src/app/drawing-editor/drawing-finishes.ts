@@ -3,6 +3,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal, input, linkedSignal, output } from '@angular/core';
 import { profiles as slots, systemOf } from './drawing-systems';
 import { WorkshopApi } from '../api';
+import { groups, type Supply } from '../profile-catalog';
 import type { Material } from '../models';
 import { GLASS_MM, type DesignV2, type Finish, type Section } from '../../drawing-engine/model/design-v2';
 import { dividersIn, findSection, replaceSection } from '../../drawing-engine/model/section-tree';
@@ -16,13 +17,18 @@ import { panelsOf, updatePanels } from './drawing-finish-edit';
     @if (simpleGlass()) {
       <fieldset class="glass-strip" data-drawing-edit [disabled]="disabled()">
         <legend>سماكة كل ألواح الخانة بالملم</legend>
+        @for (item of glassItems(); track item.name) {
+          <button type="button" (click)="chooseGlass(item)" [attr.aria-pressed]="finish().glassRef===item.name">
+            <i [style.background]="item.color"></i>{{item.name}} · {{item.thickness}} ملم
+          </button>
+        }
         @for (mm of sizes; track mm) {
-          <button type="button" [attr.aria-pressed]="commonGlass() === mm" (click)="patch({glass:mm})">
+          <button type="button" [attr.aria-pressed]="commonGlass() === mm" (click)="patch({glass:mm,glassRef:undefined,tint:undefined})">
             <svg viewBox="0 0 30 28" width="30" height="28" aria-hidden="true"><path d="M3 8L18 2V20L3 26Z" fill="#a6dfff" stroke="#28577a"/><path [attr.d]="'M18 2h'+(2+mm/5)+'v18H18Z'" fill="#467a92"/></svg>
             {{ mm }}
           </button>
         }
-        <button type="button" (click)="patch({glass:undefined})">تلقائي</button>
+        <button type="button" (click)="patch({glass:undefined,glassRef:undefined,tint:undefined})">تلقائي</button>
       </fieldset>
     } @else if (target(); as part) {
       @for (id of [part.id]; track id) {
@@ -61,6 +67,30 @@ import { panelsOf, updatePanels } from './drawing-finish-edit';
           </details>
         }
         <details><summary>اللون والمواد والإضافات</summary>
+        @if (stockError()) { <p role="alert">تعذر تحميل إعدادات الورشة.</p> }
+        @if (part.kind === 'section' && glassItems().length) {
+          <strong>زجاج الورشة</strong>
+          @for (item of glassItems(); track item.name) {
+            <button class="stock" type="button" (click)="chooseGlass(item)" [attr.aria-pressed]="finish().glassRef===item.name">
+              <i [style.background]="item.color"></i>{{item.name}} · {{item.thickness}} ملم
+            </button>
+          }
+        }
+        @for (item of finishes(); track item.name) {
+          <button type="button" class="stock" (click)="patch({colour:item.color!,finishName:item.name})"
+            [attr.aria-pressed]="finish().finishName===item.name"><i [style.background]="item.color"></i>{{item.name}}</button>
+        }
+        @if (extras().length || finish().extras?.length) {
+          <strong>إضافات العنصر</strong>
+          @for (label of extras(); track label) {
+            <label><input type="checkbox" [checked]="finish().extras?.includes(label)" (change)="toggleExtra(label)"/> {{label}}</label>
+          }
+          @for (label of finish().extras; track label) {
+            @if (!extras().includes(label)) {
+              <button type="button" (click)="toggleExtra(label)">إزالة {{label}}</button>
+            }
+          }
+        }
         @if (catalog().length) {
           <label>قطاع من مواد الورشة
             <select class="select" #stock [value]="finish().code ?? ''" (change)="patch({code:stock.value})">
@@ -76,24 +106,26 @@ import { panelsOf, updatePanels } from './drawing-finish-edit';
         <datalist id="workshop-profiles">
           @for (entry of profiles; track entry) { <option [value]="entry"></option> }
         </datalist>
-        <label>لون القطاع<select #colour class="select" [value]="finish().colour ?? ''" (change)="patch({colour:colour.value})">
-          <option value="">افتراضي</option><option>أبيض</option><option>فضي</option><option>أسود</option><option>برونزي</option><option>خشبي</option>
+        <label>لون القطاع<select #colour class="select" [value]="finish().colour ?? ''" (change)="patch({colour:colour.value,finishName:undefined})">
+          @if (finish().finishName) { <option selected [value]="finish().colour">{{finish().finishName}}</option> }<option value="">افتراضي</option><option>أبيض</option><option>فضي</option><option>أسود</option><option>برونزي</option><option>خشبي</option>
         </select></label>
         @if (part.kind === 'section') {
           <label>زجاج من مواد الورشة
-            <select class="select" #sheet [value]="finish().glassRef ?? ''" (change)="patch({glassRef:sheet.value})">
+            <select class="select" #sheet [value]="finish().glassRef ?? ''" (change)="patch({glassRef:sheet.value,tint:undefined,glass:undefined})">
               <option value="">غير محدد</option>
+              @if (finish().glassRef) { <option selected [value]="finish().glassRef">{{finish().glassRef}}</option> }
               @for (m of catalog(); track m.id) {
-                @if (m.category === 'glass') { <option [value]="reference(m)">{{ m.name }}</option> }
+                @if (m.category === 'glass' && reference(m) !== finish().glassRef) { <option [value]="reference(m)">{{ m.name }}</option> }
               }
             </select>
           </label>
-          <label>الزجاج (ملم)<select #glass class="select" [value]="finish().glass ?? ''" (change)="patch({glass:+glass.value || undefined})">
+          <label>الزجاج (ملم)<select #glass class="select" [value]="finish().glass ?? ''" (change)="patch({glass:+glass.value || undefined,glassRef:undefined})">
             <option value="">افتراضي</option>
-            @for (mm of sizes; track mm) { <option [value]="mm">{{ mm }}</option> }
+            @if (customThickness()) { <option selected [value]="finish().glass">{{finish().glass}}</option> }
+            @for (mm of sizes; track mm) { <option [selected]="finish().glass === mm" [value]="mm">{{ mm }}</option> }
           </select></label>
-          <label>لون الزجاج<select #tint class="select" [value]="finish().tint ?? ''" (change)="patch({tint:tint.value})">
-            <option value="">افتراضي</option><option>شفاف</option><option>أزرق</option><option>دخاني</option><option>أخضر</option><option>مصنفر</option>
+          <label>لون الزجاج<select #tint class="select" [value]="finish().tint ?? ''" (change)="patch({tint:tint.value,glassRef:undefined})">
+            @if (finish().tint?.startsWith("#")) { <option selected [value]="finish().tint">لون الورشة</option> }<option value="">افتراضي</option><option>شفاف</option><option>أزرق</option><option>دخاني</option><option>أخضر</option><option>مصنفر</option>
           </select></label>
           @if (!panelId()) {
             <label><input #mesh type="checkbox" [checked]="finish().mesh" (change)="patch({mesh:mesh.checked})"/> شبك ناموس</label>
@@ -110,6 +142,8 @@ import { panelsOf, updatePanels } from './drawing-finish-edit';
     }
   `,
   styles: `
+    .stock { display:flex;gap:.4rem;width:100%;align-items:center;margin-block:.3rem;overflow-wrap:anywhere;min-height:40px }
+    i { display:inline-block;min-width:24px;height:24px;border:1px solid #8ba2b5;border-radius:4px;margin-inline-end:.3rem }
     .glass-strip { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem; margin:.5rem; }
     .glass-strip button { display:flex; align-items:center; min-height:44px; }
     .choices { display:grid;grid-template-columns:repeat(3,1fr);gap:4px; }
@@ -135,7 +169,38 @@ export class DrawingFinishes {
   protected readonly catalog = signal<Material[]>([]);
 
   private readonly api = inject(WorkshopApi);
+  protected readonly stock = signal<Supply[]>([]);
+  protected readonly stockError = signal(false);
+  protected readonly glassItems = computed(() => this.stock().filter(s => s.kind === 'glass'));
+  protected readonly finishes = computed(() => this.stock().filter(s => s.kind === 'finish'));
+  protected readonly customThickness = computed(() => {
+    const mm = this.finish().glass;
+    return mm && !this.sizes.some(n => n === mm);
+  });
+  protected readonly extras = computed(() => this.stock()
+    .filter(s => s.kind !== 'glass' && s.kind !== 'finish')
+    .map(s => groups.find(g => g[0] === s.kind)![1] + ' · ' + s.name));
+
+  protected chooseGlass(item:Supply) {
+    this.patch({glassRef:item.name,glass:item.thickness!,tint:item.color!});
+  }
+
+  protected toggleExtra(label:string) {
+    const values = new Set(this.finish().extras);
+    if (values.has(label)) values.delete(label);
+    else if (values.size < 64) values.add(label);
+    else {
+      window.alert('الحد الأقصى 64 إضافة لكل عنصر.');
+      return;
+    }
+    this.patch({extras:values.size ? [...values] : undefined});
+  }
+
   ngOnInit(): void {
+    this.api.profileCatalog().subscribe({
+      next: catalog => this.stock.set(catalog?.supplies?.filter(s => s.active) ?? []),
+      error: () => this.stockError.set(true)
+    });
     if (this.simpleGlass()) return;
     this.api.materials().subscribe({
       next: rows => this.catalog.set(rows.filter(row => row.isActive)),
@@ -213,8 +278,8 @@ export class DrawingFinishes {
     if (this.simpleGlass() && leaf.assembly) {
       const overrides = new Map<string, Finish>();
       for (const panel of this.panels()) {
-        if (!panel.finish?.glass) continue;
-        const {glass, ...rest} = panel.finish;
+        if (!panel.finish) continue;
+        const {glass,glassRef,tint, ...rest} = panel.finish;
         overrides.set(panel.id, rest);
       }
       const assembly = updatePanels(leaf.assembly, overrides);

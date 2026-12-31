@@ -187,18 +187,20 @@ function checkAssembly(input: unknown): void {
 
 function checkFinish(input: unknown): void {
   if (input == null) return;
-  const finish = object(input, [], ['code', 'glassRef', 'colour', 'glass', 'tint', 'handle', 'mesh', 'shutter','profile','bead']);
+  const finish = object(input, [], ['code', 'glassRef', 'colour', 'glass', 'tint', 'handle', 'mesh', 'shutter','profile','bead','finishName','extras']);
   for (const slot of [finish.profile,finish.bead]) {
     if (slot != null && (!Number.isInteger(slot) || Number(slot)<1 || Number(slot)>12)) invalid();
   }
-  for (const key of ['code', 'glassRef', 'colour', 'tint', 'handle']) {
+  for (const key of ['code', 'glassRef', 'colour', 'tint', 'handle','finishName']) {
     const value = finish[key];
     if (value != null && (typeof value !== 'string' || value.length > 48)) invalid();
   }
+  if (finish.extras != null && (!Array.isArray(finish.extras) || finish.extras.length > 64 ||
+      finish.extras.some(v => typeof v !== 'string' || !v.trim() || v.length > 80))) invalid();
   for (const flag of [finish.mesh, finish.shutter]) {
     if (flag != null && typeof flag !== 'boolean') invalid();
   }
-  if (finish.glass != null && !GLASS_MM.some(mm => mm === finish.glass)) invalid();
+  if (finish.glass != null && (typeof finish.glass !== "number" || !Number.isFinite(finish.glass) || finish.glass <= 0 || finish.glass > 200)) invalid();
 }
 
 function checkPanel(input: unknown, assembly: 'fixed' | 'swing' | 'sliding'): void {
@@ -287,6 +289,7 @@ function invalid(): never {
 function checkV2Tokens(json: string): void {
   // JSON.parse can discard duplicate keys and round a fractional token before validation.
   const objects: Set<string>[] = [];
+  let property = "";
   const tokens = json.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}]/g);
   for (const [token, quoted, colon] of tokens) {
     if (token === '{') {
@@ -299,8 +302,9 @@ function checkV2Tokens(json: string): void {
         const names = objects.at(-1)!;
         if (names.has(name)) invalid();
         names.add(name);
+        property = name;
       }
-    } else if (/[.eE]/.test(token)) {
+    } else if (property !== "glass" && property !== "face" && /[.eE]/.test(token)) {
       invalid();
     }
   }

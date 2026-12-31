@@ -94,6 +94,12 @@ public static class LayoutReader
                     if (!names.Add(property.Name) ||
                         property.Value.ValueKind == JsonValueKind.Null && property.Name is "fixedSpan" or "x" or "y" or "trackId")
                         throw new DesignException("INVALID_CONTRACT");
+                    // Material dimensions are decimal millimetres. Geometry stays in integer ticks.
+                    if (property.Name is "glass" or "face" && property.Value.ValueKind == JsonValueKind.Number)
+                    {
+                        if (!property.Value.TryGetDecimal(out _)) throw new DesignException("INVALID_CONTRACT");
+                        continue;
+                    }
                     CheckV2Tokens(property.Value);
                 }
                 break;

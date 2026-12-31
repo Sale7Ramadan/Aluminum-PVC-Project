@@ -11,8 +11,8 @@ public sealed record DesignV2(int SchemaVersion, string Unit, string Kind, Exten
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Finish? Finish = null);
 
 /// <summary>Optional workshop selections independent of nominal dimensions and pricing.</summary>
-public sealed record Finish(string? Code = null, string? GlassRef = null, string? Colour = null, int? Glass = null, string? Tint = null,
-    string? Handle = null, bool? Mesh = null, bool? Shutter = null, int? Profile = null, int? Bead = null);
+public sealed record Finish(string? Code = null, string? GlassRef = null, string? Colour = null, decimal? Glass = null, string? Tint = null,
+    string? Handle = null, bool? Mesh = null, bool? Shutter = null, int? Profile = null, int? Bead = null, string? FinishName = null, string[]? Extras = null);
 
 /// <summary>External dimensions in units of 1/100000 mm.</summary>
 public sealed record Extent(long WidthTicks, long HeightTicks);

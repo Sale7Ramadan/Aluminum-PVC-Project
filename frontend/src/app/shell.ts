@@ -29,7 +29,7 @@ export class AppRoot {}
         <nav aria-label="أقسام الورشة">
           <a routerLink="/projects" routerLinkActive="active" ariaCurrentWhenActive="page"><workshop-icon name="projects"/> المشاريع</a>
           <a routerLink="/customers" routerLinkActive="active" ariaCurrentWhenActive="page"><workshop-icon name="customers"/> الزبائن</a>
-          <a routerLink="/profiles" routerLinkActive="active"><workshop-icon name="window"/> الأنظمة والقطاعات</a>
+          <a routerLink="/profiles" routerLinkActive="active"><workshop-icon name="window"/> إعدادات الورشة</a>
           <a routerLink="/materials" routerLinkActive="active" ariaCurrentWhenActive="page"><workshop-icon name="materials"/> المواد والأسعار</a>
         </nav>
         <button type="button" class="btn btn-ghost sign-out" (click)="signOut()" [disabled]="signingOut()">

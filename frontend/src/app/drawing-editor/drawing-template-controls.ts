@@ -29,7 +29,7 @@ interface SavedTemplate {
   template: `
     @let plan = review();
     <details class="save">
-      <summary>حفظ الرسم كقالب</summary>
+      <summary>＋ حفظ الرسم كقالب</summary>
       <label>الاسم<input #name class="input" maxlength="80" placeholder="نافذة الصالون"/></label>
       <label>التصنيف<input #category class="input" maxlength="40" value="عام"/></label>
       <button class="btn btn-sm btn-primary" [disabled]="busy() || disabled()" type="button"
@@ -37,6 +37,7 @@ interface SavedTemplate {
     </details>
     @if (notice()) { <p role="status">{{ notice() }}</p> }
     @if (saved().length) {
+      <strong>قوالب الورشة · {{saved().length}}</strong>
       <label>التصنيف
         <select class="select" #filter [value]="categoryFilter()" (change)="filterBy(filter.value)">
           <option value="">الكل</option>
@@ -52,7 +53,7 @@ interface SavedTemplate {
             <input type="radio" class="radio radio-sm" name="drawing-starter-template" [value]="template.templateId"
               [checked]="selectedId() === template.templateId" (change)="selectedId.set(template.templateId)"/>
             @if (thumbs().get(template.templateId); as thumb) {
-              <workshop-drawing-svg [previewOnly]="true" [compactPreview]="true" [geometry]="thumb.geometry" [openings]="thumb.openings"/>
+              <workshop-drawing-svg [previewOnly]="true" [compactPreview]="true" [design]="thumb.design" [geometry]="thumb.geometry" [openings]="thumb.openings"/>
             }
             <span>
               <strong>{{ template.name }}</strong>
@@ -77,7 +78,7 @@ interface SavedTemplate {
       @if (scene(); as view) {
         <figure class="template-preview">
           <figcaption>معاينة من الداخل</figcaption>
-          <workshop-drawing-svg [previewOnly]="true" [compactPreview]="true" [geometry]="view.geometry" [openings]="view.openings"/>
+          <workshop-drawing-svg [previewOnly]="true" [compactPreview]="true" [design]="view.design" [geometry]="view.geometry" [openings]="view.openings"/>
         </figure>
       }
       @if (plan && plan.kind === 'ready' && plan.needsConfirmation) {
@@ -148,7 +149,7 @@ export class DrawingTemplateControls {
     for (const item of this.templates()) {
       const plan = reviewDrawingTemplate(item.design, item);
       if (plan.kind === 'ready') {
-        previews.set(item.templateId, { geometry: plan.geometry,
+        previews.set(item.templateId, { design: plan.commit.design, geometry: plan.geometry,
           openings: deriveOpeningLayout(plan.commit.design.root, plan.geometry) });
       }
     }
@@ -231,7 +232,7 @@ export class DrawingTemplateControls {
   protected readonly scene = computed(() => {
     const plan = this.review();
     return plan?.kind === 'ready' ? {
-      geometry: plan.geometry, openings: deriveOpeningLayout(plan.commit.design.root, plan.geometry),
+      design: plan.commit.design, geometry: plan.geometry, openings: deriveOpeningLayout(plan.commit.design.root, plan.geometry),
     } : undefined;
   });
 

@@ -32,6 +32,8 @@ export interface Finish {
   readonly profile?: number;
   readonly bead?: number;
   readonly code?: string;
+  readonly finishName?: string;
+  readonly extras?: readonly string[];
   readonly glassRef?: string;
   readonly colour?: string;
   readonly glass?: number;

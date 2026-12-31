@@ -1,14 +1,70 @@
 <!-- الهدف: اختيار القطاعات وتحرير الأنظمة. Purpose: Edit profiles and system defaults. -->
-<header><h1>الأنظمة والقطاعات</h1>
+<header><h1>إعدادات الورشة</h1>
 @if (data(); as c) {
 <button class="btn btn-primary" [disabled]="saving() || (!dirty && c.revision > 0)" (click)="save(c)">{{ saving() ? 'جارٍ الحفظ…' : 'حفظ الكتالوج' }}</button>
 }</header>
 <p role="status">{{ message() || (dirty ? 'تعديلات غير محفوظة' : '') }}</p>
 @if (data(); as c) {
 <fieldset [disabled]="saving()" (input)="touch()" (change)="dirty=true">
-<nav><button [class.active]="!systems" (click)="systems=false; index=0">القطاعات · {{ c.profiles.length }}</button>
-<button [class.active]="systems" (click)="systems=true; index=0">الأنظمة · {{ c.systems.length }}</button>
-<button (click)="add(c)">＋ {{ systems ? 'إضافة نظام' : 'إضافة قطاع' }}</button></nav>
+<nav aria-label="أقسام الورشة">
+<button [class.active]="!group && !systems" (click)="selectGroup(c)">القطاعات · {{ c.profiles.length }}</button>
+<button [class.active]="!group && systems" (click)="selectGroup(c,undefined,true)">الأنظمة · {{ c.systems.length }}</button>
+@for (g of groups; track g[0]) {
+  <button [class.active]="group===g" (click)="selectGroup(c,g)">{{g[1]}}</button>
+}
+</nav>
+@if (group; as g) {
+  <header><h2>{{g[1]}}</h2><button class="btn btn-outline" (click)="addSupply(c)">＋ إضافة {{g[2]}}</button></header>
+  <p>الأسعار مرجعية. تعديلها لا يغيّر أسعار القطع المعتمدة.</p>
+  @if (supply; as item) {
+    <div class="layout">
+      <aside>
+        @for (row of c.supplies; track row) {
+          @if (row.kind === g[0]) {
+            <button [class.active]="row===item" (click)="supply=row">
+              @if (row.color) { <i [style.background]="row.color"></i> }
+              <span>{{row.name || 'جديد'}} {{row.active ? '' : '· مخفي'}}</span>
+              @if (row.thickness) { <small>{{row.thickness}} ملم</small> }
+              @if (row.price != null) { <small>{{row.price}} $ / {{row.unit}}</small> }
+            </button>
+          }
+        }
+      </aside>
+      <section>
+        <header><h2>{{item.name || 'إضافة ' + g[2]}}</h2>
+        @if ((c.supplies?.indexOf(item) ?? -1) >= savedCount) {
+          <button class="btn" (click)="discardNew(c)">إلغاء الإضافة</button>
+        }</header>
+        <div class="fields">
+          <label>الاسم والنوع (مطلوب)<input maxlength="48" [(ngModel)]="item.name" required /></label>
+          <label>رمز المورد (اختياري)<input maxlength="48" [(ngModel)]="item.code"/></label>
+          <label>وحدة السعر<input maxlength="48" list="units" [(ngModel)]="item.unit"/></label>
+          <datalist id="units"><option>م²</option><option>متر</option><option>قطعة</option><option>طقم</option><option>كغ</option><option>قضيب</option><option>لفة</option></datalist>
+          <label>{{item.kind==='finish' ? 'التكلفة الإضافية' : 'السعر'}} لكل {{item.unit}} ($)<input type="number" min="0" step="any" [(ngModel)]="item.price"/></label>
+          @if (item.kind==='glass' || item.kind==='finish') {
+            <label>لون العرض في الرسم<input type="color" [(ngModel)]="item.color"/></label>
+          }
+          @if (item.kind!=='hardware' && item.kind!=='finish') {
+            <label>السماكة (ملم)<input type="number" min="0" step="any" [(ngModel)]="item.thickness"/></label>
+          }
+          @if (item.kind==='steel' || item.kind==='seal') {
+            <label>العرض (ملم)<input type="number" step="any" [(ngModel)]="item.width"/></label>
+            <label>الارتفاع (ملم)<input type="number" step="any" [(ngModel)]="item.height"/></label>
+            <label>طول {{item.kind==='seal'?'اللفة':'القضيب'}} (م)<input type="number" step="any" [(ngModel)]="item.length"/></label>
+            @if (item.kind==='steel') {
+              <label>وزن المتر (كغ)<input type="number" step="any" [(ngModel)]="item.weight"/></label>
+            }
+          }
+        </div>
+        <label>الاستخدام والملاحظات<input maxlength="200" [(ngModel)]="item.notes"/></label>
+        <label class="active-row"><input type="checkbox" [(ngModel)]="item.active"/> متاح للاختيار في الرسم</label>
+      </section>
+    </div>
+  } @else {
+    <section class="empty">ما أضفت أي مادة لهالقسم بعد. اضغط «إضافة {{g[2]}}» للبدء.</section>
+  }
+} @else {
+<button class="btn btn-outline" (click)="add(c)">＋ {{ systems ? 'إضافة نظام' : 'إضافة قطاع' }}</button>
 <p>بيانات البداية من <a href="https://altestgroup.com/pdf/system/14/en.pdf#page=9" target="_blank" rel="noopener">كتالوج ALTEST</a> للأرقام والأوزان النظرية فقط. الرسومات وتوزيع القطاعات تقريبية للتجربة. الأسعار لا تدخل في تسعير المشروع.</p>
 <div class="layout">
 <aside>
@@ -53,5 +109,7 @@
     <button [class.active]="p.shape===$index+1" (click)="p.shape=$index+1;touch()"><svg viewBox="0 0 60 40"><path [attr.d]="path"/></svg>{{$index+1}}</button>
   }</div>
 }
-</section></div></fieldset>
+</section></div>
+}
+</fieldset>
 }

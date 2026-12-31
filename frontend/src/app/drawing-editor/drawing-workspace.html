@@ -184,7 +184,7 @@ Purpose: Arrange tools and properties around the shared SVG drawing surface.
             (click)="openCatalog('library')"><workshop-icon name="materials"/> مكتبة القطع</button>
           <button #templatesButton type="button" class="btn tool-button" aria-controls="drawing-catalog-panel"
             [attr.aria-expanded]="catalog === 'templates'" [disabled]="editingBlocked()" data-drawing-templates
-            (click)="openCatalog('templates')"><workshop-icon name="projects"/> قوالب البداية</button>
+            (click)="openCatalog('templates')"><workshop-icon name="projects"/> قوالب الورشة والبداية</button>
         </div>
       </div>
       <div id="drawing-catalog-panel" class="drawing-catalog" [hidden]="!catalog">

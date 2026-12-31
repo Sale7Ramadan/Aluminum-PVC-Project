@@ -80,7 +80,8 @@ public static class DesignValidator
         if (value.Profile is < 1 or > 12 || value.Bead is < 1 or > 12)
             throw new DesignException("INVALID_CONTRACT");
         if (value.GlassRef?.Length > 48 || value.Code?.Length > 48 || value.Colour?.Length > 48 || value.Handle?.Length > 48 ||
-            value.Tint?.Length > 48 || value.Glass is not (null or 6 or 8 or 10 or 12 or 20 or 24 or 40))
+            value.Tint?.Length > 48 || value.Glass is <= 0 or > 200 || value.FinishName?.Length > 48 ||
+            value.Extras?.Length > 64 || value.Extras?.Any(v => string.IsNullOrWhiteSpace(v) || v.Length > 80) == true)
             throw new DesignException("INVALID_CONTRACT");
     }
 

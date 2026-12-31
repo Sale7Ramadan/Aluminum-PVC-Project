@@ -11,4 +11,10 @@ public record ProfileSystemEntry(string Name, string Material, string Frame, str
     string Sliding, string Bead, bool Active);
 
 /// <summary>Revision and editable workshop lists.</summary>
-public record ProfileCatalogDto(int Revision, ProfileEntry[] Profiles, ProfileSystemEntry[] Systems);
+public record ProfileCatalogDto(int Revision, ProfileEntry[] Profiles, ProfileSystemEntry[] Systems,
+    SupplyEntry[]? Supplies = null);
+
+/// <summary>Workshop stock specifications. Dimensions are in mm, mass in kg/m and bar length in m.</summary>
+public record SupplyEntry(string Kind, string Name, string Unit, decimal? Price, bool Active,
+    string? Code, string? Notes, string? Color, decimal? Thickness, decimal? Width, decimal? Height,
+    decimal? Weight, decimal? Length);

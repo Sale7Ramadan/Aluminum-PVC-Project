@@ -47,7 +47,7 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
         <rect class="profile-body"
           [attr.x]="frame.x - frame.profile" [attr.y]="frame.y - frame.profile"
           [attr.width]="frame.width + 2 * frame.profile" [attr.height]="frame.height + 2 * frame.profile"/>
-        <rect class="profile-face" [style.fill]="colours[design()?.finish?.colour ?? '']"
+        <rect class="profile-face" [style.fill]="paint(design()?.finish?.colour)"
           [attr.x]="frame.x - frame.profile + 3" [attr.y]="frame.y - frame.profile + 3"
           [attr.width]="frame.width + 2 * (frame.profile - 3)" [attr.height]="frame.height + 2 * (frame.profile - 3)"/>
         @if (detail) {
@@ -65,7 +65,7 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
           @if (section.opening; as opening) {
             @for (panel of opening.panels; track panel.id) {
               <g [attr.data-panel-kind]="panel.kind" [attr.data-track-index]="panel.trackIndex">
-                <rect class="glass" [style.fill]="colours[finishes().get(panel.id)?.tint ?? '']" [attr.x]="panel.glass.x" [attr.y]="panel.glass.y"
+                <rect class="glass" [style.fill]="paint(finishes().get(panel.id)?.tint)" [attr.x]="panel.glass.x" [attr.y]="panel.glass.y"
                   [attr.width]="panel.glass.width" [attr.height]="panel.glass.height"/>
                 @let finish = finishes().get(panel.id);
                 @let g = panel.glass;
@@ -85,7 +85,7 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
                 @if (panel.reflection) {
                   <path class="glass-reflection" [attr.d]="panel.reflection"/>
                 }
-                <rect class="sash-profile" [style.stroke]="colours[finishes().get(panel.id)?.colour ?? '']" [attr.x]="panel.frame.x" [attr.y]="panel.frame.y"
+                <rect class="sash-profile" [style.stroke]="paint(finishes().get(panel.id)?.colour)" [attr.x]="panel.frame.x" [attr.y]="panel.frame.y"
                   [attr.width]="panel.frame.width" [attr.height]="panel.frame.height" [attr.stroke-width]="panel.profile"/>
                 <rect class="sash-edge" [attr.x]="panel.glass.x" [attr.y]="panel.glass.y"
                   [attr.width]="panel.glass.width" [attr.height]="panel.glass.height"
@@ -146,7 +146,7 @@ Purpose: Render the drawing, its viewport controls, and divider handles.
           <g class="drawing-divider">
             <line class="divider-border" [attr.x1]="divider.x1" [attr.y1]="divider.y1" [attr.x2]="divider.x2"
               [attr.y2]="divider.y2" [attr.stroke-width]="divider.profile"/>
-            <line class="divider-metal" [style.stroke]="colours[finishes().get(divider.id)?.colour ?? '']" [attr.x1]="divider.x1" [attr.y1]="divider.y1" [attr.x2]="divider.x2"
+            <line class="divider-metal" [style.stroke]="paint(finishes().get(divider.id)?.colour)" [attr.x1]="divider.x1" [attr.y1]="divider.y1" [attr.x2]="divider.x2"
               [attr.y2]="divider.y2" [attr.stroke-width]="divider.profile * .61"/>
             @if (detail && divider.profile > 6) {
               <line [attr.x1]="divider.x1" [attr.y1]="divider.y1" [attr.x2]="divider.x2" [attr.y2]="divider.y2" stroke="#fff" opacity=".65"

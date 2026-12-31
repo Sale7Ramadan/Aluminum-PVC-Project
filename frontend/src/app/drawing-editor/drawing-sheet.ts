@@ -111,8 +111,8 @@ export class DrawingSheet {
     const rows: string[] = [];
     function add(name: string, finish?: Finish) {
       if (!finish) return;
-      const text = [finish.profile && "مقطع عرض " + finish.profile, finish.bead && "حلية " + finish.bead, finish.code && 'قطاع ' + finish.code, finish.colour, finish.glassRef, finish.glass && finish.glass + ' ملم',
-        finish.tint, finish.handle && 'مقبض ' + finish.handle, finish.mesh && 'شبك ناموس', finish.shutter && 'رول شتر']
+      const text = [finish.profile && "مقطع عرض " + finish.profile, finish.bead && "حلية " + finish.bead, finish.code && 'قطاع ' + finish.code, finish.finishName ?? finish.colour, ...(finish.extras ?? []), finish.glassRef, finish.glass && finish.glass + ' ملم',
+        finish.tint?.startsWith("#") ? undefined : finish.tint, finish.handle && 'مقبض ' + finish.handle, finish.mesh && 'شبك ناموس', finish.shutter && 'رول شتر']
         .filter(Boolean).join(' · ');
       if (text) rows.push(name + ' — ' + text);
     }

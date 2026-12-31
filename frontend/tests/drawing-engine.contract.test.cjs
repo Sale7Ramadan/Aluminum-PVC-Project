@@ -1097,3 +1097,18 @@ test('Drawing presets survive serialization and reject invalid slot or glass', (
     rejectsDesign({ ...design, ...invalid }, 'INVALID_CONTRACT');
   }
 });
+
+test('workshop finishes retain custom glass and accessories without changing dimensions', () => {
+  const { design } = fixture('v2-partial-divider');
+  const finish = { glass:6.5, glassRef:'blue', tint:'#abcdef', colour:'#001122', finishName:'navy', extras:['seal', 'handle'] };
+  const saved = readLayout(writeDesignV2({...design, finish})).design;
+  assert.deepEqual(saved.finish, finish);
+  assert.deepEqual(saved.extent, design.extent);
+});
+
+test('invalid thickness and invalid workshop extras are rejected', () => {
+  const { design } = fixture('v2-partial-divider');
+  for (const finish of [{glass:0},{glass:201},{extras:['']},{extras:[1]},{extras:Array(65).fill('seal')}]) {
+    assert.throws(() => readDesign({...design,finish}), {code:'INVALID_CONTRACT'});
+  }
+});

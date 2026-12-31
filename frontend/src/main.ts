@@ -50,7 +50,7 @@ bootstrapApplication(AppRoot, {
           { path: 'projects', title: 'المشاريع | مِقياس', loadComponent: () => import('./app/projects').then(m => m.Projects) },
           { path: 'projects/:id', title: 'تفاصيل المشروع | مِقياس', loadComponent: () => import('./app/project-detail').then(m => m.ProjectDetail) },
           { path: 'customers', title: 'الزبائن | مِقياس', loadComponent: () => import('./app/customers').then(m => m.Customers) },
-          { path: 'profiles', title: 'الأنظمة والقطاعات', loadComponent: () => import('./app/profile-page').then(m => m.ProfilePage),
+          { path: 'profiles', title: 'إعدادات الورشة', loadComponent: () => import('./app/profile-page').then(m => m.ProfilePage),
             canDeactivate:[(page:import('./app/profile-page').ProfilePage) => !page.dirty || confirm('في تعديلات غير محفوظة. تترك الصفحة؟')] },
           { path: 'materials', title: 'المواد والأسعار | مِقياس', loadComponent: () => import('./app/materials').then(m => m.Materials) },
           { path: 'drawing-preview', title: 'معاينة المخطط | مِقياس', loadComponent: () => import('./app/drawing-editor/drawing-preview').then(m => m.DrawingPreview) },

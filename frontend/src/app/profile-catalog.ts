@@ -11,7 +11,38 @@ export const roles = [
   ['frame','الإطار'],['divider','القاطع'],['sash','الدرفة'],['sliding','السحّاب'],['bead','حلية الزجاج']
 ] as const;
 export type CatalogSystem = Record<typeof roles[number][0],string> & {name:string; material:string; active:boolean};
-export interface Catalog {revision:number; profiles:CatalogProfile[]; systems:CatalogSystem[]}
+export const groups = [
+  ['glass','الزجاج','نوع زجاج','م²'],
+  ['hardware','الإكسسوارات','إكسسوار','قطعة'],
+  ['seal','الجوانات والربلات','جوان أو ربلة','متر'],
+  ['steel','حديد التقوية','حديد تقوية','متر'],
+  ['finish','الألوان والتشطيبات','تشطيب','م²']
+] as const;
+export type SupplyKind = typeof groups[number][0];
+export interface Supply {
+  kind:SupplyKind;
+  name:string;
+  unit:string;
+  price:number|null;
+  active:boolean;
+  code:string;
+  notes:string;
+  color:string|null;
+  thickness:number|null;
+  width:number|null;
+  height:number|null;
+  length:number|null;
+  weight:number|null;
+}
+
+export function newSupply(group:typeof groups[number]):Supply {
+  const [kind,,,unit] = group;
+  return {kind,unit,name:'',price:null,active:true,code:'',notes:'',
+    color:kind==='glass' ? '#b3ddf2' : kind==='finish' ? '#869fac' : null,
+    thickness:null,width:null,height:null,length:null,weight:null};
+}
+
+export interface Catalog {revision:number; supplies?:Supply[] | null; profiles:CatalogProfile[]; systems:CatalogSystem[]}
 
 export function blankProfile(): CatalogProfile {
   return {code:'', name:'', shape:1, active:true, face:null, depth:null, wall:null, weight:null, length:null, price:null};

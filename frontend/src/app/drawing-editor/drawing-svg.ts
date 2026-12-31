@@ -314,6 +314,10 @@ export class DrawingSvg {
     'أبيض':'#f7f8fa', 'فضي':'#a8bac9', 'أسود':'#272d32', 'برونزي':'#916443', 'خشبي':'#b5723f',
     'أزرق':'#74c4ed', 'شفاف':'#e3f6ff', 'دخاني':'#7993a4', 'أخضر':'#8ad0b7', 'مصنفر':'#f7fcff',
   };
+  protected paint(value?:string):string | undefined {
+    if (value && /^#[0-9a-f]{6}$/i.test(value)) return value;
+    return this.colours[value ?? ''];
+  }
   protected readonly finishes = computed(() => resolveProfiles(this.design()));
   readonly geometry = input.required<LayoutGeometry>();
   readonly previewOnly = input(false);
